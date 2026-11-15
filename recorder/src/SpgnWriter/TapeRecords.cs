@@ -64,6 +64,8 @@ public sealed class PreambleInfo
     public long StartUnix { get; init; }
     public bool Resumed { get; init; }
     public bool Multiplayer { get; init; }
+    /// <summary>True when the game build is not in <see cref="Recorder.AuditedGameVersions"/>.</summary>
+    public bool UnauditedVersion { get; init; }
     public List<string> LockedEpochs { get; init; } = new();
     public List<string> UnseenEncounters { get; init; } = new();
     public bool FirstRunProfile { get; init; }
@@ -74,6 +76,15 @@ public static class Recorder
 {
     public const string Name = "spgn-recorder";
     public const string Version = "0.1.0";
+
+    /// <summary>
+    /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
+    /// Tapes from any other build get the "unaudited version" flag (preamble key 11, header 9.7).
+    /// </summary>
+    public static readonly IReadOnlyList<string> AuditedGameVersions = new[] { "v0.111.0", "v0.113.0" };
+
+    /// <summary>Exact match on the game's release version string, such as <c>v0.113.0</c>.</summary>
+    public static bool IsAudited(string gameVersion) => AuditedGameVersions.Contains(gameVersion, StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -100,6 +111,7 @@ public static class TapeRecords
             { 8, p.StartUnix },
             { 9, p.Resumed },
             { 10, p.Multiplayer },
+            { 11, p.UnauditedVersion },
         };
         if (p.LockedEpochs.Count > 0) map.Add(12, p.LockedEpochs);
         if (p.UnseenEncounters.Count > 0) map.Add(13, p.UnseenEncounters);
@@ -122,6 +134,7 @@ public static class TapeRecords
         StartUnix = raw.Long(8) ?? 0,
         Resumed = raw.Bool(9) ?? false,
         Multiplayer = raw.Bool(10) ?? false,
+        UnauditedVersion = raw.Bool(11) ?? false,
         LockedEpochs = raw.Strings(12),
         UnseenEncounters = raw.Strings(13),
         FirstRunProfile = raw.Bool(14) ?? false,

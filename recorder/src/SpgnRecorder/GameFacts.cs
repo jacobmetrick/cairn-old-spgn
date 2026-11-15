@@ -79,6 +79,7 @@ internal static class GameFacts
             StartUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             Resumed = resumed,
             Multiplayer = IsMultiplayer(state),
+            UnauditedVersion = !Recorder.IsAudited(GameVersion),
             LockedEpochs = lockedEpochs,
             UnseenEncounters = unseenEncounters,
             FirstRunProfile = firstRun,

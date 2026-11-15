@@ -4,7 +4,7 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/SpgnRecorder.Tests`, 30 passing, built against v0.113.0 and v0.111.0)
+## Confirmed by tests (`tests/SpgnRecorder.Tests`, 35 passing, built against v0.113.0 and v0.111.0)
 - Every record kind the recorder writes reads back through the reader library (`src/Spgn`, copied from `spgn-replay`)
   as its typed record, with a valid CRC (`TapeRoundTripTests`).
 - The CBOR encoder reproduces all four Spirebird tapes in `tapes/` **byte for byte**: 4,878 records plus the
@@ -25,7 +25,7 @@ This recorder was written from those descriptions and from the tapes themselves.
 
 | Kind | Name | Written? | Source |
 |---|---|---|---|
-| 0 | Preamble | Yes. Keys 1–10 (seed, version, commit, mods, run params, recorder, model-ID hash, start time, resumed, multiplayer), 12–14 when non-empty (locked epochs, unseen encounters, first-run profile). Key 11 (Spirebird's "unaudited version") is not written. | Run start |
+| 0 | Preamble | Yes. Keys 1–11 (seed, version, commit, mods, run params, recorder, model-ID hash, start time, resumed, multiplayer, unaudited version), 12–14 when non-empty (locked epochs, unseen encounters, first-run profile). | Run start |
 | 11 | NetIdTable | Yes, right after the preamble. Same text layout as the reader expects. | `ModelIdSerializationCache` |
 | 1 | Action | Yes: `action.ToNetAction()` serialized with the game's `PacketWriter`, type ID and type name. Only the first start of an action (state `WaitingForExecution`), not its resume after a choice. Also a `NetPlayCardAction` for cards auto-played from a blocking choice (see kind 12). | `ActionExecutor.BeforeActionExecuted`, `CardCmd.AutoPlay` |
 | 2 | Choice | Yes: `NetPlayerChoiceResult` serialized with `PacketWriter`, choice ID, type, and event page key inside events. | `PlayerChoiceSynchronizer.PlayerChoiceReceived` |
@@ -45,8 +45,11 @@ Other Harmony hooks: `EventSynchronizer.ChooseLocalOption` (event option), `Card
 ## Header
 
 Keys 1–7, 9, 100–103 always; 104–106 when present. Key 6 is `["spgn-recorder", "0.1.0"]`.
-**Not written:** 9.7 (unaudited game version: Spirebird's allow-list of builds it vetted, which this recorder does not
-have) and 107 (Autoslay).
+**Not written:** 107 (Autoslay).
+
+**Unaudited version** (header 9.7, preamble key 11): `false` for the game builds this recorder is built and checked
+against (`Recorder.AuditedGameVersions`: v0.111.0 and v0.113.0, exact match), `true` for any other build. Spirebird uses
+the same keys with its own list (v0.108.0 to v0.110.1), so the two recorders disagree on v0.111 and v0.113 tapes.
 
 Integrity (key 9):
 - 1 sessions: session records + 1. Equals Spirebird's value on every test tape.
@@ -58,7 +61,7 @@ Integrity (key 9):
   normal save and quit, so it does not mark the tape incomplete (Spirebird's intended rule would; it never triggers).
 - 3 discarded decisions: inputs and choices recorded between the last room entry and a session record, which the
   reload undid. Counted with the replayer's own `ReplayScript` rules. Spirebird always writes 0.
-- 4 multiplayer, 5 faults, 6 incomplete. A half-written journal tail cut on resume is a fault and marks the tape incomplete.
+- 4 multiplayer, 5 faults, 6 incomplete, 7 unaudited version (above). A half-written journal tail cut on resume is a fault and marks the tape incomplete.
 
 **Extension:** run params (header and preamble key 5) carry key 7 = the game's custom-run flag (`RunState.IsCustomGame`).
 v0.113 keeps that flag apart from `GameMode` (`None, Standard, Daily, Dread, Blitz`), so `GameMode` alone no longer says
@@ -66,6 +69,7 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.
+- The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.
 - Rollbacks and discarded decisions are counted (above) where Spirebird writes 0.
 - Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
 - Runs that do not save (for example replays started by SPGN Replay) are not recorded unless `record_unsaved_runs` is on.

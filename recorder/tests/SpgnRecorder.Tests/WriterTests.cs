@@ -188,6 +188,7 @@ public class TapeRoundTripTests
         Assert.Equal(new[] { "EPOCH.A" }, h.LockedEpochs);
         Assert.Equal(new[] { "ENCOUNTER.X", "ENCOUNTER.Y" }, h.UnseenEncounters);
         Assert.Equal("net:v0.113.0", h.Raw.String(103));
+        Assert.False(h.Raw.Map(9)!.Bool(7));
         Assert.Equal(new object[] { Recorder.Name, Recorder.Version }, h.Raw.List(6)!.ToArray());
     }
 
@@ -370,6 +371,22 @@ public class TapeRoundTripTests
         var summary = JournalSummary.Of(JournalReader.Read(records.SelectMany(r => CborEncoder.Encode(r)).ToArray()));
         Assert.Equal(1, summary.Rollbacks);
         Assert.Equal(3, summary.Sessions);
+    }
+
+    [Theory]
+    [InlineData("v0.111.0", true)]
+    [InlineData("v0.113.0", true)]
+    [InlineData("v0.112.0", false)]
+    [InlineData("v0.113.1", false)]
+    [InlineData("UNKNOWN", false)]
+    public void OnlyBuiltVersionsAreAudited(string version, bool audited)
+    {
+        Assert.Equal(audited, Recorder.IsAudited(version));
+        var preamble = new PreambleInfo { Seed = "S", GameVersion = version, UnauditedVersion = !Recorder.IsAudited(version) };
+        var tape = SpgnTape.Parse(TapeBuilder.Build(TapeBuilder.Header(preamble, new FinalizeInfo()),
+            new[] { CborEncoder.Encode(TapeRecords.Preamble(preamble)) }));
+        Assert.Equal(!audited, tape.Header.Raw.Map(9)!.Bool(7));
+        Assert.Equal(!audited, tape.Records[0].Raw.Bool(11));
     }
 
     [Fact]

@@ -49,6 +49,7 @@ public static class TapeBuilder
                     { 4, p.Multiplayer || p.RunParams.PlayerCount > 1 },
                     { 5, f.Faults },
                     { 6, f.Incomplete },
+                    { 7, p.UnauditedVersion },
                 }
             },
             { 100, p.ModelIdHash },

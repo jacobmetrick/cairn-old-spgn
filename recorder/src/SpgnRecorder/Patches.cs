@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 #if !STS2_V0111
 using MegaCrit.Sts2.Core.Entities.Save;
 #endif
@@ -177,5 +178,20 @@ internal static class AutoPlayPatch
     {
         await inner;
         RecordingSession.Current?.RecordAutoPlayResolved(context, card, type);
+    }
+}
+
+[HarmonyPatch(typeof(CrystalSphereMinigame))]
+internal static class CrystalSpherePatches
+{
+    // The constructor generates the board.
+    [HarmonyPostfix, HarmonyPatch(MethodType.Constructor, typeof(Player), typeof(MegaCrit.Sts2.Core.Random.Rng), typeof(int))]
+    private static void Board(CrystalSphereMinigame __instance) => RecordingSession.Current?.RecordCrystalSphereBoard(__instance);
+
+    // A prefix, before the click spends a divination.
+    [HarmonyPrefix, HarmonyPatch(nameof(CrystalSphereMinigame.CellClicked))]
+    private static void Click(CrystalSphereMinigame __instance, CrystalSphereCell clickedCell)
+    {
+        if (clickedCell != null) RecordingSession.Current?.RecordCrystalSphereClick(__instance, clickedCell);
     }
 }

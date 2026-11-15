@@ -339,6 +339,40 @@ public class TapeRoundTripTests
     }
 
     [Fact]
+    public void SummaryCountsDiscardedDecisionsWithTheReplayerRules()
+    {
+        // Between the room entry (#3) and the session (#23): event option, choice, map vote, gold claim,
+        // card-removal claim, two shop buys and the rest option are decisions; the rest is information.
+        var journal = JournalReader.Read(SampleRecords().SelectMany(r => CborEncoder.Encode(r)).ToArray());
+        var summary = JournalSummary.Of(journal);
+        Assert.Equal(8, summary.DiscardedDecisions);
+        // The session's RNG counters equal the highest recorded ones, so it is not a rollback.
+        Assert.Equal(0, summary.Rollbacks);
+        var (_, tape) = TapeBuilder.FromJournal(journal, s => new FinalizeInfo { DiscardedDecisions = s.DiscardedDecisions });
+        Assert.Equal(8, tape.Header.Raw.Map(9)!.Int(3));
+    }
+
+    [Fact]
+    public void SummaryCountsResumesThatWentBackInTimeAsRollbacks()
+    {
+        var player = new Dictionary<ulong, IReadOnlyDictionary<int, long>> { { 1, new Dictionary<int, long> { { 0, 0 } } } };
+        var records = new List<CMap>
+        {
+            TapeRecords.Preamble(SamplePreamble()),
+            TapeRecords.Boundary(1, BoundaryType.RoomEnter, new Dictionary<int, long> { { 0, 10 }, { 1, 5 } }, player, 1, 0, "CombatRoom"),
+            TapeRecords.Boundary(2, BoundaryType.CombatEnd, new Dictionary<int, long> { { 0, 14 }, { 1, 5 } }, player, 1, 0, "CombatRoom"),
+            // Save and quit after the combat: the reload restores the room-entry counters, which is a rollback.
+            TapeRecords.Session(1, 1, new Dictionary<int, long> { { 0, 10 }, { 1, 5 } }, player),
+            TapeRecords.Boundary(2, BoundaryType.CombatEnd, new Dictionary<int, long> { { 0, 14 }, { 1, 5 } }, player, 1, 0, "CombatRoom"),
+            // A resume with nothing undone is not a rollback.
+            TapeRecords.Session(1, 2, new Dictionary<int, long> { { 0, 14 }, { 1, 5 } }, player),
+        };
+        var summary = JournalSummary.Of(JournalReader.Read(records.SelectMany(r => CborEncoder.Encode(r)).ToArray()));
+        Assert.Equal(1, summary.Rollbacks);
+        Assert.Equal(3, summary.Sessions);
+    }
+
+    [Fact]
     public void JournalWithoutPreambleIsRejected()
     {
         var journal = JournalReader.Read(CborEncoder.Encode(TapeRecords.Fault(1, "x")));

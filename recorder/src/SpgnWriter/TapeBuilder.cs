@@ -11,8 +11,13 @@ public sealed class FinalizeInfo
     public int Score { get; init; }
     public int Act { get; init; }
     public int Sessions { get; init; } = 1;
-    /// <summary>Truncated records dropped from the journal's end (a crash mid-write).</summary>
+    /// <summary>
+    /// Resumes that went back in time: a session record whose run RNG counters are below the highest counters
+    /// recorded at earlier boundaries (see <see cref="JournalSummary.Rollbacks"/>).
+    /// </summary>
     public int Rollbacks { get; init; }
+    /// <summary>Player decisions undone by a save and reload (see <see cref="JournalSummary.DiscardedDecisions"/>).</summary>
+    public int DiscardedDecisions { get; init; }
     public int Faults { get; init; }
     public bool Incomplete { get; init; }
     public bool? Autoslay { get; init; }
@@ -40,6 +45,7 @@ public static class TapeBuilder
                 {
                     { 1, f.Sessions },
                     { 2, f.Rollbacks },
+                    { 3, f.DiscardedDecisions },
                     { 4, p.Multiplayer || p.RunParams.PlayerCount > 1 },
                     { 5, f.Faults },
                     { 6, f.Incomplete },
@@ -122,20 +128,43 @@ public sealed class JournalSummary
     public bool HasRunEnd { get; init; }
     public int DroppedTailBytes { get; init; }
 
+    /// <summary>
+    /// Resumes that went back in time, counted the way Spirebird tapes count them: keep the highest run RNG counter
+    /// seen per stream at boundaries; a session record with any counter below that is a rollback. The game reloads a
+    /// saved run from the room's entry save, so this happens when a save and quit came after RNG was used in the room.
+    /// </summary>
+    public int Rollbacks { get; init; }
+
+    /// <summary>
+    /// Player decisions (inputs and choices) recorded in a room that was then left by save and quit, so the reload
+    /// undid them. Counted with the replayer's own rules (<see cref="ReplayScript"/>: records between the last
+    /// room-entry boundary and a session record).
+    /// </summary>
+    public int DiscardedDecisions { get; init; }
+
     public static JournalSummary Of(JournalReader.Result journal)
     {
-        int sessions = 1, faults = 0, floor = 0, act = 0;
+        int sessions = 1, faults = 0, floor = 0, act = 0, rollbacks = 0;
         bool runEnd = false;
+        var highest = new Dictionary<int, long>();
         foreach (var map in journal.Maps)
         {
             switch ((RecordKind?)map.Int(0))
             {
-                case RecordKind.Session: sessions++; break;
+                case RecordKind.Session:
+                    sessions++;
+                    var resumed = map.LongMap(3);
+                    if (resumed.Any(kv => highest.TryGetValue(kv.Key, out long max) && kv.Value < max)) rollbacks++;
+                    // Counting restarts from the reloaded state.
+                    foreach (var (k, v) in resumed) highest[k] = v;
+                    break;
                 case RecordKind.Fault: faults++; break;
                 case RecordKind.Boundary:
                     floor = map.Int(5) ?? floor;
                     act = map.Int(6) ?? act;
                     if (map.Int(2) == (int)BoundaryType.RunEnd) runEnd = true;
+                    foreach (var (k, v) in map.LongMap(3))
+                        if (!highest.TryGetValue(k, out long max) || v > max) highest[k] = v;
                     break;
             }
         }
@@ -148,6 +177,17 @@ public sealed class JournalSummary
             LastAct = act,
             HasRunEnd = runEnd,
             DroppedTailBytes = journal.DroppedTailBytes,
+            Rollbacks = rollbacks,
+            DiscardedDecisions = CountDiscardedDecisions(journal),
         };
+    }
+
+    private static int CountDiscardedDecisions(JournalReader.Result journal)
+    {
+        if (!journal.Maps.Any(m => m.Int(0) == (int)RecordKind.Session)) return 0;
+        // Parse the records the way a reader will, with a placeholder header, and let the replay script classify them.
+        var tape = SpgnTape.Parse(TapeBuilder.Build(new CMap { { 1, "" } }, journal.Records));
+        var steps = ReplayScript.Build(tape).Steps;
+        return steps.Count(s => s.Role == StepRole.Discarded && ReplayScript.Classify(s.Record) is StepRole.Input or StepRole.Choice);
     }
 }

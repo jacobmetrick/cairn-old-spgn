@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.Entities.TreasureRelicPicking;
+using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
@@ -153,7 +154,7 @@ internal sealed class RecordingSession
             session.Emit(TapeRecords.Session(session.NextAnchor(), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 GameFacts.RunRng(state), GameFacts.PlayerRng(state)));
             if (droppedTail > 0)
-                session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{RollbackPrefix} {droppedTail} truncated bytes at the end of the journal"));
+                session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }
         session.WriteBoundary(BoundaryType.RunStart, includeRng: true);
         session.Subscribe();
@@ -161,7 +162,7 @@ internal sealed class RecordingSession
         return session;
     }
 
-    internal const string RollbackPrefix = "journal rollback:";
+    internal const string TruncatedPrefix = "journal truncated:";
 
     /// <summary>Cuts a record that a crash left half-written, so new records are not appended after garbage.</summary>
     private static int TrimTruncatedTail(string path)
@@ -293,7 +294,8 @@ internal sealed class RecordingSession
             Score = endInfo?.Score ?? 0,
             Act = endInfo?.Act ?? summary.LastAct,
             Sessions = summary.Sessions,
-            Rollbacks = CountRollbacks(journal) + (journal.DroppedTailBytes > 0 ? 1 : 0),
+            Rollbacks = summary.Rollbacks,
+            DiscardedDecisions = summary.DiscardedDecisions,
             Faults = summary.Faults,
             Incomplete = endInfo == null || endInfo.Incomplete || summary.Faults > 0 || journal.DroppedTailBytes > 0,
         });
@@ -309,9 +311,6 @@ internal sealed class RecordingSession
         ModEntry.Log($"Tape written: {target} ({tape.Records.Count} records, {bytes.Length / 1024} KB, result {tape.Header.Result}).");
         return target;
     }
-
-    private static int CountRollbacks(JournalReader.Result journal) =>
-        journal.Maps.Count(m => m.Int(0) == (int)RecordKind.Fault && (m.String(2) ?? "").StartsWith(RollbackPrefix, StringComparison.Ordinal));
 
     private static void MoveToFailed(string path, string reason)
     {
@@ -726,4 +725,32 @@ internal sealed class RecordingSession
 
     private static bool IsRecordedAutoPlay(PlayerChoiceContext context, CardModel? card, AutoPlayType type) =>
         type == AutoPlayType.Default && context is BlockingPlayerChoiceContext && card != null && card.IsMutable;
+
+    /// <summary>
+    /// The Crystal Sphere board once it is generated: <c>Type[detail]@x,y+WxH</c> per item, separated by <c>;</c>.
+    /// Detail is the card or potion rarity, or <c>big</c>/<c>small</c> for gold. Data2 is <c>incomplete</c> when the
+    /// game could not place every item; the index is the number of divinations available.
+    /// </summary>
+    public void RecordCrystalSphereBoard(CrystalSphereMinigame game) => Guarded("crystal sphere board", () =>
+    {
+        var items = game.Items.Select(item =>
+        {
+            var s = item.ToSerializable();
+            string detail = s.type switch
+            {
+                CrystalSphereItemType.CardReward => $"[{s.cardRarity}]",
+                CrystalSphereItemType.Potion => $"[{s.potionRarity}]",
+                CrystalSphereItemType.Gold => s.isBigGold ? "[big]" : "[small]",
+                _ => "",
+            };
+            return $"{s.type}{detail}@{item.Position.X},{item.Position.Y}+{item.Size.X}x{item.Size.Y}";
+        });
+        WriteAux(AuxRecord.CrystalSphereBoard, GameFacts.LocalOwner(_state), string.Join(";", items),
+            game.PlacedAllItems ? null : "incomplete", game.DivinationCount);
+    });
+
+    /// <summary>A Crystal Sphere cell click: <c>x,y</c>, the tool in use, and the divinations left after it.</summary>
+    public void RecordCrystalSphereClick(CrystalSphereMinigame game, CrystalSphereCell cell) => Guarded("crystal sphere click", () =>
+        WriteAux(AuxRecord.CrystalSphereClick, GameFacts.LocalOwner(_state), $"{cell.X},{cell.Y}",
+            game.CrystalSphereTool.ToString(), game.DivinationCount - 1));
 }

@@ -54,7 +54,8 @@ internal sealed class RecordingSession
     // Decision context gathered between records, cleared at room boundaries.
     private readonly List<int> _deckIndices = new();
     private CardReward? _pendingCardReward;
-    private CardRemovalReward? _pendingRemovalReward;
+    // A card removal or card upgrade reward waiting for its deck pick.
+    private Reward? _pendingRemovalReward;
     private PendingShopBuy? _pendingShop;
     private readonly HashSet<Reward> _skippedRewards = new(ReferenceEqualityComparer.Instance);
 
@@ -461,10 +462,11 @@ internal sealed class RecordingSession
             _deckIndices.Clear();
             if (result.deckCards != null)
                 foreach (var deckCard in result.deckCards) _deckIndices.Add((int)deckCard.DeckIndex);
-            if (_pendingRemovalReward is { } removal && _deckIndices.Count > 0)
+            // Card removal and card upgrade rewards complete with the deck pick.
+            if (_pendingRemovalReward is { } deckReward && _deckIndices.Count > 0)
             {
                 _pendingRemovalReward = null;
-                Emit(TapeRecords.RewardClaim(NextAnchor(), removal.RewardsSetIndex, RewardType.RemoveCard, deckIndices: _deckIndices));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), deckReward.RewardsSetIndex, DeckRewardType(deckReward), deckIndices: _deckIndices));
                 _deckIndices.Clear();
             }
             return;
@@ -578,6 +580,12 @@ internal sealed class RecordingSession
                 // Written once the deck pick arrives as a choice.
                 _pendingRemovalReward = removal;
                 break;
+#if !STS2_V0111
+            case CardUpgradeReward upgrade:
+                // v0.113: also completes with a deck pick.
+                _pendingRemovalReward = upgrade;
+                break;
+#endif
             case CardReward cards:
                 // Written once the pick arrives as an index choice.
                 _pendingCardReward = cards;
@@ -598,11 +606,20 @@ internal sealed class RecordingSession
             PotionReward => RewardType.Potion,
             SpecialCardReward => RewardType.SpecialCard,
             CardRemovalReward => RewardType.RemoveCard,
+#if !STS2_V0111
+            CardUpgradeReward => TapeRecords.CardUpgradeRewardType,
+#endif
             CardReward => RewardType.Card,
             _ => null,
         };
         if (type is { } t) Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, t, skipped: true));
     });
+
+    private static RewardType DeckRewardType(Reward reward) =>
+#if !STS2_V0111
+        reward is CardUpgradeReward ? TapeRecords.CardUpgradeRewardType :
+#endif
+        RewardType.RemoveCard;
 
     /// <summary>Before a purchase: remembers which slot is being bought, while the entry still shows it.</summary>
     public void RecordShopAttempt(MerchantEntry entry, MerchantInventory? inventory, bool ignoreCost) => Guarded("shop attempt", () =>

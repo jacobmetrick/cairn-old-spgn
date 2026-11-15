@@ -373,6 +373,21 @@ public class TapeRoundTripTests
     }
 
     [Fact]
+    public void CardUpgradeClaimsUseRewardTypeSeven()
+    {
+        var tape = SpgnTape.Parse(TapeBuilder.Build(TapeBuilder.Header(SamplePreamble(), new FinalizeInfo()), new[]
+        {
+            CborEncoder.Encode(TapeRecords.RewardClaim(1, 8, TapeRecords.CardUpgradeRewardType, deckIndices: new[] { 3 })),
+            CborEncoder.Encode(TapeRecords.RewardClaim(2, 8, TapeRecords.CardUpgradeRewardType, skipped: true)),
+        }));
+        var claim = Assert.IsType<RewardClaimRecord>(tape.Records[0]);
+        Assert.Equal(7, (int)claim.Type);
+        Assert.Equal(8, claim.SetIndex);
+        Assert.Equal(new[] { 3 }, claim.DeckIndices);
+        Assert.True(Assert.IsType<RewardClaimRecord>(tape.Records[1]).Skipped);
+    }
+
+    [Fact]
     public void JournalWithoutPreambleIsRejected()
     {
         var journal = JournalReader.Read(CborEncoder.Encode(TapeRecords.Fault(1, "x")));

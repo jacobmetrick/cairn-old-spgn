@@ -4,7 +4,7 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/SpgnRecorder.Tests`, 29 passing, built against v0.113.0 and v0.111.0)
+## Confirmed by tests (`tests/SpgnRecorder.Tests`, 30 passing, built against v0.113.0 and v0.111.0)
 - Every record kind the recorder writes reads back through the reader library (`src/Spgn`, copied from `spgn-replay`)
   as its typed record, with a valid CRC (`TapeRoundTripTests`).
 - The CBOR encoder reproduces all four Spirebird tapes in `tapes/` **byte for byte**: 4,878 records plus the
@@ -34,7 +34,7 @@ This recorder was written from those descriptions and from the tapes themselves.
 | 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
 | 6 | Fault | Yes. A handler exception writes one fault and stops recording for that session; the tape is marked incomplete. Also written when a run resumes without a journal and when a truncated journal tail is cut on resume. | |
 | 7 | Checksum | Checksum values: yes, when the game's `ChecksumTracker` is enabled (`record_checksums`, on by default). Full `NetFullCombatState` dumps: **off by default** (`dump_combat_states`), because they make tapes many times larger. | `ChecksumTracker.ChecksumGenerated` |
-| 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. Key 2 is the game's own `Reward.RewardsSetIndex`, a fixed sort order per reward type (gold 1, potion 2, relic 3, special card 4, card 5, card removal 7; v0.113 adds card upgrade 8). Key 3 is the format's reward type (1 card, 2 gold, 3 potion, 4 relic, 5 card removal, 6 special card), mapped from the reward's class. **Not written: v0.113's `CardUpgradeReward`**, which has no reward type in the format. | `RewardsSetSynchronizer.SelectLocalReward`, `Reward.OnSkipped` |
+| 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. Key 2 is the game's own `Reward.RewardsSetIndex`, a fixed sort order per reward type (gold 1, potion 2, relic 3, special card 4, card 5, card removal 7; v0.113 adds card upgrade 8). Key 3 is the format's reward type (1 card, 2 gold, 3 potion, 4 relic, 5 card removal, 6 special card), mapped from the reward's class. **Extension: type 7 = card upgrade** (v0.113's `CardUpgradeReward`, v0.113 build only), written once the deck pick arrives, with its deck indices, like card removal; skips are written too. | `RewardsSetSynchronizer.SelectLocalReward`, `Reward.OnSkipped` |
 | 9 | ShopBuy | Yes: kind, slot, model, price, upgraded; deck indices for card removal. | `MerchantEntry.OnTryPurchaseUnsynchronized`, `MerchantEntry.InvokePurchaseCompleted` |
 | 10 | RestOption | Yes, with deck indices and success. | `RestSiteSynchronizer.AfterPlayerOptionChosen`, `CardPileCmd.RemoveFromDeck` |
 | 12 | PlayResolved | Yes, after an auto-played card resolves. | `CardCmd.AutoPlay` |
@@ -67,6 +67,7 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.
 - Rollbacks and discarded decisions are counted (above) where Spirebird writes 0.
+- Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
 - Runs that do not save (for example replays started by SPGN Replay) are not recorded unless `record_unsaved_runs` is on.
 - Combat-state dumps are off by default.
 

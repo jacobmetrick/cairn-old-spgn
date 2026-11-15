@@ -204,6 +204,12 @@ public static class TapeRecords
         return map.AddIf(6, stateText);
     }
 
+    /// <summary>
+    /// Reward type 7, card upgrade: an extension of this recorder for v0.113's <c>CardUpgradeReward</c>, which the
+    /// format's reward types (1–6) do not cover. Like card removal, the claim carries the picked deck indices.
+    /// </summary>
+    public const RewardType CardUpgradeRewardType = (RewardType)7;
+
     public static CMap RewardClaim(long anchor, int setIndex, RewardType type, string? model = null, bool? upgraded = null,
         bool skipped = false, int? gold = null, IReadOnlyList<int>? deckIndices = null)
     {

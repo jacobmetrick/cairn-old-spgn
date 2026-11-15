@@ -25,6 +25,18 @@ dotnet test tests/SpgnRecorder.Tests -c Release
 ```
 Tests that compare against real tapes read `tapes/` at the repository root (git-ignored); copy tapes there.
 
+## Comparing two tapes of the same run
+`tools/spgn-diff` compares, for example, Spirebird's tape and this recorder's tape of one run:
+```powershell
+dotnet run --project tools/spgn-diff -c Release -- SPIREBIRD.spgn OURS.spgn            # unexpected differences only
+dotnet run --project tools/spgn-diff -c Release -- SPIREBIRD.spgn OURS.spgn --expected # also list the known ones
+```
+It prints both tapes' claims (result, floor, act, score, sessions), record counts per kind, and every difference.
+Known, intended differences between the two recorders (recorder name, clock readings, the audited-version list,
+rollback and discarded-decision counts, the custom-run flag, combat-state dumps) are labeled expected, with the reason.
+Everything else is unexpected. Records are aligned by kind and type, so one missing record shows up as one difference
+instead of shifting the rest. Exit code 0 means no unexpected differences. Copy tapes out first; the tool only reads them.
+
 ## Layout
 - `src/Spgn`: tape reader, copied from `spgn-replay` (container, CBOR, typed records, ID table, deck CRC, replay script).
 - `src/SpgnWriter`: game-independent writer: CBOR encoder, record builders, journal, tape assembly.

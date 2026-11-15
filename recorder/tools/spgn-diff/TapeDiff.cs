@@ -1,0 +1,253 @@
+using System.Text;
+using Spgn;
+
+namespace SpgnDiff;
+
+public enum DiffKind
+{
+    /// <summary>A difference between the two recorders that is known and intended (see <see cref="ExpectedRules"/>).</summary>
+    Expected,
+    /// <summary>A difference nobody explained: a candidate recording mismatch.</summary>
+    Unexpected,
+}
+
+/// <summary>One difference. <see cref="Path"/> reads like <c>header.9.2</c> or <c>#41/#41 Boundary.9.3</c>.</summary>
+public sealed record Difference(DiffKind Kind, string Path, string Left, string Right, string? Reason = null)
+{
+    public override string ToString() =>
+        $"{(Kind == DiffKind.Expected ? "expected  " : "UNEXPECTED")} {Path}: {Left} | {Right}" + (Reason != null ? $"  ({Reason})" : "");
+}
+
+/// <summary>The result of comparing two tapes. "Left" is usually Spirebird's tape and "right" this recorder's.</summary>
+public sealed class DiffResult
+{
+    public List<Difference> Differences { get; } = new();
+    public int MatchedRecords { get; set; }
+    public int IdenticalRecords { get; set; }
+    public int LeftRecords { get; set; }
+    public int RightRecords { get; set; }
+    public Dictionary<string, (int Left, int Right)> KindCounts { get; } = new();
+
+    public int Unexpected => Differences.Count(d => d.Kind == DiffKind.Unexpected);
+    public int Expected => Differences.Count(d => d.Kind == DiffKind.Expected);
+}
+
+/// <summary>
+/// Known, intended differences between Spirebird 1.1.0 (spirebird-recorder 0.8.0) and SPGN Recorder tapes of the same
+/// run. Each rule names the path it covers and why. Everything not covered is reported as unexpected.
+/// </summary>
+public static class ExpectedRules
+{
+    private static readonly Dictionary<string, string> HeaderRules = new()
+    {
+        ["header.6"] = "recorder name and version",
+        ["header.9.2"] = "rollbacks: Spirebird always writes 0 (its scan stops at the preamble); SPGN Recorder counts them",
+        ["header.9.3"] = "discarded decisions: Spirebird always writes 0; SPGN Recorder counts them",
+        ["header.9.7"] = "unaudited version: each recorder applies its own list of audited game builds",
+        ["header.5.7"] = "custom-run flag: an SPGN Recorder extension",
+        ["header.107"] = "Autoslay flag: written by Spirebird only",
+    };
+
+    private static readonly Dictionary<(int Kind, string Key), string> RecordRules = new()
+    {
+        [(0, "6")] = "recorder name and version",
+        [(0, "8")] = "start time: each recorder reads its own clock",
+        [(0, "11")] = "unaudited version: each recorder applies its own list of audited game builds",
+        [(0, "5.7")] = "custom-run flag: an SPGN Recorder extension",
+        [(4, "2")] = "resume time: each recorder reads its own clock",
+        [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in SPGN Recorder",
+        [(7, "6")] = "combat-state dump (text): on by default in Spirebird, off by default in SPGN Recorder",
+    };
+
+    /// <summary>A rule covers its own path and everything inside it (<c>6</c> covers <c>6[0]</c> and <c>6.1</c>).</summary>
+    private static IEnumerable<string> SelfAndParents(string path)
+    {
+        yield return path;
+        for (int i = path.Length - 1; i > 0; i--)
+            if (path[i] is '.' or '[') yield return path[..i];
+    }
+
+    public static string? ForHeader(string path) =>
+        SelfAndParents(path).Select(p => HeaderRules.GetValueOrDefault(p)).FirstOrDefault(r => r != null);
+
+    /// <summary>The reason a difference at <paramref name="keyPath"/> inside a record of <paramref name="kind"/> is expected, or null.</summary>
+    public static string? ForRecord(int kind, string keyPath, object? left, object? right)
+    {
+        // A dump present on both sides must match; only a dump missing on one side is expected.
+        if (kind == (int)RecordKind.Checksum && keyPath is "5" or "6" && left != null && right != null) return null;
+        foreach (string p in SelfAndParents(keyPath))
+            if (RecordRules.TryGetValue((kind, p), out string? reason)) return reason;
+        // The ID table's first comment line names the recorder; the rest must be identical.
+        if (kind == (int)RecordKind.NetIdTable && keyPath == "2" && left is string a && right is string b
+            && DropFirstLine(a) == DropFirstLine(b))
+            return "ID table title line names the recorder";
+        return null;
+    }
+
+    /// <summary>The reason a record present on one side only is expected, or null.</summary>
+    public static string? ForOneSided(TapeRecord record, bool onRight)
+    {
+        if (onRight && record is FaultRecord f &&
+            (f.Message.StartsWith("resumed a saved run with no journal", StringComparison.Ordinal) ||
+             f.Message.StartsWith("journal truncated:", StringComparison.Ordinal)))
+            return "SPGN Recorder writes a fault for a resume without a journal or a cut journal tail";
+        return null;
+    }
+
+    private static string DropFirstLine(string s)
+    {
+        int nl = s.IndexOf('\n');
+        return nl < 0 ? "" : s[(nl + 1)..];
+    }
+}
+
+/// <summary>
+/// Compares two tapes: header field by field, then the records in order. Records are aligned by a signature
+/// (kind plus key 2: the action type, boundary type, aux name, choice ID…); when the signatures disagree, the
+/// aligner looks ahead on both sides for the nearest match and reports the records it skips as one-sided.
+/// Anchors (key 1) are not compared, since one extra record shifts every later anchor.
+/// </summary>
+public static class TapeComparer
+{
+    public const int LookAhead = 64;
+
+    public static DiffResult Compare(SpgnTape left, SpgnTape right)
+    {
+        var result = new DiffResult { LeftRecords = left.Records.Count, RightRecords = right.Records.Count };
+        if (!left.CrcValid) result.Differences.Add(new(DiffKind.Unexpected, "container.crc", "invalid", "-", "left tape fails its CRC"));
+        if (!right.CrcValid) result.Differences.Add(new(DiffKind.Unexpected, "container.crc", "-", "invalid", "right tape fails its CRC"));
+
+        CompareValues("header", left.Header.Raw.Raw, right.Header.Raw.Raw, result, (path, _, _) => ExpectedRules.ForHeader(path));
+
+        foreach (var r in left.Records) Count(result, r, isLeft: true);
+        foreach (var r in right.Records) Count(result, r, isLeft: false);
+
+        int i = 0, j = 0;
+        var l = left.Records;
+        var r2 = right.Records;
+        while (i < l.Count || j < r2.Count)
+        {
+            if (i < l.Count && j < r2.Count && Signature(l[i]) == Signature(r2[j]))
+            {
+                CompareRecords(l[i], r2[j], result);
+                i++; j++;
+                continue;
+            }
+            // Find the nearest realignment: skip k records on one side.
+            int skipLeft = FindAhead(l, i, j < r2.Count ? Signature(r2[j]) : null);
+            int skipRight = FindAhead(r2, j, i < l.Count ? Signature(l[i]) : null);
+            if (i < l.Count && (j >= r2.Count || (skipLeft >= 0 && (skipRight < 0 || skipLeft <= skipRight)) || (skipLeft < 0 && skipRight < 0)))
+            {
+                OneSided(l[i], onRight: false, result);
+                i++;
+            }
+            else
+            {
+                OneSided(r2[j], onRight: true, result);
+                j++;
+            }
+        }
+        return result;
+    }
+
+    private static void Count(DiffResult result, TapeRecord r, bool isLeft)
+    {
+        string name = r.Kind?.ToString() ?? $"kind {r.KindValue}";
+        var (a, b) = result.KindCounts.GetValueOrDefault(name);
+        result.KindCounts[name] = isLeft ? (a + 1, b) : (a, b + 1);
+    }
+
+    /// <summary>How far ahead in <paramref name="records"/> the signature appears, or -1.</summary>
+    private static int FindAhead(IReadOnlyList<TapeRecord> records, int from, string? signature)
+    {
+        if (signature == null) return -1;
+        for (int k = 1; k <= LookAhead && from + k < records.Count; k++)
+            if (Signature(records[from + k]) == signature) return k;
+        return -1;
+    }
+
+    public static string Signature(TapeRecord r) => r.KindValue switch
+    {
+        (int)RecordKind.Preamble or (int)RecordKind.NetIdTable or (int)RecordKind.Session or (int)RecordKind.Fault => $"{r.KindValue}",
+        _ => $"{r.KindValue}:{Format(r.Raw.Get(2))}",
+    };
+
+    private static void OneSided(TapeRecord record, bool onRight, DiffResult result)
+    {
+        string? reason = ExpectedRules.ForOneSided(record, onRight);
+        string where = onRight ? $"right #{record.Index}" : $"left #{record.Index}";
+        result.Differences.Add(new(reason != null ? DiffKind.Expected : DiffKind.Unexpected, where,
+            onRight ? "(missing)" : record.Describe(), onRight ? record.Describe() : "(missing)",
+            reason ?? $"only in the {(onRight ? "right" : "left")} tape"));
+    }
+
+    private static void CompareRecords(TapeRecord a, TapeRecord b, DiffResult result)
+    {
+        result.MatchedRecords++;
+        int before = result.Differences.Count;
+        string prefix = $"#{a.Index}/#{b.Index} {a.Kind?.ToString() ?? a.KindValue.ToString()}";
+        var left = a.Raw.Raw.Where(kv => !IsAnchor(a, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var right = b.Raw.Raw.Where(kv => !IsAnchor(b, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        CompareValues(prefix, left, right, result, (path, lv, rv) => ExpectedRules.ForRecord(a.KindValue, path[(prefix.Length + 1)..], lv, rv));
+        if (result.Differences.Count == before) result.IdenticalRecords++;
+    }
+
+    // Key 1 is the anchor, except in the preamble where it is the seed.
+    private static bool IsAnchor(TapeRecord r, object key) => key is long k && k == 1 && r.KindValue != (int)RecordKind.Preamble;
+
+    private static void CompareValues(string path, object? a, object? b, DiffResult result, Func<string, object?, object?, string?> expected)
+    {
+        if (a is Dictionary<object, object?> da && b is Dictionary<object, object?> db)
+        {
+            foreach (object key in da.Keys.Union(db.Keys).OrderBy(k => k is long n ? n : long.MaxValue).ThenBy(k => k.ToString()))
+            {
+                string child = $"{path}.{key}";
+                bool inA = da.TryGetValue(key, out var va), inB = db.TryGetValue(key, out var vb);
+                if (inA && inB) { CompareValues(child, va, vb, result, expected); continue; }
+                Add(result, child, inA ? Format(va) : "(absent)", inB ? Format(vb) : "(absent)", expected(child, va, vb));
+            }
+            return;
+        }
+        if (a is List<object?> la && b is List<object?> lb && la.Count == lb.Count)
+        {
+            // Same-length lists are compared item by item so the path points at the differing item.
+            for (int k = 0; k < la.Count; k++) CompareValues($"{path}[{k}]", la[k], lb[k], result, expected);
+            return;
+        }
+        if (Equal(a, b)) return;
+        Add(result, path, Format(a), Format(b), expected(path, a, b));
+    }
+
+    private static void Add(DiffResult result, string path, string left, string right, string? reason) =>
+        result.Differences.Add(new(reason != null ? DiffKind.Expected : DiffKind.Unexpected, path, left, right, reason));
+
+    private static bool Equal(object? a, object? b) => (a, b) switch
+    {
+        (null, null) => true,
+        (byte[] x, byte[] y) => x.AsSpan().SequenceEqual(y),
+        (List<object?> x, List<object?> y) => x.Count == y.Count && x.Zip(y).All(p => Equal(p.First, p.Second)),
+        _ => Equals(a, b),
+    };
+
+    public static string Format(object? o) => o switch
+    {
+        null => "null",
+        string s => "\"" + (s.Length > 60 ? s[..60] + $"…({s.Length} chars)" : s).Replace("\n", "\\n") + "\"",
+        byte[] bytes => $"h'{Convert.ToHexString(bytes.Take(16).ToArray())}{(bytes.Length > 16 ? "…" : "")}'({bytes.Length} bytes)",
+        List<object?> l => "[" + string.Join(",", l.Take(8).Select(Format)) + (l.Count > 8 ? $",…{l.Count} items" : "") + "]",
+        Dictionary<object, object?> d => "{" + string.Join(", ", d.Take(6).Select(kv => $"{kv.Key}:{Format(kv.Value)}")) + (d.Count > 6 ? ",…" : "") + "}",
+        bool b => b ? "true" : "false",
+        _ => o.ToString() ?? "",
+    };
+
+    /// <summary>A short side-by-side of the run claims, for checking final floor, act and score at a glance.</summary>
+    public static string Claims(SpgnTape left, SpgnTape right)
+    {
+        static string Of(TapeHeader h) =>
+            $"result {h.Result}, floor {h.ClaimedFloor}, act {h.ClaimedAct}, score {h.ClaimedScore}, sessions {h.Sessions}, incomplete {h.Incomplete}";
+        var sb = new StringBuilder();
+        sb.AppendLine($"  left : {Of(left.Header)}");
+        sb.AppendLine($"  right: {Of(right.Header)}");
+        return sb.ToString();
+    }
+}

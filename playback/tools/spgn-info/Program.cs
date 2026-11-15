@@ -1,0 +1,31 @@
+using Spgn;
+
+if (args.Length == 0)
+{
+    Console.WriteLine("Usage: spgn-info <tape.spgn> [--idtable] [--records [--checksums]] [--summary]");
+    return 1;
+}
+var tape = SpgnTape.Load(args[0]);
+var h = tape.Header;
+if (args.Contains("--idtable"))
+{
+    Console.WriteLine(tape.Records.OfType<NetIdTableRecord>().First().Text);
+    return 0;
+}
+Console.WriteLine($"Seed {h.Seed}  {h.GameVersion} ({h.GitCommit})  result {h.Result}  floor {h.ClaimedFloor}  crc {(tape.CrcValid ? "ok" : "BAD")}");
+Console.WriteLine($"Characters {string.Join(",", h.RunParams.Characters)}  A{h.RunParams.Ascension}  mode {h.RunParams.GameMode}  modifiers [{string.Join(",", h.RunParams.Modifiers)}]");
+Console.WriteLine($"Mods {string.Join(", ", h.Mods.Select(m => $"{m.Id} {m.Version}"))}  model hash {h.ModelIdHash}  sessions {h.Sessions}");
+Console.WriteLine($"Records {tape.Records.Count}: " + string.Join(", ", tape.Records.GroupBy(r => r.Kind?.ToString() ?? r.KindValue.ToString()).Select(g => $"{g.Key} {g.Count()}")));
+if (args.Contains("--summary"))
+{
+    foreach (var g in tape.Records.OfType<ActionRecord>().GroupBy(a => a.TypeName)) Console.WriteLine($"  action {g.Key}: {g.Count()}");
+    foreach (var g in tape.Records.OfType<AuxRecord>().GroupBy(a => a.AuxType)) Console.WriteLine($"  aux {g.Key}: {g.Count()}");
+    foreach (var g in tape.Records.OfType<ChoiceRecord>().GroupBy(a => a.ChoiceType)) Console.WriteLine($"  choice type {g.Key}: {g.Count()}");
+}
+if (args.Contains("--records"))
+{
+    bool checksums = args.Contains("--checksums");
+    foreach (var r in tape.Records)
+        if (checksums || r is not ChecksumRecord) Console.WriteLine(r);
+}
+return 0;

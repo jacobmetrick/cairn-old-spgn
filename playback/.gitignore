@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+artifacts/
+.scratch/
+# Tapes and run files are the user's own recordings. Copy them here for tests; never commit them.
+tapes/
+.vs/
+.idea/
+*.user

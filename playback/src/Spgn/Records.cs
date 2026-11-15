@@ -1,0 +1,418 @@
+namespace Spgn;
+
+/// <summary>Record kinds (body key 0). Values follow Spirebird format 0.2.</summary>
+public enum RecordKind
+{
+    Preamble = 0,
+    Action = 1,
+    Choice = 2,
+    Boundary = 3,
+    Session = 4,
+    Aux = 5,
+    Fault = 6,
+    Checksum = 7,
+    RewardClaim = 8,
+    ShopBuy = 9,
+    RestOption = 10,
+    NetIdTable = 11,
+    PlayResolved = 12,
+}
+
+/// <summary>One body record. Subclasses expose typed fields for the known kinds.</summary>
+public class TapeRecord
+{
+    protected TapeRecord(int index, int offset, CborMap raw)
+    {
+        Index = index;
+        Offset = offset;
+        Raw = raw;
+        KindValue = raw.Int(0) ?? -1;
+        Anchor = raw.Long(1) ?? -1;
+    }
+
+    /// <summary>Position of this record in the tape body (0-based).</summary>
+    public int Index { get; }
+
+    /// <summary>Byte offset of the record in the file, for diagnostics.</summary>
+    public int Offset { get; }
+
+    public CborMap Raw { get; }
+
+    public int KindValue { get; }
+
+    public RecordKind? Kind => Enum.IsDefined(typeof(RecordKind), KindValue) ? (RecordKind)KindValue : null;
+
+    /// <summary>Spirebird's monotonically increasing anchor counter.</summary>
+    public long Anchor { get; }
+
+    public virtual string Describe() => $"{Kind?.ToString() ?? $"kind {KindValue}"}";
+
+    public override string ToString() => $"#{Index} {Describe()}";
+
+    internal static TapeRecord Create(int index, int offset, CborMap raw) => (RecordKind?)raw.Int(0) switch
+    {
+        RecordKind.Action => new ActionRecord(index, offset, raw),
+        RecordKind.Choice => new ChoiceRecord(index, offset, raw),
+        RecordKind.Boundary => new BoundaryRecord(index, offset, raw),
+        RecordKind.Session => new SessionRecord(index, offset, raw),
+        RecordKind.Aux => new AuxRecord(index, offset, raw),
+        RecordKind.Fault => new FaultRecord(index, offset, raw),
+        RecordKind.Checksum => new ChecksumRecord(index, offset, raw),
+        RecordKind.RewardClaim => new RewardClaimRecord(index, offset, raw),
+        RecordKind.ShopBuy => new ShopBuyRecord(index, offset, raw),
+        RecordKind.RestOption => new RestOptionRecord(index, offset, raw),
+        RecordKind.NetIdTable => new NetIdTableRecord(index, offset, raw),
+        RecordKind.PlayResolved => new PlayResolvedRecord(index, offset, raw),
+        _ => new TapeRecord(index, offset, raw),
+    };
+}
+
+/// <summary>
+/// A game action as it started executing. <see cref="Payload"/> is the game's own <c>PacketWriter</c>
+/// serialization of <c>action.ToNetAction()</c>; decode it against the tape's <see cref="NetIdTable"/>.
+/// </summary>
+public sealed class ActionRecord : TapeRecord
+{
+    internal ActionRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        TypeId = raw.Int(2) ?? -1;
+        Owner = (ulong)(raw.Long(3) ?? 0);
+        Payload = raw.Bytes(4) ?? Array.Empty<byte>();
+        TypeName = raw.String(5) ?? "";
+        GameActionId = raw.Long(6);
+    }
+
+    /// <summary>The recording build's action type ID. IDs shift between builds; prefer <see cref="TypeName"/>.</summary>
+    public int TypeId { get; }
+    public ulong Owner { get; }
+    public byte[] Payload { get; }
+    /// <summary>The net action type name, e.g. <c>NetPlayCardAction</c>.</summary>
+    public string TypeName { get; }
+    public long? GameActionId { get; }
+
+    public override string Describe() => $"Action {TypeName} ({Payload.Length} bytes)";
+}
+
+/// <summary>A player choice result, serialized as the game's <c>NetPlayerChoiceResult</c>.</summary>
+public sealed class ChoiceRecord : TapeRecord
+{
+    internal ChoiceRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        ChoiceId = (uint)(raw.Long(2) ?? 0);
+        Owner = (ulong)(raw.Long(3) ?? 0);
+        Payload = raw.Bytes(4) ?? Array.Empty<byte>();
+        ChoiceType = raw.Int(5) ?? -1;
+        EventPage = raw.String(6);
+    }
+
+    public uint ChoiceId { get; }
+    public ulong Owner { get; }
+    public byte[] Payload { get; }
+    /// <summary>The game's <c>PlayerChoiceType</c> value as recorded.</summary>
+    public int ChoiceType { get; }
+    public string? EventPage { get; }
+
+    /// <summary>Choice indexes when the payload is an <c>Index</c> choice, otherwise null.</summary>
+    public IReadOnlyList<int>? Indexes => NetChoiceDecoder.TryDecodeIndexes(Payload, out var list) ? list : null;
+
+    public override string Describe() =>
+        Indexes is { } idx ? $"Choice {ChoiceId} Index[{string.Join(",", idx)}]" : $"Choice {ChoiceId} type {ChoiceType} ({Payload.Length} bytes)";
+}
+
+public enum BoundaryType
+{
+    RunStart = 0,
+    RoomEnter = 1,
+    RoomExit = 2,
+    ActEnter = 3,
+    CombatStart = 4,
+    CombatEnd = 5,
+    TurnStart = 6,
+    RunEnd = 7,
+}
+
+/// <summary>A run, room, act, combat or turn boundary, usually with RNG counters and a state anchor.</summary>
+public sealed class BoundaryRecord : TapeRecord
+{
+    internal BoundaryRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        TypeValue = raw.Int(2) ?? -1;
+        RunRng = raw.Has(3) ? raw.LongMap(3) : null;
+        if (raw.Map(4) is { } players)
+        {
+            PlayerRng = new Dictionary<ulong, Dictionary<int, long>>();
+            foreach (var (k, _) in players.Raw)
+                if (k is long id) PlayerRng[(ulong)id] = players.LongMap(id);
+        }
+        TotalFloor = raw.Int(5);
+        ActIndex = raw.Int(6);
+        Room = raw.String(7);
+        Data = raw.String(8);
+        State = raw.Map(9) is { } st ? new StateAnchor(st) : null;
+        Event = raw.String(10);
+        RestOptions = raw.Has(11) ? raw.Strings(11) : null;
+    }
+
+    public int TypeValue { get; }
+    public BoundaryType? Type => Enum.IsDefined(typeof(BoundaryType), TypeValue) ? (BoundaryType)TypeValue : null;
+    /// <summary>Counter per <c>RunRngType</c> value, when recorded.</summary>
+    public Dictionary<int, long>? RunRng { get; }
+    /// <summary>Counter per <c>PlayerRngType</c> value, keyed by player net ID, when recorded.</summary>
+    public Dictionary<ulong, Dictionary<int, long>>? PlayerRng { get; }
+    public int? TotalFloor { get; }
+    public int? ActIndex { get; }
+    /// <summary>Room class name such as <c>CombatRoom</c> or <c>EventRoom</c>.</summary>
+    public string? Room { get; }
+    /// <summary>Extra data such as the encounter ID.</summary>
+    public string? Data { get; }
+    public StateAnchor? State { get; }
+    public string? Event { get; }
+    public IReadOnlyList<string>? RestOptions { get; }
+
+    public override string Describe()
+    {
+        var parts = new List<string> { $"Boundary {Type?.ToString() ?? TypeValue.ToString()}" };
+        if (TotalFloor is { } f) parts.Add($"floor {f}");
+        if (Room is { Length: > 0 } r) parts.Add(r);
+        if (Data is { Length: > 0 } d) parts.Add(d);
+        if (Event is { Length: > 0 } e) parts.Add(e);
+        return string.Join(" ", parts);
+    }
+}
+
+/// <summary>The recorded state at a boundary: HP, gold, deck checksum, potions and relics.</summary>
+public sealed class StateAnchor
+{
+    public StateAnchor(CborMap raw)
+    {
+        Hp = raw.Int(1);
+        MaxHp = raw.Int(2);
+        Gold = raw.Int(3);
+        DeckCrc = raw.Long(4) is { } c ? (uint)c : null;
+        Potions = raw.Has(5) ? raw.Strings(5) : null;
+        RelicCount = raw.Int(6);
+        Relics = raw.Has(7) ? raw.Strings(7) : null;
+    }
+
+    public int? Hp { get; }
+    public int? MaxHp { get; }
+    public int? Gold { get; }
+    /// <summary>CRC-32C of the sorted deck lines; see <see cref="DeckCrc"/>.</summary>
+    public uint? DeckCrc { get; }
+    public IReadOnlyList<string>? Potions { get; }
+    public int? RelicCount { get; }
+    public IReadOnlyList<string>? Relics { get; }
+}
+
+/// <summary>Marks a resumed play session after save and exit.</summary>
+public sealed class SessionRecord : TapeRecord
+{
+    internal SessionRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        ResumedAtUnix = raw.Long(2) ?? 0;
+        RunRng = raw.LongMap(3);
+    }
+
+    /// <summary>Unix time of the resume (key 2). Anchors restart at 1 after this record.</summary>
+    public long ResumedAtUnix { get; }
+    public Dictionary<int, long> RunRng { get; }
+
+    public override string Describe() => $"Session resumed at {DateTimeOffset.FromUnixTimeSeconds(ResumedAtUnix):u} (save and exit)";
+}
+
+/// <summary>An out-of-combat decision the action stream misses, such as <c>event_option</c>.</summary>
+public sealed class AuxRecord : TapeRecord
+{
+    public const string RestOption = "rest_option";
+    public const string HookAction = "hook_action";
+    public const string EventOption = "event_option";
+    public const string TreasureRelic = "treasure_relic";
+    public const string ShopPurchase = "shop_purchase";
+    public const string RewardObtained = "reward_obtained";
+    public const string RewardSkipped = "reward_skipped";
+    public const string CrystalSphereBoard = "crystal_sphere_board";
+    public const string CrystalSphereClick = "crystal_sphere_click";
+    public const string CardSelect = "card_select";
+
+    internal AuxRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        AuxType = raw.String(2) ?? "";
+        Owner = (ulong)(raw.Long(3) ?? 0);
+        Data = raw.Get(4);
+        OptionIndex = raw.Int(5);
+        Data2 = raw.Get(6);
+        Gold = raw.Int(7);
+    }
+
+    public string AuxType { get; }
+    public ulong Owner { get; }
+    public object? Data { get; }
+    public int? OptionIndex { get; }
+    public object? Data2 { get; }
+    public int? Gold { get; }
+
+    public string? DataText => Data as string;
+    public string? Data2Text => Data2 as string;
+
+    public override string Describe()
+    {
+        string detail = AuxType switch
+        {
+            EventOption => $"{DataText} option {OptionIndex} {Data2Text}",
+            _ => $"{Format(Data)} {Format(Data2)}".Trim(),
+        };
+        return $"Aux {AuxType} {detail}".Trim();
+    }
+
+    private static string Format(object? o) => o switch
+    {
+        null => "",
+        string s => s.Length > 80 ? s[..80] + "…" : s,
+        List<object?> l => "[" + string.Join(",", l.Take(12).Select(Format)) + (l.Count > 12 ? ",…" : "") + "]",
+        _ => o.ToString() ?? "",
+    };
+}
+
+public sealed class FaultRecord : TapeRecord
+{
+    internal FaultRecord(int index, int offset, CborMap raw) : base(index, offset, raw) => Message = raw.String(2) ?? "";
+
+    public string Message { get; }
+
+    public override string Describe() => $"Fault: {Message}";
+}
+
+/// <summary>The game's <c>ChecksumTracker</c> value after an action, optionally with the full combat state.</summary>
+public sealed class ChecksumRecord : TapeRecord
+{
+    internal ChecksumRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        ChecksumId = (uint)(raw.Long(2) ?? 0);
+        Value = (uint)(raw.Long(3) ?? 0);
+        Context = raw.String(4);
+        StateBase64 = raw.String(5);
+        StateText = raw.String(6);
+    }
+
+    public uint ChecksumId { get; }
+    public uint Value { get; }
+    public string? Context { get; }
+    /// <summary>Base64 <c>NetFullCombatState</c>, when recorded.</summary>
+    public string? StateBase64 { get; }
+    /// <summary>Readable dump of the same state, when recorded.</summary>
+    public string? StateText { get; }
+
+    public override string Describe() => $"Checksum {ChecksumId} = {Value}" + (Context is { Length: > 0 } c ? $" ({c})" : "");
+}
+
+public enum RewardType
+{
+    None = 0,
+    Card = 1,
+    Gold = 2,
+    Potion = 3,
+    Relic = 4,
+    RemoveCard = 5,
+    SpecialCard = 6,
+}
+
+public sealed class RewardClaimRecord : TapeRecord
+{
+    internal RewardClaimRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        SetIndex = raw.Int(2) ?? 0;
+        Type = (RewardType)(raw.Int(3) ?? 0);
+        Model = raw.String(4);
+        Upgraded = raw.Bool(5) ?? false;
+        Skipped = raw.Bool(6) ?? false;
+        Gold = raw.Int(7);
+        DeckIndices = raw.List(8)?.OfType<long>().Select(l => (int)l).ToList();
+    }
+
+    public int SetIndex { get; }
+    public RewardType Type { get; }
+    public string? Model { get; }
+    public bool Upgraded { get; }
+    public bool Skipped { get; }
+    public int? Gold { get; }
+    public IReadOnlyList<int>? DeckIndices { get; }
+
+    public override string Describe() =>
+        $"RewardClaim set {SetIndex} {Type}" + (Model != null ? $" {Model}" : "") + (Skipped ? " skipped" : "") + (Gold is { } g ? $" {g} gold" : "");
+}
+
+public enum ShopEntryKind
+{
+    CharacterCard = 0,
+    ColorlessCard = 1,
+    Relic = 2,
+    Potion = 3,
+    CardRemoval = 4,
+}
+
+public sealed class ShopBuyRecord : TapeRecord
+{
+    internal ShopBuyRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        EntryKind = (ShopEntryKind)(raw.Int(2) ?? 0);
+        Slot = raw.Int(3) ?? -1;
+        Model = raw.String(4);
+        Price = raw.Int(5);
+        Upgraded = raw.Bool(6) ?? false;
+        DeckIndices = raw.List(7)?.OfType<long>().Select(l => (int)l).ToList();
+    }
+
+    public ShopEntryKind EntryKind { get; }
+    public int Slot { get; }
+    public string? Model { get; }
+    public int? Price { get; }
+    public bool Upgraded { get; }
+    public IReadOnlyList<int>? DeckIndices { get; }
+
+    public override string Describe() => $"ShopBuy {EntryKind} slot {Slot} {Model} for {Price}";
+}
+
+public sealed class RestOptionRecord : TapeRecord
+{
+    internal RestOptionRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        Option = raw.String(2) ?? "";
+        DeckIndices = raw.List(3)?.OfType<long>().Select(l => (int)l).ToList();
+        Success = raw.Bool(4);
+    }
+
+    /// <summary>HEAL, SMITH, DIG, LIFT, COOK, CLONE, KINDLE, HATCH or MEND.</summary>
+    public string Option { get; }
+    public IReadOnlyList<int>? DeckIndices { get; }
+    public bool? Success { get; }
+
+    public override string Describe() => $"RestOption {Option}" + (DeckIndices is { Count: > 0 } d ? $" deck[{string.Join(",", d)}]" : "");
+}
+
+public sealed class NetIdTableRecord : TapeRecord
+{
+    internal NetIdTableRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        Text = raw.String(2) ?? "";
+        Table = NetIdTable.Parse(Text);
+    }
+
+    public string Text { get; }
+    public NetIdTable Table { get; }
+
+    public override string Describe() => $"NetIdTable ({Table.Entries.Count} entries, {Table.Categories.Count} categories)";
+}
+
+public sealed class PlayResolvedRecord : TapeRecord
+{
+    internal PlayResolvedRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        CardIndex = raw.Int(2);
+        Model = raw.String(3);
+    }
+
+    public int? CardIndex { get; }
+    public string? Model { get; }
+
+    public override string Describe() => $"PlayResolved card {CardIndex} = {Model}";
+}

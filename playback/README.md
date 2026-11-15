@@ -40,7 +40,7 @@ records the replay as a new tape; the tape list warns about this.
 
 **Crystal Sphere:** the recorded board is compared with the generated one, and each divination switches to the recorded tool (Big or Small) and clicks the recorded cell.
 
-Not automated yet: relic choices from `RelicSelectCmd`. The replayer stops at them; do them by hand and press Skip.
+**Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
 Multiplayer tapes are not supported.
 
 ## Building

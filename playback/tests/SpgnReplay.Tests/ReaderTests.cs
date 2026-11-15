@@ -88,6 +88,21 @@ public class ReaderTests
         Assert.Equal(Enumerable.Range(1, script.DecisionCount), numbers);
     }
 
+    /// <summary>
+    /// Ultimate Custom Run's Headstart picks relics on the game's relic choice screen and records the picks as one
+    /// index choice right after its Neow option; the replayer answers that screen with these indexes.
+    /// </summary>
+    [TapeFact("REWZXLEPV5VT")]
+    public void HeadstartRelicPickIsAMultiIndexChoiceAfterItsOption()
+    {
+        var steps = ReplayScript.Build(SpgnTape.Load(TestTapes.Path("REWZXLEPV5VT"))).Steps.ToList();
+        int option = steps.FindIndex(s => s.Record is AuxRecord { AuxType: AuxRecord.EventOption, Data2Text: "HEADSTART" });
+        Assert.True(option >= 0);
+        var choice = Assert.IsType<ChoiceRecord>(steps[option + 1].Record);
+        Assert.Equal(StepRole.Choice, steps[option + 1].Role);
+        Assert.Equal(new[] { 72, 82, 178, 191, 197 }, choice.Indexes);
+    }
+
     [TapeFact("FNLLXR25XG54")]
     public void CrystalSphereBoardIsACheckpointAndClicksAreInputs()
     {

@@ -22,6 +22,7 @@ using MegaCrit.Sts2.Core.Runs;
 using Spgn;
 using RewardType = Spgn.RewardType;
 using MegaCrit.Sts2.Core.Entities.Models;
+using MegaCrit.Sts2.Core.Models;
 
 namespace SpgnReplay;
 
@@ -237,6 +238,47 @@ internal static class UiDriver
         if (CardRewardCompletion?.GetValue(screen) is not TaskCompletionSource<int?> tcs) return "card reward screen is not waiting";
         var indexes = recorded.indexes ?? new List<int>();
         tcs.TrySetResult(indexes.Count == 0 ? null : indexes[0]);
+        return null;
+    }
+
+    // ---------------------------------------------------------------- relic choice
+
+    private static readonly FieldInfo? RelicCompletion =
+        typeof(NChooseARelicSelection).GetField("_completionSource", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? RelicOptions =
+        typeof(NChooseARelicSelection).GetField("_relics", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? RelicScreenComplete =
+        typeof(NChooseARelicSelection).GetField("_screenComplete", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? RelicSelected =
+        typeof(NChooseARelicSelection).GetField("_relicSelected", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// The relic choice screen on top of the overlays, while it has no result. The game's
+    /// <c>RelicSelectCmd.FromChooseARelicScreen</c> and mods such as Ultimate Custom Run's Headstart both use it,
+    /// and both record the pick as an index choice into the offered relics.
+    /// </summary>
+    public static NChooseARelicSelection? FindPendingRelicSelection()
+    {
+        if (NOverlayStack.Instance?.Peek() is not NChooseARelicSelection screen || RelicCompletion == null) return null;
+        return RelicCompletion.GetValue(screen) is TaskCompletionSource<IEnumerable<RelicModel>> { Task.IsCompleted: false } ? screen : null;
+    }
+
+    /// <summary>
+    /// Answers the relic screen with the recorded indexes, setting the same flags its own pick and skip handlers set.
+    /// No index, or a negative one (<c>IndexOf</c> of no relic), is a skip.
+    /// </summary>
+    public static string? ResolveRelicSelection(NChooseARelicSelection screen, NetPlayerChoiceResult recorded)
+    {
+        if (recorded.type != PlayerChoiceType.Index) return $"expected an index choice for the relic screen, the tape has {recorded.type}";
+        if (RelicCompletion?.GetValue(screen) is not TaskCompletionSource<IEnumerable<RelicModel>> tcs) return "relic screen is not waiting";
+        var relics = RelicOptions?.GetValue(screen) as IReadOnlyList<RelicModel> ?? Array.Empty<RelicModel>();
+        var indexes = (recorded.indexes ?? new List<int>()).Where(i => i >= 0).ToList();
+        var bad = indexes.Where(i => i >= relics.Count).ToList();
+        if (bad.Count > 0)
+            return $"recorded relic index {string.Join(",", bad)} but the screen offers {relics.Count} relics ({string.Join(", ", relics.Select(r => r.Id))})";
+        RelicScreenComplete?.SetValue(screen, true);
+        if (indexes.Count > 0) RelicSelected?.SetValue(screen, true);
+        tcs.TrySetResult(indexes.Select(i => relics[i]).ToArray());
         return null;
     }
 

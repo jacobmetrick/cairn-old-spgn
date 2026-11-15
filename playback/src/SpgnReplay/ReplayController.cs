@@ -481,10 +481,11 @@ internal sealed class ReplayController
 
         // The choice may belong to an input recorded after it: a card reward taken from the rewards screen, a rest
         // site Smith, a shop card removal. Start that input now so the game asks.
-        if (!_broker.HasPending && UiDriver.FindPendingCardReward() == null)
+        bool Asking() => _broker.HasPending || UiDriver.FindPendingCardReward() != null || UiDriver.FindPendingRelicSelection() != null;
+        if (!Asking())
             await StartInputThatAsksForChoiceAsync(step);
 
-        bool asked = await WaitUntilAsync(() => _broker.HasPending || UiDriver.FindPendingCardReward() != null, 10);
+        bool asked = await WaitUntilAsync(Asking, 10);
         if (!asked)
         {
             Diverge(step, "choice", $"the tape has a choice ({Summarize(recorded)}) but the game is not asking for one");
@@ -498,10 +499,15 @@ internal sealed class ReplayController
             what = request.Description;
             error = request.Fulfil(recorded);
         }
-        else
+        else if (UiDriver.FindPendingCardReward() is { } cardReward)
         {
             what = "card reward";
-            error = UiDriver.ResolveCardReward(UiDriver.FindPendingCardReward()!, recorded);
+            error = UiDriver.ResolveCardReward(cardReward, recorded);
+        }
+        else
+        {
+            what = "relic choice";
+            error = UiDriver.ResolveRelicSelection(UiDriver.FindPendingRelicSelection()!, recorded);
         }
         Log.Line($"#{step.Record.Index} step {step.Number}: choice {Summarize(recorded)} for {what}" + (error != null ? $" FAILED: {error}" : ""));
         if (error != null)

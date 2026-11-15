@@ -175,7 +175,7 @@ internal static class TapeBrowser
     }
 }
 
-/// <summary>Keeps a replay from touching the profile: no achievements and no "card seen" marks while replaying.</summary>
+/// <summary>Keeps a replay from touching the profile: no achievements and no "card seen" or "relic seen" marks while replaying.</summary>
 [HarmonyPatch]
 internal static class ProfileGuards
 {
@@ -186,4 +186,8 @@ internal static class ProfileGuards
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Saves.SaveManager), nameof(MegaCrit.Sts2.Core.Saves.SaveManager.MarkCardAsSeen))]
     [HarmonyPrefix]
     public static bool BlockCardSeen() => ReplayController.Active == null;
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Saves.SaveManager), nameof(MegaCrit.Sts2.Core.Saves.SaveManager.MarkRelicAsSeen))]
+    [HarmonyPrefix]
+    public static bool BlockRelicSeen() => ReplayController.Active == null;
 }

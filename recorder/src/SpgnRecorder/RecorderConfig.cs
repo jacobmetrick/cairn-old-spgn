@@ -1,0 +1,62 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Godot;
+
+namespace SpgnRecorder;
+
+/// <summary>Where the recorder keeps its files: <c>%APPDATA%\SlayTheSpire2\spgn-recorder</c> on Windows.</summary>
+internal static class RecorderPaths
+{
+    public static string Root => Path.Combine(OS.GetUserDataDir(), "spgn-recorder");
+    public static string Journals => Path.Combine(Root, "journals");
+    public static string Tapes => Path.Combine(Root, "tapes");
+    /// <summary>Journals that could not be turned into a tape are moved here instead of being deleted.</summary>
+    public static string Failed => Path.Combine(Root, "failed");
+    public static string ConfigFile => Path.Combine(Root, "config.json");
+}
+
+/// <summary>Settings in <c>spgn-recorder/config.json</c>. A default file is written on first launch.</summary>
+internal sealed class RecorderConfig
+{
+    public static RecorderConfig Current { get; private set; } = new();
+
+    /// <summary>Master switch.</summary>
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
+
+    /// <summary>Write the game's checksum after each action (record kind 7). Small.</summary>
+    [JsonPropertyName("record_checksums")] public bool RecordChecksums { get; set; } = true;
+
+    /// <summary>Also write the full combat state with each checksum. Makes tapes many times larger.</summary>
+    [JsonPropertyName("dump_combat_states")] public bool DumpCombatStates { get; set; }
+
+    /// <summary>Record runs that do not save, such as replays started by the SPGN Replay mod.</summary>
+    [JsonPropertyName("record_unsaved_runs")] public bool RecordUnsavedRuns { get; set; }
+
+    /// <summary>
+    /// A journal for a saved run that was not resumed for this many days is finalized as an abandoned, incomplete
+    /// tape at launch. Resuming it afterwards starts a new tape.
+    /// </summary>
+    [JsonPropertyName("stale_journal_days")] public int StaleJournalDays { get; set; } = 30;
+
+    public static void Load()
+    {
+        try
+        {
+            Directory.CreateDirectory(RecorderPaths.Root);
+            if (File.Exists(RecorderPaths.ConfigFile))
+            {
+                Current = JsonSerializer.Deserialize<RecorderConfig>(File.ReadAllText(RecorderPaths.ConfigFile)) ?? new RecorderConfig();
+            }
+            else
+            {
+                File.WriteAllText(RecorderPaths.ConfigFile,
+                    JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true }));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            ModEntry.LogError($"Could not read {RecorderPaths.ConfigFile}; using defaults. {ex.Message}");
+            Current = new RecorderConfig();
+        }
+    }
+}

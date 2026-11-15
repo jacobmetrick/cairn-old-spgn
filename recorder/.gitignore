@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+artifacts/
+.vs/
+.idea/
+*.user
+# Tapes and run files are the user's own recordings. Copy them here for tests; never commit them.
+tapes/
+
+# The built DLL is copied here by build.ps1; it is not source.
+content/SpgnRecorder/*.dll

@@ -1,0 +1,12 @@
+{
+  "id": "SpgnRecorder",
+  "name": "SPGN Recorder",
+  "author": "Jacob Metrick",
+  "description": "Records every run to a local .spgn tape that the SPGN Replay mod can replay. No stats, no uploads, no network.",
+  "version": "0.1.0",
+  "has_pck": false,
+  "has_dll": true,
+  "min_game_version": "0.113.0",
+  "dependencies": [],
+  "affects_gameplay": false
+}

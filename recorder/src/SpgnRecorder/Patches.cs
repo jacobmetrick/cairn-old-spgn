@@ -1,0 +1,156 @@
+using System.Reflection;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Save;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Rewards;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace SpgnRecorder;
+
+// Every hook only observes. Each one catches its own exceptions so the game never sees them.
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.OnEnded))]
+internal static class RunEndedPatch
+{
+    private static void Postfix(bool isVictory, PostRunProgressUpdateResult __result)
+    {
+        var session = RecordingSession.Current;
+        if (session == null) return;
+        try
+        {
+            int score = 0;
+            if (__result.run is { } run)
+            {
+                try { score = ScoreUtility.CalculateScore(run, isVictory); }
+                catch { score = 0; }
+            }
+            session.End(isVictory, new RecordingSession.SerializableRunScore(score, null, null));
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Run-end hook failed (game unaffected): {ex}");
+        }
+    }
+}
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
+internal static class RunCleanUpPatch
+{
+    // A prefix, so the session unsubscribes before cleanup tears down combat and fires its events.
+    private static void Prefix()
+    {
+        try { RecordingSession.Current?.CloseForResume(); }
+        catch (Exception ex) { ModEntry.LogError($"Cleanup hook failed (game unaffected): {ex}"); }
+    }
+}
+
+[HarmonyPatch(typeof(EventSynchronizer), nameof(EventSynchronizer.ChooseLocalOption))]
+internal static class EventOptionPatch
+{
+    private static void Prefix(EventSynchronizer __instance, int index) => RecordingSession.Current?.RecordEventOption(__instance, index);
+}
+
+[HarmonyPatch(typeof(CardSelectCmd), nameof(CardSelectCmd.FromChooseACardScreen))]
+internal static class ChooseACardPatch
+{
+    private static void Postfix(ref Task<CardModel?> __result, IReadOnlyList<CardModel> cards, Player player)
+    {
+        if (RecordingSession.Current == null || __result == null || cards == null) return;
+        try { __result = RecordAfter(__result, cards.ToList(), player); }
+        catch (Exception ex) { ModEntry.LogError($"Card-select hook failed (game unaffected): {ex.Message}"); }
+    }
+
+    private static async Task<CardModel?> RecordAfter(Task<CardModel?> inner, List<CardModel> offer, Player player)
+    {
+        var chosen = await inner;
+        RecordingSession.Current?.RecordCardSelect(offer, player, chosen);
+        return chosen;
+    }
+}
+
+[HarmonyPatch(typeof(RewardsSetSynchronizer), nameof(RewardsSetSynchronizer.SelectLocalReward))]
+internal static class SelectRewardPatch
+{
+    private static void Prefix(Reward reward)
+    {
+        if (reward != null) RecordingSession.Current?.RecordRewardSelected(reward);
+    }
+}
+
+[HarmonyPatch]
+internal static class RewardSkippedPatch
+{
+    private static IEnumerable<MethodBase> TargetMethods()
+    {
+        foreach (var type in new[] { typeof(Reward), typeof(CardReward), typeof(RelicReward), typeof(PotionReward), typeof(SpecialCardReward) })
+            if (AccessTools.DeclaredMethod(type, nameof(Reward.OnSkipped)) is { } method)
+                yield return method;
+    }
+
+    private static void Postfix(Reward __instance)
+    {
+        if (__instance != null) RecordingSession.Current?.RecordRewardSkipped(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(RewardSynchronizer))]
+internal static class RewardModelPatches
+{
+    [HarmonyPostfix, HarmonyPatch(nameof(RewardSynchronizer.SyncLocalObtainedRelic))]
+    private static void ObtainedRelic(RelicModel relic) => RecordingSession.Current?.RecordRewardModel(relic?.Id.ToString(), "relic", true);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(RewardSynchronizer.SyncLocalSkippedRelic))]
+    private static void SkippedRelic(RelicModel relic) => RecordingSession.Current?.RecordRewardModel(relic?.Id.ToString(), "relic", false);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(RewardSynchronizer.SyncLocalObtainedPotion))]
+    private static void ObtainedPotion(PotionModel potion) => RecordingSession.Current?.RecordRewardModel(potion?.Id.ToString(), "potion", true);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(RewardSynchronizer.SyncLocalSkippedPotion))]
+    private static void SkippedPotion(PotionModel potion) => RecordingSession.Current?.RecordRewardModel(potion?.Id.ToString(), "potion", false);
+}
+
+[HarmonyPatch(typeof(MerchantEntry))]
+internal static class ShopPatches
+{
+    [HarmonyPrefix, HarmonyPatch(nameof(MerchantEntry.OnTryPurchaseUnsynchronized))]
+    private static void Attempt(MerchantEntry __instance, MerchantInventory? inventory, bool ignoreCost) =>
+        RecordingSession.Current?.RecordShopAttempt(__instance, inventory, ignoreCost);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(MerchantEntry.InvokePurchaseCompleted))]
+    private static void Completed(MerchantEntry __instance) => RecordingSession.Current?.RecordShopPurchase(__instance);
+}
+
+[HarmonyPatch(typeof(CardPileCmd), nameof(CardPileCmd.RemoveFromDeck), typeof(IReadOnlyList<CardModel>), typeof(bool))]
+internal static class RemoveFromDeckPatch
+{
+    private static void Prefix(IReadOnlyList<CardModel> cards)
+    {
+        if (cards != null) RecordingSession.Current?.RecordDeckRemoval(cards);
+    }
+}
+
+[HarmonyPatch(typeof(CardCmd), nameof(CardCmd.AutoPlay))]
+internal static class AutoPlayPatch
+{
+    private static void Prefix(PlayerChoiceContext choiceContext, CardModel card, Creature? target, AutoPlayType type) =>
+        RecordingSession.Current?.RecordAutoPlay(choiceContext, card, target, type);
+
+    private static void Postfix(ref Task __result, PlayerChoiceContext choiceContext, CardModel card, AutoPlayType type)
+    {
+        if (RecordingSession.Current == null || __result == null) return;
+        __result = ResolveAfter(__result, choiceContext, card, type);
+    }
+
+    private static async Task ResolveAfter(Task inner, PlayerChoiceContext context, CardModel card, AutoPlayType type)
+    {
+        await inner;
+        RecordingSession.Current?.RecordAutoPlayResolved(context, card, type);
+    }
+}

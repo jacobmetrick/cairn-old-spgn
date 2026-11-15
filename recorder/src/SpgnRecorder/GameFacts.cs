@@ -1,0 +1,163 @@
+using System.Text;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Debug;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Timeline;
+using Spgn;
+using SpgnWriter;
+
+namespace SpgnRecorder;
+
+/// <summary>Reads the facts the recorder writes from the running game.</summary>
+internal static class GameFacts
+{
+    public static string GameVersion => ReleaseInfoManager.Instance?.ReleaseInfo?.Version ?? "UNKNOWN";
+
+    public static string GitCommit => ReleaseInfoManager.Instance?.ReleaseInfo?.Commit ?? "UNKNOWN";
+
+    public static List<ModEntryInfo> LoadedMods() => ModManager.GetLoadedMods()
+        .Select(m => new ModEntryInfo(m.manifest?.id ?? "unknown", m.manifest?.version ?? "unknown"))
+        .ToList();
+
+    public static bool IsMultiplayer(RunState state) =>
+        RunManager.Instance.NetService?.Type != NetGameType.Singleplayer || state.Players.Count > 1;
+
+    /// <summary>The player whose anchors are written: the local player, or the first player.</summary>
+    public static Player? AnchorPlayer(RunState state)
+    {
+        try { return LocalContext.GetMe(state) ?? state.Players.FirstOrDefault(); }
+        catch { return state.Players.FirstOrDefault(); }
+    }
+
+    public static ulong LocalOwner(RunState state) => AnchorPlayer(state)?.NetId ?? 0;
+
+    public static PreambleInfo Preamble(RunState state, bool resumed)
+    {
+        List<string> lockedEpochs = new(), unseenEncounters = new();
+        bool firstRun = false;
+        try
+        {
+            var unlocks = state.UnlockState.ToSerializable();
+            var unlockedEpochs = unlocks.UnlockedEpochs.ToHashSet();
+            var seenEncounters = unlocks.EncountersSeen.Select(id => id.ToString()).ToHashSet();
+            lockedEpochs = EpochModel.AllEpochIds.Where(id => !unlockedEpochs.Contains(id)).ToList();
+            unseenEncounters = ModelDb.AllEncounters.Select(e => e.Id.ToString()).Where(id => !seenEncounters.Contains(id)).ToList();
+            firstRun = unlocks.NumberOfRuns == 0;
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the unlock state for the preamble (left out): {ex.Message}");
+        }
+        return new PreambleInfo
+        {
+            Seed = state.Rng.StringSeed ?? "",
+            GameVersion = GameVersion,
+            GitCommit = GitCommit,
+            Mods = LoadedMods(),
+            RunParams = new RunParamsInfo
+            {
+                Characters = state.Players.Select(p => p.Character.Id.ToString()).ToList(),
+                Ascension = state.AscensionLevel,
+                GameMode = (int)state.GameMode,
+                Modifiers = state.Modifiers.Select(m => m.Id.ToString()).ToList(),
+                Daily = RunManager.Instance.DailyTime.HasValue,
+                PlayerCount = state.Players.Count,
+                IsCustom = state.IsCustomGame,
+            },
+            ModelIdHash = ModelIdSerializationCache.Hash,
+            StartUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            Resumed = resumed,
+            Multiplayer = IsMultiplayer(state),
+            LockedEpochs = lockedEpochs,
+            UnseenEncounters = unseenEncounters,
+            FirstRunProfile = firstRun,
+        };
+    }
+
+    /// <summary>
+    /// The content-ID vocabulary as text: comment lines with bit widths, then one <c>id : name</c> line per
+    /// category, entry and epoch. Model IDs in action and choice payloads are these net IDs.
+    /// </summary>
+    public static string NetIdTableText()
+    {
+        var sb = new StringBuilder(1 << 16);
+        sb.Append("# ").Append(Recorder.Name).Append(' ').Append(Recorder.Version).Append(" net-id table\n");
+        sb.Append("# game_version=").Append(GameVersion).Append('\n');
+        sb.Append("# hash=0x").Append(ModelIdSerializationCache.Hash.ToString("X8")).Append('\n');
+        sb.Append("# entry_id_bits=").Append(ModelIdSerializationCache.EntryIdBitSize)
+            .Append(" max_entry_id=").Append(ModelIdSerializationCache.MaxEntryId).Append('\n');
+        sb.Append("# category_id_bits=").Append(ModelIdSerializationCache.CategoryIdBitSize)
+            .Append(" max_category_id=").Append(ModelIdSerializationCache.MaxCategoryId).Append('\n');
+        sb.Append("# epoch_id_bits=").Append(ModelIdSerializationCache.EpochIdBitSize)
+            .Append(" max_epoch_id=").Append(ModelIdSerializationCache.MaxEpochId).Append('\n');
+        Section(sb, "CATEGORIES", ModelIdSerializationCache.MaxCategoryId, ModelIdSerializationCache.GetCategoryForNetId);
+        Section(sb, "ENTRIES", ModelIdSerializationCache.MaxEntryId, ModelIdSerializationCache.GetEntryForNetId);
+        Section(sb, "EPOCHS", ModelIdSerializationCache.MaxEpochId, ModelIdSerializationCache.GetEpochIdForNetId);
+        return sb.ToString();
+    }
+
+    private static void Section(StringBuilder sb, string title, int maxId, Func<int, string> name)
+    {
+        sb.Append('\n').Append(title).Append('\n');
+        for (int i = 0; i <= maxId; i++) sb.Append(i).Append(" : ").Append(name(i)).Append('\n');
+    }
+
+    public static Dictionary<int, long> RunRng(RunState state) =>
+        state.Rng.ToSerializable().Rngs.ToDictionary(kv => (int)kv.Key, kv => (long)kv.Value.counter);
+
+    public static Dictionary<ulong, IReadOnlyDictionary<int, long>> PlayerRng(RunState state) =>
+        state.Players.ToDictionary(p => p.NetId,
+            p => (IReadOnlyDictionary<int, long>)p.PlayerRng.ToSerializable().Rngs.ToDictionary(kv => (int)kv.Key, kv => (long)kv.Value.counter));
+
+    public static CMap StateAnchor(Player player, bool includeRelics)
+    {
+        var relics = player.Relics;
+        return TapeRecords.StateAnchor(
+            player.Creature.CurrentHp,
+            player.Creature.MaxHp,
+            player.Gold,
+            DeckChecksum(player),
+            player.Potions.Where(p => p != null).Select(p => p.Id.ToString()).ToList(),
+            relics.Count,
+            includeRelics ? relics.Select(r => r.Id.ToString()).ToList() : null);
+    }
+
+    /// <summary>CRC-32C of the sorted deck lines <c>ID:upgrade:enchantment:amount</c> (see <see cref="DeckCrc"/>).</summary>
+    public static uint DeckChecksum(Player player) => DeckCrc.Compute(player.Deck.Cards.Select(c =>
+        new DeckCrc.DeckCard(c.Id.ToString(), c.CurrentUpgradeLevel, c.Enchantment?.Id.ToString(), c.Enchantment?.Amount ?? 0)));
+
+    public static string RoomName(RunState state) => state.CurrentRoom?.GetType().Name ?? "";
+
+    public static string? CurrentEventId(RunState state)
+    {
+        try { return state.CurrentRoom is EventRoom room ? room.CanonicalEvent.Id.ToString() : null; }
+        catch { return null; }
+    }
+
+    public static List<string>? CurrentRestOptions(RunState state)
+    {
+        try
+        {
+            if (state.CurrentRoom is not RestSiteRoom room || room.Options is not { Count: > 0 } options) return null;
+            return options.Select(o => o.OptionId).ToList();
+        }
+        catch { return null; }
+    }
+
+    /// <summary>The localization key of the event page on screen, written with choices made inside events.</summary>
+    public static string? CurrentEventPage(RunState state)
+    {
+        try
+        {
+            if (state.CurrentRoom is not EventRoom) return null;
+            return RunManager.Instance.EventSynchronizer.GetLocalEvent()?.Description?.LocEntryKey;
+        }
+        catch { return null; }
+    }
+}

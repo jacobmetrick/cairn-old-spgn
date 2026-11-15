@@ -1,0 +1,719 @@
+using System.Reflection;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Actions;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Entities.Models;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.RestSite;
+using MegaCrit.Sts2.Core.Entities.TreasureRelicPicking;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Rewards;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using Spgn;
+using RewardType = Spgn.RewardType;
+using SpgnWriter;
+
+namespace SpgnRecorder;
+
+/// <summary>
+/// Records one run (or one play session of a saved run) into its journal. Game events and Harmony hooks call in
+/// on the game thread; records are encoded there and written to disk by the journal's background thread.
+/// Any exception inside a handler writes a fault record and stops recording for the rest of the session; the
+/// game itself is never affected.
+/// </summary>
+internal sealed class RecordingSession
+{
+    public static RecordingSession? Current { get; private set; }
+
+    private static readonly FieldInfo? CardRewardCards = typeof(CardReward).GetField("_cards", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private readonly RunState _state;
+    private readonly JournalWriter _journal;
+    private readonly PacketWriter _packet = new();
+    private readonly bool _startedIncomplete;
+    private long _anchor;
+    private bool _disarmed;
+    private bool _ended;
+    private int _faults;
+
+    private ActionExecutor? _executor;
+    private PlayerChoiceSynchronizer? _choices;
+    private RestSiteSynchronizer? _restSite;
+    private TreasureRoomRelicSynchronizer? _treasure;
+    private ChecksumTracker? _checksums;
+
+    // Decision context gathered between records, cleared at room boundaries.
+    private readonly List<int> _deckIndices = new();
+    private CardReward? _pendingCardReward;
+    private CardRemovalReward? _pendingRemovalReward;
+    private PendingShopBuy? _pendingShop;
+    private readonly HashSet<Reward> _skippedRewards = new(ReferenceEqualityComparer.Instance);
+
+    private sealed record PendingShopBuy(MerchantEntry Entry, ShopEntryKind Kind, int Slot, string? Model, int Price, bool? Upgraded);
+
+    private RecordingSession(RunState state, JournalWriter journal, bool startedIncomplete)
+    {
+        _state = state;
+        _journal = journal;
+        _startedIncomplete = startedIncomplete;
+    }
+
+    public string JournalPath => _journal.Path;
+
+    // ------------------------------------------------------------------ lifecycle
+
+    public static void OnRunStarted(RunState state)
+    {
+        try
+        {
+            if (Current != null)
+            {
+                ModEntry.Log("A new run started while a session was open; closing the old journal for resume.");
+                Current.CloseForResume();
+            }
+            var config = RecorderConfig.Current;
+            if (!config.Enabled) return;
+            if (!RunManager.Instance.ShouldSave && !config.RecordUnsavedRuns)
+            {
+                ModEntry.Log("This run does not save (for example a replay), so it is not recorded.");
+                return;
+            }
+            WarnIfSpirebirdLoaded();
+            Current = Start(state);
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not start recording; the run is unaffected. {ex}");
+            Current = null;
+        }
+    }
+
+    private static void WarnIfSpirebirdLoaded()
+    {
+        try
+        {
+            if (ModManager_HasMod("spirebird_stats"))
+                ModEntry.Log("Spirebird Stats is also loaded. Both mods will record this run: Spirebird to its own outbox " +
+                             "(and it may upload), this recorder to " + RecorderPaths.Tapes + ".");
+        }
+        catch { /* informational only */ }
+    }
+
+    private static bool ModManager_HasMod(string id) =>
+        GameFacts.LoadedMods().Any(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    private static string JournalKey(RunState state)
+    {
+        string seed = state.Rng.StringSeed ?? "NOSEED";
+        string character = state.Players.Count > 0 ? state.Players[0].Character.Id.Entry : "UNKNOWN";
+        string raw = $"{seed}_{character}_{state.GameMode}_{state.AscensionLevel}";
+        return new string(raw.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
+    }
+
+    private static RecordingSession Start(RunState state)
+    {
+        Directory.CreateDirectory(RecorderPaths.Journals);
+        string path = Path.Combine(RecorderPaths.Journals, JournalKey(state) + ".journal");
+        bool resumed = state.VisitedMapCoords.Count > 0 || state.TotalFloor > 0;
+        bool exists = File.Exists(path);
+
+        if (!resumed && exists)
+        {
+            // A new run with the same seed, character, mode and ascension: the old run can no longer be resumed.
+            ModEntry.Log($"Found an unfinished journal for a run that cannot be resumed any more; finalizing it as abandoned.");
+            FinalizeJournalFile(path, endInfo: null);
+            exists = File.Exists(path);
+            if (exists) MoveToFailed(path, "could not be finalized before a new run with the same key");
+            exists = false;
+        }
+
+        int droppedTail = 0;
+        if (resumed && exists) droppedTail = TrimTruncatedTail(path);
+
+        bool startedIncomplete = resumed && !exists;
+        var session = new RecordingSession(state, new JournalWriter(path), startedIncomplete);
+        if (!resumed || startedIncomplete)
+        {
+            session.Emit(TapeRecords.Preamble(GameFacts.Preamble(state, resumed)));
+            session.Emit(TapeRecords.NetIdTable(session.NextAnchor(), GameFacts.NetIdTableText()));
+            if (startedIncomplete)
+                session.Emit(TapeRecords.Fault(session.NextAnchor(), "resumed a saved run with no journal; the start of the run is missing"));
+        }
+        else
+        {
+            session.Emit(TapeRecords.Session(session.NextAnchor(), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                GameFacts.RunRng(state), GameFacts.PlayerRng(state)));
+            if (droppedTail > 0)
+                session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{RollbackPrefix} {droppedTail} truncated bytes at the end of the journal"));
+        }
+        session.WriteBoundary(BoundaryType.RunStart, includeRng: true);
+        session.Subscribe();
+        ModEntry.Log($"Recording {(resumed ? (startedIncomplete ? "resumed run without a journal (tape will be incomplete)" : "resumed run") : "new run")}: {Path.GetFileName(path)}");
+        return session;
+    }
+
+    internal const string RollbackPrefix = "journal rollback:";
+
+    /// <summary>Cuts a record that a crash left half-written, so new records are not appended after garbage.</summary>
+    private static int TrimTruncatedTail(string path)
+    {
+        var journal = JournalReader.Read(path);
+        if (journal.DroppedTailBytes == 0) return 0;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read);
+        stream.SetLength(stream.Length - journal.DroppedTailBytes);
+        ModEntry.Log($"Dropped {journal.DroppedTailBytes} truncated bytes from the end of {Path.GetFileName(path)}.");
+        return journal.DroppedTailBytes;
+    }
+
+    private void Subscribe()
+    {
+        var rm = RunManager.Instance;
+        _executor = rm.ActionExecutor;
+        _executor.BeforeActionExecuted += OnBeforeActionExecuted;
+        _choices = rm.PlayerChoiceSynchronizer;
+        _choices.PlayerChoiceReceived += OnPlayerChoiceReceived;
+        _restSite = rm.RestSiteSynchronizer;
+        _restSite.AfterPlayerOptionChosen += OnRestSiteOptionChosen;
+        _treasure = rm.TreasureRoomRelicSynchronizer;
+        if (_treasure != null) _treasure.RelicsAwarded += OnRelicsAwarded;
+        rm.RoomEntered += OnRoomEntered;
+        rm.RoomExited += OnRoomExited;
+        rm.ActEntered += OnActEntered;
+        var cm = CombatManager.Instance;
+        cm.CombatSetUp += OnCombatSetUp;
+        cm.CombatEnded += OnCombatEnded;
+        cm.TurnStarted += OnTurnStarted;
+        if (RecorderConfig.Current.RecordChecksums && rm.ChecksumTracker is { IsEnabled: true } tracker)
+        {
+            _checksums = tracker;
+            _checksums.ChecksumGenerated += OnChecksumGenerated;
+        }
+    }
+
+    private void Unsubscribe()
+    {
+        try
+        {
+            var rm = RunManager.Instance;
+            if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
+            if (_choices != null) _choices.PlayerChoiceReceived -= OnPlayerChoiceReceived;
+            if (_restSite != null) _restSite.AfterPlayerOptionChosen -= OnRestSiteOptionChosen;
+            if (_treasure != null) _treasure.RelicsAwarded -= OnRelicsAwarded;
+            if (_checksums != null) _checksums.ChecksumGenerated -= OnChecksumGenerated;
+            rm.RoomEntered -= OnRoomEntered;
+            rm.RoomExited -= OnRoomExited;
+            rm.ActEntered -= OnActEntered;
+            var cm = CombatManager.Instance;
+            cm.CombatSetUp -= OnCombatSetUp;
+            cm.CombatEnded -= OnCombatEnded;
+            cm.TurnStarted -= OnTurnStarted;
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Unsubscribing failed (harmless): {ex.Message}");
+        }
+    }
+
+    /// <summary>Called after <c>RunManager.OnEnded</c>: writes the run-end boundary and finalizes the tape.</summary>
+    public void End(bool isVictory, SerializableRunScore score)
+    {
+        if (_ended) return;
+        _ended = true;
+        WriteBoundary(BoundaryType.RunEnd, includeRng: true);
+        Unsubscribe();
+        if (Current == this) Current = null;
+        var result = isVictory ? TapeResult.Victory : RunManager.Instance.IsAbandoned ? TapeResult.Abandoned : TapeResult.Defeat;
+        var end = new RunEndInfo(result, score.Floor ?? _state.TotalFloor, score.Score, score.Act ?? _state.CurrentActIndex,
+            _faults, _disarmed || _startedIncomplete || _journal.Degraded);
+        string path = _journal.Path;
+        var journal = _journal;
+        // Finalizing reads the whole journal back; keep it off the game thread.
+        Task.Run(() =>
+        {
+            try
+            {
+                journal.Drain(TimeSpan.FromSeconds(30));
+                bool degraded = journal.Degraded;
+                journal.Dispose();
+                FinalizeJournalFile(path, end with { Incomplete = end.Incomplete || degraded });
+            }
+            catch (Exception ex)
+            {
+                ModEntry.LogError($"Finalizing {Path.GetFileName(path)} failed; the journal is kept. {ex}");
+            }
+        });
+    }
+
+    /// <summary>Called when the run is torn down without ending (save and quit): the journal stays for resume.</summary>
+    public void CloseForResume()
+    {
+        if (_ended) return;
+        _ended = true;
+        Unsubscribe();
+        if (Current == this) Current = null;
+        var journal = _journal;
+        Task.Run(() =>
+        {
+            journal.Drain(TimeSpan.FromSeconds(30));
+            journal.Dispose();
+        });
+        ModEntry.Log($"Run closed without ending; {Path.GetFileName(journal.Path)} is kept for resume.");
+    }
+
+    internal sealed record RunEndInfo(TapeResult Result, int Floor, int Score, int Act, int Faults, bool Incomplete);
+
+    internal readonly record struct SerializableRunScore(int Score, int? Floor, int? Act);
+
+    /// <summary>
+    /// Turns a journal into a tape in <see cref="RecorderPaths.Tapes"/> and deletes the journal once the tape has
+    /// been written and parsed back. <paramref name="endInfo"/> is null for runs that never ended cleanly, which
+    /// are written as abandoned and incomplete.
+    /// </summary>
+    internal static string? FinalizeJournalFile(string journalPath, RunEndInfo? endInfo)
+    {
+        var journal = JournalReader.Read(journalPath);
+        if (journal.Maps.Count == 0)
+        {
+            File.Delete(journalPath);
+            return null;
+        }
+        var (bytes, tape) = TapeBuilder.FromJournal(journal, summary => new FinalizeInfo
+        {
+            Result = endInfo?.Result ?? TapeResult.Abandoned,
+            Floor = endInfo?.Floor ?? summary.LastFloor,
+            Score = endInfo?.Score ?? 0,
+            Act = endInfo?.Act ?? summary.LastAct,
+            Sessions = summary.Sessions,
+            Rollbacks = CountRollbacks(journal) + (journal.DroppedTailBytes > 0 ? 1 : 0),
+            Faults = summary.Faults,
+            Incomplete = endInfo == null || endInfo.Incomplete || summary.Faults > 0 || journal.DroppedTailBytes > 0,
+        });
+        Directory.CreateDirectory(RecorderPaths.Tapes);
+        string name = TapeBuilder.FileName(tape.Header.Seed, DateTime.UtcNow, tape.Header.Result ?? TapeResult.Abandoned);
+        string target = Path.Combine(RecorderPaths.Tapes, name);
+        for (int i = 2; File.Exists(target); i++)
+            target = Path.Combine(RecorderPaths.Tapes, Path.GetFileNameWithoutExtension(name) + $"_{i}.spgn");
+        string temp = target + ".partial";
+        File.WriteAllBytes(temp, bytes);
+        File.Move(temp, target);
+        File.Delete(journalPath);
+        ModEntry.Log($"Tape written: {target} ({tape.Records.Count} records, {bytes.Length / 1024} KB, result {tape.Header.Result}).");
+        return target;
+    }
+
+    private static int CountRollbacks(JournalReader.Result journal) =>
+        journal.Maps.Count(m => m.Int(0) == (int)RecordKind.Fault && (m.String(2) ?? "").StartsWith(RollbackPrefix, StringComparison.Ordinal));
+
+    private static void MoveToFailed(string path, string reason)
+    {
+        try
+        {
+            Directory.CreateDirectory(RecorderPaths.Failed);
+            string target = Path.Combine(RecorderPaths.Failed, Path.GetFileName(path) + $".{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
+            File.Move(path, target);
+            ModEntry.LogError($"Moved {Path.GetFileName(path)} to {target}: {reason}.");
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not move {path} aside: {ex.Message}");
+        }
+    }
+
+    /// <summary>Finalizes journals of saved runs that have not been resumed for a long time.</summary>
+    public static void FinalizeStaleJournals(TimeSpan age)
+    {
+        try
+        {
+            if (!Directory.Exists(RecorderPaths.Journals) || age <= TimeSpan.Zero) return;
+            foreach (string path in Directory.GetFiles(RecorderPaths.Journals, "*.journal"))
+            {
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < age) continue;
+                try
+                {
+                    ModEntry.Log($"{Path.GetFileName(path)} was not resumed for {age.TotalDays:0} days; finalizing it as abandoned.");
+                    FinalizeJournalFile(path, endInfo: null);
+                }
+                catch (Exception ex)
+                {
+                    MoveToFailed(path, ex.Message);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Stale journal sweep failed (harmless): {ex.Message}");
+        }
+    }
+
+    // ------------------------------------------------------------------ writing
+
+    private long NextAnchor() => ++_anchor;
+
+    private void Emit(CMap record)
+    {
+        if (!_journal.Append(CborEncoder.Encode(record)) && !_disarmed)
+        {
+            _disarmed = true;
+            ModEntry.LogError($"Journal stopped accepting records ({_journal.LastError}); the tape will be incomplete.");
+        }
+    }
+
+    private void Guarded(string what, Action body)
+    {
+        if (_disarmed || _ended) return;
+        try
+        {
+            body();
+        }
+        catch (Exception ex)
+        {
+            _faults++;
+            _disarmed = true;
+            ModEntry.LogError($"Recorder fault in {what}; recording stops for this session and the tape will be marked incomplete. {ex}");
+            try { _journal.Append(CborEncoder.Encode(TapeRecords.Fault(_anchor, $"{what}: {ex.GetType().Name}: {ex.Message}"))); }
+            catch { /* nothing more to do */ }
+        }
+    }
+
+    private void WriteBoundary(BoundaryType type, bool includeRng, string? data = null) => Guarded($"boundary {type}", () =>
+    {
+        var player = type == BoundaryType.TurnStart ? null : GameFacts.AnchorPlayer(_state);
+        bool roomEnter = type == BoundaryType.RoomEnter;
+        Emit(TapeRecords.Boundary(
+            NextAnchor(), type,
+            includeRng ? GameFacts.RunRng(_state) : null,
+            includeRng ? GameFacts.PlayerRng(_state) : null,
+            _state.TotalFloor, _state.CurrentActIndex, GameFacts.RoomName(_state), data,
+            player == null ? null : GameFacts.StateAnchor(player, includeRelics: type == BoundaryType.RunEnd),
+            roomEnter ? GameFacts.CurrentEventId(_state) : null,
+            roomEnter ? GameFacts.CurrentRestOptions(_state) : null));
+        if (type is BoundaryType.RoomEnter or BoundaryType.RoomExit) ResetRoomContext();
+    });
+
+    private void ResetRoomContext()
+    {
+        _deckIndices.Clear();
+        _pendingCardReward = null;
+        _pendingRemovalReward = null;
+        _pendingShop = null;
+        _skippedRewards.Clear();
+    }
+
+    private byte[] Serialize(IPacketSerializable value)
+    {
+        _packet.Reset();
+        value.Serialize(_packet);
+        return _packet.Buffer.AsSpan(0, _packet.BytePosition).ToArray();
+    }
+
+    private void WriteAux(string type, ulong owner, string? data = null, string? data2 = null, int? index = null, int? gold = null) =>
+        Emit(TapeRecords.Aux(NextAnchor(), type, owner, data, data2, index, gold));
+
+    // ------------------------------------------------------------------ game events
+
+    private void OnRoomEntered() => WriteBoundary(BoundaryType.RoomEnter, includeRng: true);
+
+    private void OnRoomExited() => WriteBoundary(BoundaryType.RoomExit, includeRng: false);
+
+    private void OnActEntered() => WriteBoundary(BoundaryType.ActEnter, includeRng: true);
+
+    private void OnCombatSetUp(CombatState combat) =>
+        WriteBoundary(BoundaryType.CombatStart, includeRng: true, combat?.Encounter?.Id.ToString());
+
+    private void OnCombatEnded(CombatRoom _) => WriteBoundary(BoundaryType.CombatEnd, includeRng: true);
+
+    // Fires for both sides' turns.
+    private void OnTurnStarted(CombatState _) => WriteBoundary(BoundaryType.TurnStart, includeRng: false);
+
+    private void OnBeforeActionExecuted(GameAction action) => Guarded("action", () =>
+    {
+        // The executor also calls this when an action resumes after a player choice; record only the first start.
+        if (action.State != GameActionState.WaitingForExecution) return;
+        if (!action.RecordableToReplay)
+        {
+            WriteAux(AuxRecord.HookAction, action.OwnerId);
+            return;
+        }
+        INetAction net = action.ToNetAction();
+        Emit(TapeRecords.Action(NextAnchor(), net.ToId(), action.OwnerId, Serialize(net), net.GetType().Name));
+    });
+
+    private void OnPlayerChoiceReceived(Player player, uint choiceId, NetPlayerChoiceResult result) => Guarded("choice", () =>
+    {
+        Emit(TapeRecords.Choice(NextAnchor(), choiceId, player.NetId, Serialize(result), (int)result.type,
+            GameFacts.CurrentEventPage(_state)));
+        ObserveChoice(result);
+    });
+
+    /// <summary>Uses a choice to complete a pending card reward or card removal, and remembers deck picks.</summary>
+    private void ObserveChoice(NetPlayerChoiceResult result)
+    {
+        if (result.type == PlayerChoiceType.DeckCard)
+        {
+            _deckIndices.Clear();
+            if (result.deckCards != null)
+                foreach (var deckCard in result.deckCards) _deckIndices.Add((int)deckCard.DeckIndex);
+            if (_pendingRemovalReward is { } removal && _deckIndices.Count > 0)
+            {
+                _pendingRemovalReward = null;
+                Emit(TapeRecords.RewardClaim(NextAnchor(), removal.RewardsSetIndex, RewardType.RemoveCard, deckIndices: _deckIndices));
+                _deckIndices.Clear();
+            }
+            return;
+        }
+        if (result.type != PlayerChoiceType.Index || _pendingCardReward is not { } reward) return;
+        int index = result.indexes is { Count: > 0 } list ? list[0] : -1;
+        if (CardRewardCards?.GetValue(reward) is not List<CardCreationResult> cards || index < 0 || index >= cards.Count) return;
+        _pendingCardReward = null;
+        if (cards[index]?.Card is { } card)
+            Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, RewardType.Card, card.Id.ToString(), card.CurrentUpgradeLevel > 0));
+    }
+
+    private void OnRestSiteOptionChosen(RestSiteOption option, bool chosen, ulong playerId) => Guarded("rest option", () =>
+    {
+        if (option == null) return;
+        if (chosen) WriteAux(AuxRecord.RestOption, playerId, option.OptionId);
+        Emit(TapeRecords.RestOption(NextAnchor(), option.OptionId ?? "", _deckIndices, chosen));
+        _deckIndices.Clear();
+    });
+
+    private void OnRelicsAwarded(List<RelicPickingResult> results, bool _) => Guarded("treasure relic", () =>
+    {
+        if (results == null) return;
+        foreach (var r in results)
+            WriteAux(AuxRecord.TreasureRelic, r.player?.NetId ?? GameFacts.LocalOwner(_state), r.relic?.Id.ToString() ?? "", r.type.ToString());
+    });
+
+    private void OnChecksumGenerated(NetChecksumData data, string context, NetFullCombatState fullState) => Guarded("checksum", () =>
+    {
+        string? base64 = null, text = null;
+        if (fullState != null && RecorderConfig.Current.DumpCombatStates)
+        {
+            var writer = new PacketWriter();
+            writer.Write(fullState);
+            writer.ZeroByteRemainder();
+            base64 = Convert.ToBase64String(writer.Buffer, 0, writer.BytePosition);
+            text = fullState.ToString();
+        }
+        // Checksums describe the state after the last record, so they share its anchor.
+        Emit(TapeRecords.Checksum(_anchor, data.id, data.checksum, context ?? "", base64, text));
+    });
+
+    // ------------------------------------------------------------------ Harmony hooks (see Patches.cs)
+
+    public void RecordEventOption(EventSynchronizer sync, int index) => Guarded("event option", () =>
+    {
+        string? eventId = null, option = null;
+        ulong owner = GameFacts.LocalOwner(_state);
+        var ev = sync.GetLocalEvent();
+        if (ev != null)
+        {
+            eventId = ev.Id.ToString();
+            if (ev.Owner != null) owner = ev.Owner.NetId;
+            if (index >= 0 && index < ev.CurrentOptions.Count && ev.CurrentOptions[index] is { } opt)
+            {
+                option = opt.TextKey ?? "";
+                if (opt.Relic != null) option += "|" + opt.Relic.Id;
+                if (option.Length == 0) option = null;
+            }
+        }
+        WriteAux(AuxRecord.EventOption, owner, eventId, option, index);
+    });
+
+    public void RecordCardSelect(IReadOnlyList<CardModel> offer, Player? player, CardModel? chosen) => Guarded("card select", () =>
+    {
+        if (offer.Count == 0) return;
+        int chosenIndex = -1;
+        var names = new List<string>(offer.Count);
+        for (int i = 0; i < offer.Count; i++)
+        {
+            var card = offer[i];
+            if (card == null) { names.Add("?"); continue; }
+            names.Add(card.CurrentUpgradeLevel > 0 ? $"{card.Id}+{card.CurrentUpgradeLevel}" : card.Id.ToString());
+            if (ReferenceEquals(card, chosen)) chosenIndex = i;
+        }
+        if (chosenIndex < 0 && chosen != null)
+            chosenIndex = offer.ToList().FindIndex(c => c != null && c.Id == chosen.Id);
+        WriteAux(AuxRecord.CardSelect, player?.NetId ?? GameFacts.LocalOwner(_state), chosen?.Id.ToString(), string.Join(",", names), chosenIndex);
+    });
+
+    public void RecordRewardModel(string? modelId, string kind, bool obtained) => Guarded("reward", () =>
+        WriteAux(obtained ? AuxRecord.RewardObtained : AuxRecord.RewardSkipped, GameFacts.LocalOwner(_state),
+            string.IsNullOrEmpty(modelId) ? null : modelId, kind));
+
+    public void RecordRewardSelected(Reward reward) => Guarded("reward claim", () =>
+    {
+        _pendingCardReward = null;
+        _pendingRemovalReward = null;
+        switch (reward)
+        {
+            case GoldReward gold:
+                Emit(TapeRecords.RewardClaim(NextAnchor(), gold.RewardsSetIndex, RewardType.Gold, gold: gold.Amount));
+                break;
+            case RelicReward relic when relic.Relic != null:
+                Emit(TapeRecords.RewardClaim(NextAnchor(), relic.RewardsSetIndex, RewardType.Relic, relic.Relic.Id.ToString()));
+                break;
+            case PotionReward potion when potion.Potion != null:
+                Emit(TapeRecords.RewardClaim(NextAnchor(), potion.RewardsSetIndex, RewardType.Potion, potion.Potion.Id.ToString()));
+                break;
+            case SpecialCardReward special:
+                var card = special.ToSerializable().SpecialCard;
+                if (card?.Id != null)
+                    Emit(TapeRecords.RewardClaim(NextAnchor(), special.RewardsSetIndex, RewardType.SpecialCard, card.Id.ToString(), card.CurrentUpgradeLevel > 0));
+                break;
+            case CardRemovalReward removal:
+                // Written once the deck pick arrives as a choice.
+                _pendingRemovalReward = removal;
+                break;
+            case CardReward cards:
+                // Written once the pick arrives as an index choice.
+                _pendingCardReward = cards;
+                break;
+        }
+    });
+
+    public void RecordRewardSkipped(Reward reward) => Guarded("reward skip", () =>
+    {
+        // Overrides of OnSkipped may call the base method; record each reward once.
+        if (!_skippedRewards.Add(reward)) return;
+        if (ReferenceEquals(reward, _pendingCardReward)) _pendingCardReward = null;
+        if (ReferenceEquals(reward, _pendingRemovalReward)) _pendingRemovalReward = null;
+        RewardType? type = reward switch
+        {
+            GoldReward => RewardType.Gold,
+            RelicReward => RewardType.Relic,
+            PotionReward => RewardType.Potion,
+            SpecialCardReward => RewardType.SpecialCard,
+            CardRemovalReward => RewardType.RemoveCard,
+            CardReward => RewardType.Card,
+            _ => null,
+        };
+        if (type is { } t) Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, t, skipped: true));
+    });
+
+    /// <summary>Before a purchase: remembers which slot is being bought, while the entry still shows it.</summary>
+    public void RecordShopAttempt(MerchantEntry entry, MerchantInventory? inventory, bool ignoreCost) => Guarded("shop attempt", () =>
+    {
+        if (inventory == null && _state.CurrentRoom is MerchantRoom)
+        {
+            try { inventory = RunManager.Instance.MerchantSynchronizer.GetLocalInventory(); }
+            catch { inventory = null; }
+        }
+        ShopEntryKind kind;
+        string? model = null;
+        bool? upgraded = null;
+        switch (entry)
+        {
+            case MerchantRelicEntry relic: kind = ShopEntryKind.Relic; model = relic.Model?.Id.ToString(); break;
+            case MerchantPotionEntry potion: kind = ShopEntryKind.Potion; model = potion.Model?.Id.ToString(); break;
+            case MerchantCardRemovalEntry: kind = ShopEntryKind.CardRemoval; break;
+            case MerchantCardEntry card:
+                kind = ShopEntryKind.CharacterCard;
+                if (card.CreationResult?.Card is { } c)
+                {
+                    model = c.Id.ToString();
+                    upgraded = c.CurrentUpgradeLevel > 0;
+                }
+                break;
+            default:
+                _pendingShop = null;
+                return;
+        }
+        int slot = 0;
+        if (inventory != null)
+        {
+            int i;
+            if ((i = IndexOf(inventory.CharacterCardEntries, entry)) >= 0) { kind = ShopEntryKind.CharacterCard; slot = i; }
+            else if ((i = IndexOf(inventory.ColorlessCardEntries, entry)) >= 0) { kind = ShopEntryKind.ColorlessCard; slot = i; }
+            else if ((i = IndexOf(inventory.RelicEntries, entry)) >= 0) { kind = ShopEntryKind.Relic; slot = i; }
+            else if ((i = IndexOf(inventory.PotionEntries, entry)) >= 0) { kind = ShopEntryKind.Potion; slot = i; }
+        }
+        _pendingShop = new PendingShopBuy(entry, kind, slot, model, ignoreCost ? 0 : entry.Cost, upgraded);
+    });
+
+    private static int IndexOf<T>(IReadOnlyList<T>? list, MerchantEntry entry) where T : MerchantEntry
+    {
+        if (list == null) return -1;
+        for (int i = 0; i < list.Count; i++)
+            if (ReferenceEquals(list[i], entry)) return i;
+        return -1;
+    }
+
+    /// <summary>After a purchase succeeded: the aux summary and the ShopBuy record.</summary>
+    public void RecordShopPurchase(MerchantEntry entry) => Guarded("shop purchase", () =>
+    {
+        var pending = _pendingShop != null && ReferenceEquals(_pendingShop.Entry, entry) ? _pendingShop : null;
+        _pendingShop = null;
+        string kindName = entry switch
+        {
+            MerchantRelicEntry => "relic",
+            MerchantPotionEntry => "potion",
+            MerchantCardRemovalEntry => "card_removal",
+            MerchantCardEntry => "card",
+            _ => entry.GetType().Name,
+        };
+        WriteAux(AuxRecord.ShopPurchase, GameFacts.LocalOwner(_state), pending?.Model, kindName, gold: pending?.Price ?? entry.Cost);
+        if (pending == null) return;
+        if (pending.Kind == ShopEntryKind.CardRemoval)
+        {
+            if (_deckIndices.Count == 0) return;
+            Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, null, pending.Price, null, _deckIndices));
+            _deckIndices.Clear();
+            return;
+        }
+        if (pending.Model == null) return;
+        Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, pending.Model, pending.Price, pending.Upgraded, null));
+    });
+
+    /// <summary>Cards removed from the deck at a rest site (deck indices for the rest-option record).</summary>
+    public void RecordDeckRemoval(IReadOnlyList<CardModel> cards) => Guarded("deck removal", () =>
+    {
+        if (_state.CurrentRoom is not RestSiteRoom) return;
+        foreach (var card in cards)
+        {
+            var pile = card?.Pile?.Cards;
+            if (pile == null) continue;
+            for (int i = 0; i < pile.Count; i++)
+                if (ReferenceEquals(pile[i], card)) { _deckIndices.Add(i); break; }
+        }
+    });
+
+    /// <summary>
+    /// A card the game plays by itself from a blocking choice (auto-play). It is written as the play-card action the
+    /// player would have sent, followed by a PlayResolved record once the play finishes.
+    /// </summary>
+    public void RecordAutoPlay(PlayerChoiceContext context, CardModel card, Creature? target, AutoPlayType type) => Guarded("auto-play", () =>
+    {
+        if (!IsRecordedAutoPlay(context, card, type) || card.Pile is not { IsCombatPile: true }) return;
+        var net = new NetPlayCardAction
+        {
+            card = NetCombatCard.FromModel(card),
+            modelId = card.Id,
+            targetId = target?.CombatId,
+        };
+        Emit(TapeRecords.Action(NextAnchor(), ((INetAction)net).ToId(), GameFacts.LocalOwner(_state), Serialize(net), net.GetType().Name));
+    });
+
+    public void RecordAutoPlayResolved(PlayerChoiceContext context, CardModel card, AutoPlayType type) => Guarded("auto-play resolved", () =>
+    {
+        if (!IsRecordedAutoPlay(context, card, type)) return;
+        int index = -1;
+        try
+        {
+            if (card.Pile is { IsCombatPile: true }) index = (int)NetCombatCard.FromModel(card).CombatCardIndex;
+        }
+        catch { /* the card may have left combat piles */ }
+        Emit(TapeRecords.PlayResolved(NextAnchor(), index, card.Id.Entry ?? ""));
+    });
+
+    private static bool IsRecordedAutoPlay(PlayerChoiceContext context, CardModel? card, AutoPlayType type) =>
+        type == AutoPlayType.Default && context is BlockingPlayerChoiceContext && card != null && card.IsMutable;
+}

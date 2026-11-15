@@ -1,0 +1,34 @@
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace SpgnRecorder;
+
+[ModInitializer(nameof(Initialize))]
+public static class ModEntry
+{
+    public const string HarmonyId = "spgnrecorder.SpgnRecorder";
+    public const string LogPrefix = "[SPGN Recorder]";
+
+    public static void Initialize()
+    {
+        try
+        {
+            RecorderConfig.Load();
+            new Harmony(HarmonyId).PatchAll(typeof(ModEntry).Assembly);
+            RunManager.Instance.RunStarted += RecordingSession.OnRunStarted;
+            Log($"Loaded {SpgnWriter.Recorder.Name} {SpgnWriter.Recorder.Version}. Tapes go to {RecorderPaths.Tapes}. " +
+                "Nothing is uploaded; this mod makes no network requests.");
+            RecordingSession.FinalizeStaleJournals(TimeSpan.FromDays(RecorderConfig.Current.StaleJournalDays));
+        }
+        catch (Exception ex)
+        {
+            LogError($"Initialization failed; recording is off for this launch. {ex}");
+        }
+    }
+
+    internal static void Log(string message) => GD.Print($"{LogPrefix} {message}");
+
+    internal static void LogError(string message) => GD.PrintErr($"{LogPrefix} {message}");
+}

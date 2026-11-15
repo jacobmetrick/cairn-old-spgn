@@ -1,0 +1,72 @@
+# What the recorder writes
+
+Tapes use the `.spgn` container, format 0.2, as described in section 1 of
+`ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
+This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
+
+## Confirmed by tests (`tests/SpgnRecorder.Tests`, 26 passing)
+- Every record kind the recorder writes reads back through the reader library (`src/Spgn`, copied from `spgn-replay`)
+  as its typed record, with a valid CRC (`TapeRoundTripTests`).
+- The CBOR encoder reproduces all four Spirebird tapes in `tapes/` **byte for byte**: 4,878 records plus the
+  header and container, including the trailing CRC (`RealTapeTests.EncoderReproducesRecordedTapesByteForByte`).
+- An `Index` choice serialized by the installed game's own `PacketWriter` (v0.113.0) decodes with the reader
+  (`RealTapeTests.GameSerializedIndexChoiceDecodes`).
+- The journal is flushed per record (readable while still open), and a half-written last record is dropped on read.
+- The replayer's `ReplayScript` reads a session record as a save and resume (records since the last room entry are discarded).
+
+## Not verified yet
+- **Nothing has been recorded in the game yet.** The game hooks compile against v0.113.0's `sts2.dll`, but no run
+  has been played with the mod, so hook timing, record order inside decisions, and the boundary snapshots are untested.
+- No recorded tape has been loaded in the `spgn-replay` mod.
+
+## Body records
+
+| Kind | Name | Written? | Source |
+|---|---|---|---|
+| 0 | Preamble | Yes. Keys 1–10 (seed, version, commit, mods, run params, recorder, model-ID hash, start time, resumed, multiplayer), 12–14 when non-empty (locked epochs, unseen encounters, first-run profile). Key 11 (Spirebird's "unaudited version") is not written. | Run start |
+| 11 | NetIdTable | Yes, right after the preamble. Same text layout as the reader expects. | `ModelIdSerializationCache` |
+| 1 | Action | Yes: `action.ToNetAction()` serialized with the game's `PacketWriter`, type ID and type name. Only the first start of an action (state `WaitingForExecution`), not its resume after a choice. Also a `NetPlayCardAction` for cards auto-played from a blocking choice (see kind 12). | `ActionExecutor.BeforeActionExecuted`, `CardCmd.AutoPlay` |
+| 2 | Choice | Yes: `NetPlayerChoiceResult` serialized with `PacketWriter`, choice ID, type, and event page key inside events. | `PlayerChoiceSynchronizer.PlayerChoiceReceived` |
+| 3 | Boundary | Yes, all eight: run start, room enter (with event ID and rest options), room exit, act enter, combat start (with encounter ID), combat end, turn start (both sides), run end (with relic IDs). RNG counters on all except room exit and turn start; state anchor (HP, max HP, gold, deck CRC-32C, potions, relic count) on all except turn start. | `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered`, `CombatManager.CombatSetUp/CombatEnded/TurnStarted`, `RunManager.OnEnded` |
+| 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. | `RunStarted` on a resumed run with a journal |
+| 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`. **Not written: `crystal_sphere_board`, `crystal_sphere_click`.** | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer` |
+| 6 | Fault | Yes. A handler exception writes one fault and stops recording for that session; the tape is marked incomplete. Also written when a run resumes without a journal and when a truncated journal tail is cut on resume. | |
+| 7 | Checksum | Checksum values: yes, when the game's `ChecksumTracker` is enabled (`record_checksums`, on by default). Full `NetFullCombatState` dumps: **off by default** (`dump_combat_states`), because they make tapes many times larger. | `ChecksumTracker.ChecksumGenerated` |
+| 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. | `RewardsSetSynchronizer.SelectLocalReward`, `Reward.OnSkipped` |
+| 9 | ShopBuy | Yes: kind, slot, model, price, upgraded; deck indices for card removal. | `MerchantEntry.OnTryPurchaseUnsynchronized`, `MerchantEntry.InvokePurchaseCompleted` |
+| 10 | RestOption | Yes, with deck indices and success. | `RestSiteSynchronizer.AfterPlayerOptionChosen`, `CardPileCmd.RemoveFromDeck` |
+| 12 | PlayResolved | Yes, after an auto-played card resolves. | `CardCmd.AutoPlay` |
+
+Other Harmony hooks: `EventSynchronizer.ChooseLocalOption` (event option), `CardSelectCmd.FromChooseACardScreen`
+(card select), `RewardSynchronizer.SyncLocalObtained/SkippedRelic/Potion` (reward aux), `RunManager.CleanUp` (close for resume).
+
+## Header
+
+Keys 1–7, 9, 100–103 always; 104–106 when present. Integrity (key 9) has 1 sessions, 2 rollbacks, 4 multiplayer,
+5 faults, 6 incomplete. **Not written:** 9.3 (discarded decisions), 9.7 (unaudited game version) and 107 (Autoslay).
+Key 6 is `["spgn-recorder", "0.1.0"]`.
+
+**Extension:** run params (header and preamble key 5) carry key 7 = the game's custom-run flag (`RunState.IsCustomGame`).
+v0.113 keeps that flag apart from `GameMode` (`None, Standard, Daily, Dread, Blitz`), so `GameMode` alone no longer says
+whether a run was custom. Readers that do not know key 7 ignore it.
+
+## Deliberate differences from Spirebird tapes
+- Recorder name and version in preamble key 6 and header key 6.
+- A card-removal reward claim carries the reward's own set index.
+- Runs that do not save (for example replays started by SPGN Replay) are not recorded unless `record_unsaved_runs` is on.
+- Combat-state dumps are off by default.
+
+## Files
+`%APPDATA%\SlayTheSpire2\spgn-recorder\` (Godot's user data folder):
+- `journals/<SEED>_<CHARACTER>_<GameMode>_<Ascension>.journal`: live journal, concatenated CBOR records, flushed per record.
+- `tapes/<SEED>_<yyyyMMddTHHmmssZ>_<victory|defeat|abandoned>.spgn`: finished tapes. Each is parsed back before the journal is deleted.
+- `failed/`: journals that could not be finalized (kept, never deleted).
+- `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30).
+
+## Lifecycle
+- **New run:** preamble, ID table, run-start boundary. An existing journal with the same key belongs to a run that can no
+  longer be resumed; it is finalized as abandoned and incomplete first.
+- **Save and quit:** `RunManager.CleanUp` closes the journal and keeps it.
+- **Resume:** a session record, then the run-start boundary. A resumed run with no journal starts a new journal marked incomplete.
+- **Run end** (victory, defeat, abandon): run-end boundary, then the journal is turned into a tape off the game thread.
+- **Launch:** journals untouched for `stale_journal_days` are finalized as abandoned and incomplete.

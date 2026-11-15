@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
+    <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Spgn/Spgn.csproj" />
+    <ProjectReference Include="../../src/SpgnWriter/SpgnWriter.csproj" />
+    <!-- Only the game's net serializer is used, to check payload compatibility outside the game. -->
+    <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(GameDataPath)/GodotSharp.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

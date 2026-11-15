@@ -1,0 +1,258 @@
+using Spgn;
+
+namespace SpgnWriter;
+
+/// <summary>Loaded mod as written to the preamble and header: <c>[id, version]</c>.</summary>
+public readonly record struct ModEntryInfo(string Id, string Version);
+
+/// <summary>Run parameters (header key 5, preamble key 5).</summary>
+public sealed class RunParamsInfo
+{
+    public List<string> Characters { get; init; } = new();
+    public int Ascension { get; init; }
+    /// <summary>The running build's <c>GameMode</c> value.</summary>
+    public int GameMode { get; init; }
+    public List<string> Modifiers { get; init; } = new();
+    public bool Daily { get; init; }
+    public int PlayerCount { get; init; } = 1;
+    /// <summary>
+    /// The game's custom-run flag. Written as key 7, an extension of this recorder: v0.113 keeps the custom flag
+    /// apart from <c>GameMode</c>, so <c>GameMode</c> alone no longer says whether a run was custom.
+    /// </summary>
+    public bool? IsCustom { get; init; }
+
+    public CMap ToCbor()
+    {
+        var map = new CMap
+        {
+            { 1, Characters },
+            { 2, Ascension },
+            { 3, GameMode },
+            { 4, Modifiers },
+            { 5, Daily },
+            { 6, PlayerCount },
+        };
+        map.AddIf(7, IsCustom);
+        return map;
+    }
+
+    public static RunParamsInfo FromCbor(CborMap? raw) => raw == null
+        ? new RunParamsInfo()
+        : new RunParamsInfo
+        {
+            Characters = raw.Strings(1),
+            Ascension = raw.Int(2) ?? 0,
+            GameMode = raw.Int(3) ?? 0,
+            Modifiers = raw.Strings(4),
+            Daily = raw.Bool(5) ?? false,
+            PlayerCount = raw.Int(6) ?? 1,
+            IsCustom = raw.Bool(7),
+        };
+}
+
+/// <summary>Everything the preamble record (kind 0) stores about a run when recording starts.</summary>
+public sealed class PreambleInfo
+{
+    public string Seed { get; init; } = "";
+    public string GameVersion { get; init; } = "UNKNOWN";
+    public string GitCommit { get; init; } = "UNKNOWN";
+    public List<ModEntryInfo> Mods { get; init; } = new();
+    public RunParamsInfo RunParams { get; init; } = new();
+    public string RecorderName { get; init; } = Recorder.Name;
+    public string RecorderVersion { get; init; } = Recorder.Version;
+    public uint ModelIdHash { get; init; }
+    public long StartUnix { get; init; }
+    public bool Resumed { get; init; }
+    public bool Multiplayer { get; init; }
+    public List<string> LockedEpochs { get; init; } = new();
+    public List<string> UnseenEncounters { get; init; } = new();
+    public bool FirstRunProfile { get; init; }
+}
+
+/// <summary>Recorder identity written to the preamble and header key 6.</summary>
+public static class Recorder
+{
+    public const string Name = "spgn-recorder";
+    public const string Version = "0.1.0";
+}
+
+/// <summary>
+/// Builds body records. Each record is a CBOR map with key 0 = kind and key 1 = anchor, followed by the
+/// kind's own keys, as described in docs/FORMAT.md. Optional keys are left out when they have no value.
+/// </summary>
+public static class TapeRecords
+{
+    private static CMap Start(RecordKind kind, long anchor) => new() { { 0, (int)kind }, { 1, anchor } };
+
+    public static CMap Preamble(PreambleInfo p)
+    {
+        // The preamble carries no anchor in key 1: key 1 is the seed (format 0.2).
+        var map = new CMap
+        {
+            { 0, (int)RecordKind.Preamble },
+            { 1, p.Seed },
+            { 2, p.GameVersion },
+            { 3, p.GitCommit },
+            { 4, p.Mods.Select(m => new object[] { m.Id, m.Version }).ToList() },
+            { 5, p.RunParams.ToCbor() },
+            { 6, new object[] { p.RecorderName, p.RecorderVersion } },
+            { 7, p.ModelIdHash },
+            { 8, p.StartUnix },
+            { 9, p.Resumed },
+            { 10, p.Multiplayer },
+        };
+        if (p.LockedEpochs.Count > 0) map.Add(12, p.LockedEpochs);
+        if (p.UnseenEncounters.Count > 0) map.Add(13, p.UnseenEncounters);
+        if (p.FirstRunProfile) map.Add(14, true);
+        return map;
+    }
+
+    public static PreambleInfo ReadPreamble(CborMap raw) => new()
+    {
+        Seed = raw.String(1) ?? "",
+        GameVersion = raw.String(2) ?? "UNKNOWN",
+        GitCommit = raw.String(3) ?? "UNKNOWN",
+        Mods = (raw.List(4) ?? new List<object?>()).OfType<List<object?>>()
+            .Select(m => new ModEntryInfo(m.ElementAtOrDefault(0) as string ?? "", m.ElementAtOrDefault(1) as string ?? ""))
+            .ToList(),
+        RunParams = RunParamsInfo.FromCbor(raw.Map(5)),
+        RecorderName = raw.List(6)?.ElementAtOrDefault(0) as string ?? Recorder.Name,
+        RecorderVersion = raw.List(6)?.ElementAtOrDefault(1) as string ?? Recorder.Version,
+        ModelIdHash = (uint)(raw.Long(7) ?? 0),
+        StartUnix = raw.Long(8) ?? 0,
+        Resumed = raw.Bool(9) ?? false,
+        Multiplayer = raw.Bool(10) ?? false,
+        LockedEpochs = raw.Strings(12),
+        UnseenEncounters = raw.Strings(13),
+        FirstRunProfile = raw.Bool(14) ?? false,
+    };
+
+    public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };
+
+    public static CMap Action(long anchor, int typeId, ulong owner, byte[] payload, string typeName) => new()
+    {
+        { 0, (int)RecordKind.Action }, { 1, anchor }, { 2, typeId }, { 3, owner }, { 4, payload }, { 5, typeName },
+    };
+
+    public static CMap Choice(long anchor, uint choiceId, ulong owner, byte[] payload, int choiceType, string? eventPage)
+    {
+        var map = Start(RecordKind.Choice, anchor);
+        map.Add(2, choiceId);
+        map.Add(3, owner);
+        map.Add(4, payload);
+        map.Add(5, choiceType);
+        return map.AddIf(6, eventPage);
+    }
+
+    /// <summary>A boundary. RNG maps are null for boundaries recorded without RNG (room exit, turn start).</summary>
+    public static CMap Boundary(long anchor, BoundaryType type, IReadOnlyDictionary<int, long>? runRng,
+        IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>>? playerRng, int totalFloor, int actIndex, string room,
+        string? data = null, CMap? state = null, string? eventId = null, IReadOnlyList<string>? restOptions = null)
+    {
+        var map = Start(RecordKind.Boundary, anchor);
+        map.Add(2, (int)type);
+        if (runRng != null) map.Add(3, RngMap(runRng));
+        if (playerRng != null) map.Add(4, PlayerRngMap(playerRng));
+        map.Add(5, totalFloor);
+        map.Add(6, actIndex);
+        map.Add(7, room);
+        map.AddIf(8, data);
+        map.AddIf(9, state);
+        map.AddIf(10, eventId);
+        if (restOptions != null) map.Add(11, restOptions.ToList());
+        return map;
+    }
+
+    /// <summary>The state anchor (boundary key 9). Relic IDs are included only at the run end.</summary>
+    public static CMap StateAnchor(int hp, int maxHp, int gold, uint deckCrc, IReadOnlyList<string> potions, int relicCount,
+        IReadOnlyList<string>? relics = null)
+    {
+        var map = new CMap
+        {
+            { 1, hp }, { 2, maxHp }, { 3, gold }, { 4, deckCrc }, { 5, potions.ToList() }, { 6, relicCount },
+        };
+        if (relics != null) map.Add(7, relics.ToList());
+        return map;
+    }
+
+    public static CMap Session(long anchor, long resumedAtUnix, IReadOnlyDictionary<int, long> runRng,
+        IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng) => new()
+    {
+        { 0, (int)RecordKind.Session }, { 1, anchor }, { 2, resumedAtUnix }, { 3, RngMap(runRng) }, { 4, PlayerRngMap(playerRng) },
+    };
+
+    public static CMap Aux(long anchor, string auxType, ulong owner, string? data = null, string? data2 = null, int? index = null, int? gold = null)
+    {
+        var map = Start(RecordKind.Aux, anchor);
+        map.Add(2, auxType);
+        map.Add(3, owner);
+        map.AddIf(4, data);
+        map.AddIf(6, data2);
+        map.AddIf(5, index);
+        return map.AddIf(7, gold);
+    }
+
+    public static CMap Fault(long anchor, string message) => new() { { 0, (int)RecordKind.Fault }, { 1, anchor }, { 2, message } };
+
+    public static CMap Checksum(long anchor, uint checksumId, uint value, string context, string? stateBase64 = null, string? stateText = null)
+    {
+        var map = Start(RecordKind.Checksum, anchor);
+        map.Add(2, checksumId);
+        map.Add(3, value);
+        map.Add(4, context);
+        map.AddIf(5, stateBase64);
+        return map.AddIf(6, stateText);
+    }
+
+    public static CMap RewardClaim(long anchor, int setIndex, RewardType type, string? model = null, bool? upgraded = null,
+        bool skipped = false, int? gold = null, IReadOnlyList<int>? deckIndices = null)
+    {
+        var map = Start(RecordKind.RewardClaim, anchor);
+        map.Add(2, setIndex);
+        map.Add(3, (int)type);
+        map.AddIf(4, model);
+        map.AddIf(5, upgraded);
+        if (skipped) map.Add(6, true);
+        map.AddIf(7, gold);
+        if (deckIndices is { Count: > 0 }) map.Add(8, deckIndices.ToList());
+        return map;
+    }
+
+    public static CMap ShopBuy(long anchor, ShopEntryKind kind, int slot, string? model, int price, bool? upgraded,
+        IReadOnlyList<int>? deckIndices)
+    {
+        var map = Start(RecordKind.ShopBuy, anchor);
+        map.Add(2, (int)kind);
+        map.Add(3, slot);
+        map.AddIf(4, model);
+        map.Add(5, price);
+        map.AddIf(6, upgraded);
+        if (deckIndices is { Count: > 0 }) map.Add(7, deckIndices.ToList());
+        return map;
+    }
+
+    public static CMap RestOption(long anchor, string option, IReadOnlyList<int>? deckIndices, bool success)
+    {
+        var map = Start(RecordKind.RestOption, anchor);
+        map.Add(2, option);
+        if (success && deckIndices is { Count: > 0 }) map.Add(3, deckIndices.ToList());
+        map.Add(4, success);
+        return map;
+    }
+
+    public static CMap PlayResolved(long anchor, int cardIndex, string model) => new()
+    {
+        { 0, (int)RecordKind.PlayResolved }, { 1, anchor }, { 2, cardIndex }, { 3, model },
+    };
+
+    private static Dictionary<long, long> RngMap(IReadOnlyDictionary<int, long> counters) =>
+        counters.OrderBy(kv => kv.Key).ToDictionary(kv => (long)kv.Key, kv => kv.Value);
+
+    private static CMap PlayerRngMap(IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> players)
+    {
+        // Player net IDs are unsigned; CMap keys are signed, which covers every net ID the game assigns in practice.
+        var map = new CMap();
+        foreach (var (id, counters) in players) map.Add(checked((long)id), RngMap(counters));
+        return map;
+    }
+}

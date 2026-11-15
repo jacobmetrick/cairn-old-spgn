@@ -1,0 +1,634 @@
+using System.Reflection;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Runs;
+using Spgn;
+using MegaCrit.Sts2.Core.Entities.Models;
+using MegaCrit.Sts2.Core.Helpers;
+
+namespace SpgnReplay;
+
+internal enum PlaybackMode
+{
+    /// <summary>Waits for the Step button before each decision.</summary>
+    Paused,
+    /// <summary>Advances one decision per tick at the chosen speed.</summary>
+    Playing,
+}
+
+/// <summary>
+/// Drives a replay: walks the <see cref="ReplayScript"/> in order, performs inputs, hands recorded choices to the
+/// game, waits for the actions the game issues by itself and compares every boundary with the game's state.
+/// Inputs are fired without waiting for them to finish, because many of them only finish after a later choice
+/// record (an event option that opens a card grid, a rest site Smith). Progress is checked through the expected
+/// actions and boundaries that follow.
+/// </summary>
+internal sealed class ReplayController
+{
+    public static ReplayController? Active { get; private set; }
+
+    private readonly Dictionary<int, DecodedAction> _actions;
+    private readonly Dictionary<int, DecodedChoice> _choices;
+    private readonly HashSet<int> _preExecuted = new();
+    private readonly Dictionary<BoundaryType, int> _observedBoundaries = new();
+    private readonly Dictionary<BoundaryType, int> _consumedBoundaries = new();
+    private readonly List<string> _observedActions = new();
+    private int _observedActionCursor;
+    private readonly ChoiceBroker _broker = new();
+    private IDisposable? _selectorScope;
+    private bool _stepRequested;
+    private bool _skipRequested;
+    private bool _stopped;
+    private TaskCompletionSource? _wake;
+
+    private ReplayController(string tapePath, SpgnTape tape, ReplayScript script, RunPlan plan,
+        List<DecodedAction> actions, List<DecodedChoice> choices)
+    {
+        TapePath = tapePath;
+        Tape = tape;
+        Script = script;
+        Plan = plan;
+        _actions = actions.ToDictionary(a => a.Record.Index);
+        _choices = choices.ToDictionary(c => c.Record.Index);
+        Log = new ReplayLog(tapePath, tape);
+    }
+
+    public string TapePath { get; }
+    public SpgnTape Tape { get; }
+    public ReplayScript Script { get; }
+    public RunPlan Plan { get; }
+    public ReplayLog Log { get; }
+    public int Cursor { get; private set; }
+    public PlaybackMode Mode { get; private set; } = PlaybackMode.Paused;
+    /// <summary>Decisions per second in autoplay.</summary>
+    public double Speed { get; set; } = 2.0;
+    public string Status { get; private set; } = "Starting";
+    public string? Waiting { get; private set; }
+    public List<Divergence> Divergences { get; } = new();
+    public bool Finished { get; private set; }
+
+    public ReplayStep? Current => Cursor < Script.Steps.Count ? Script.Steps[Cursor] : null;
+
+    public int CurrentDecision => Current?.Number ?? Script.DecisionCount;
+
+    public event Action? Changed;
+
+    // ---------------------------------------------------------------- lifecycle
+
+    public static async Task<ReplayController> StartAsync(string tapePath)
+    {
+        if (Active != null) throw new InvalidOperationException("A replay is already running.");
+        var tape = SpgnTape.Load(tapePath);
+        var script = ReplayScript.Build(tape);
+        var (actions, choices) = TapeDecoder.DecodeAll(tape);
+        var plan = RunSetup.Plan(tape);
+        var controller = new ReplayController(tapePath, tape, script, plan, actions, choices);
+        Active = controller;
+        controller.Log.Header(plan, actions, choices);
+        try
+        {
+            controller.Hook();
+            await RunSetup.Start(plan);
+            controller.InstallSelector();
+            ReplayOverlay.Show(controller);
+            _ = TaskHelper.RunSafely(controller.RunAsync());
+        }
+        catch
+        {
+            controller.Stop("failed to start");
+            throw;
+        }
+        return controller;
+    }
+
+    public void Stop(string reason)
+    {
+        if (_stopped) return;
+        _stopped = true;
+        Status = $"Stopped: {reason}";
+        Unhook();
+        _selectorScope?.Dispose();
+        _selectorScope = null;
+        _broker.Clear();
+        Log.Line($"Replay stopped: {reason}");
+        Log.Flush();
+        if (Active == this) Active = null;
+        Wake();
+        Changed?.Invoke();
+    }
+
+    public void Play() { Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
+
+    public void Pause() { Mode = PlaybackMode.Paused; Changed?.Invoke(); }
+
+    public void Step() { _stepRequested = true; Wake(); }
+
+    /// <summary>Skips the step the replay is stuck on, for example after doing it by hand.</summary>
+    public void Skip() { _skipRequested = true; Wake(); }
+
+    private void Wake() => _wake?.TrySetResult();
+
+    // ---------------------------------------------------------------- game hooks
+
+    // Spirebird writes boundaries from these same events, so state captured here lines up with the recording.
+    private void Hook()
+    {
+        RunManager.Instance.RunStarted += OnRunStarted;
+        RunManager.Instance.RoomEntered += OnRoomEntered;
+        RunManager.Instance.RoomExited += OnRoomExited;
+        RunManager.Instance.ActEntered += OnActEntered;
+        CombatManager.Instance.CombatSetUp += OnCombatSetUp;
+        CombatManager.Instance.CombatEnded += OnCombatEnded;
+        CombatManager.Instance.TurnStarted += OnTurnStarted;
+    }
+
+    private void Unhook()
+    {
+        RunManager.Instance.RunStarted -= OnRunStarted;
+        RunManager.Instance.RoomEntered -= OnRoomEntered;
+        RunManager.Instance.RoomExited -= OnRoomExited;
+        RunManager.Instance.ActEntered -= OnActEntered;
+        CombatManager.Instance.CombatSetUp -= OnCombatSetUp;
+        CombatManager.Instance.CombatEnded -= OnCombatEnded;
+        CombatManager.Instance.TurnStarted -= OnTurnStarted;
+        if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
+        _executor = null;
+    }
+
+    private MegaCrit.Sts2.Core.GameActions.ActionExecutor? _executor;
+
+    private void InstallSelector()
+    {
+        // The action executor is created per run, so subscribe once the run exists.
+        _executor = RunManager.Instance.ActionExecutor;
+        _executor.BeforeActionExecuted += OnBeforeActionExecuted;
+        var player = Me ?? throw new InvalidOperationException("No local player in the replay run.");
+        _selectorScope = RunManager.Instance.CardSelectorStack.PushSelector(player, new ReplaySelector(_broker, player));
+    }
+
+    private void OnRunStarted(RunState _) => Observe(BoundaryType.RunStart);
+    private void OnRoomEntered() => Observe(BoundaryType.RoomEnter);
+    private void OnRoomExited() => Observe(BoundaryType.RoomExit);
+    private void OnActEntered() => Observe(BoundaryType.ActEnter);
+    private void OnCombatSetUp(CombatState _) => Observe(BoundaryType.CombatStart);
+    private void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom _) => Observe(BoundaryType.CombatEnd);
+    // Spirebird records a turn-start boundary for both sides' turns.
+    private void OnTurnStarted(CombatState _) => Observe(BoundaryType.TurnStart);
+
+    private readonly Dictionary<BoundaryType, List<StateSnapshot?>> _snapshots = new();
+
+    private void Observe(BoundaryType type)
+    {
+        _observedBoundaries[type] = _observedBoundaries.GetValueOrDefault(type) + 1;
+        StateSnapshot? snapshot = null;
+        try { snapshot = StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me); }
+        catch (Exception ex) { ModEntry.LogError($"Snapshot at {type} failed: {ex.Message}"); }
+        if (!_snapshots.TryGetValue(type, out var list)) _snapshots[type] = list = new List<StateSnapshot?>();
+        list.Add(snapshot);
+        Wake();
+    }
+
+    private void OnBeforeActionExecuted(GameAction action)
+    {
+        string? name = null;
+        try { name = action.ToNetAction().GetType().Name; }
+        catch { /* Hook actions have no net form; Spirebird records them as aux hook_action. */ }
+        if (name == null) return;
+        _observedActions.Add(name);
+        Wake();
+    }
+
+    private static Player? Me => LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
+
+    // ---------------------------------------------------------------- main loop
+
+    private async Task RunAsync()
+    {
+        Status = "Running";
+        Changed?.Invoke();
+        while (!_stopped && Cursor < Script.Steps.Count)
+        {
+            var step = Script.Steps[Cursor];
+            if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
+            {
+                if (!await GateAsync()) break;
+            }
+            Waiting = null;
+            bool ok;
+            try
+            {
+                ok = await ExecuteAsync(step);
+            }
+            catch (Exception ex)
+            {
+                Diverge(step, "replayer error", $"{ex.GetType().Name}: {ex.Message}");
+                ModEntry.LogError(ex.ToString());
+                ok = false;
+            }
+            if (_stopped) break;
+            if (!ok)
+            {
+                // Stay on this step until the user presses Step (retry) or Skip (move on).
+                Mode = PlaybackMode.Paused;
+                Changed?.Invoke();
+                var choice = await WaitForUserAsync();
+                if (choice == UserChoice.Retry) continue;
+            }
+            Cursor++;
+            Changed?.Invoke();
+        }
+        if (!_stopped)
+        {
+            Finished = true;
+            Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
+            Waiting = null;
+            Log.Line(Status);
+            Log.Flush();
+            Changed?.Invoke();
+        }
+    }
+
+    private enum UserChoice { Retry, Skip, Stopped }
+
+    private async Task<UserChoice> WaitForUserAsync()
+    {
+        _stepRequested = _skipRequested = false;
+        while (!_stopped)
+        {
+            if (_skipRequested) { _skipRequested = false; Log.Line($"Skipped record #{Current?.Record.Index} by request."); return UserChoice.Skip; }
+            if (_stepRequested) { _stepRequested = false; return UserChoice.Retry; }
+            await SleepAsync(0.1);
+        }
+        return UserChoice.Stopped;
+    }
+
+    /// <summary>Waits for permission to perform the next decision: a Step press, or the autoplay interval.</summary>
+    private async Task<bool> GateAsync()
+    {
+        if (Mode == PlaybackMode.Playing)
+        {
+            double wait = 1.0 / Math.Clamp(Speed, 0.1, 50);
+            var until = Time.GetTicksMsec() + (ulong)(wait * 1000);
+            while (!_stopped && Mode == PlaybackMode.Playing && Time.GetTicksMsec() < until) await SleepAsync(0.02);
+            if (Mode == PlaybackMode.Playing) return !_stopped;
+        }
+        Waiting = "Press Step or Play";
+        Changed?.Invoke();
+        while (!_stopped)
+        {
+            if (_stepRequested) { _stepRequested = false; return true; }
+            if (Mode == PlaybackMode.Playing) return true;
+            await SleepAsync(0.05);
+        }
+        return false;
+    }
+
+    private async Task<bool> ExecuteAsync(ReplayStep step)
+    {
+        switch (step.Role)
+        {
+            case StepRole.Info:
+            case StepRole.Discarded:
+            case StepRole.ResumeEcho:
+                return true;
+            case StepRole.Checkpoint:
+                return step.Record is BoundaryRecord b ? await CheckBoundaryAsync(step, b) : true;
+            case StepRole.Expected:
+                return await ExpectedAsync(step);
+            case StepRole.Choice:
+                return await ChoiceAsync(step);
+            case StepRole.Input:
+                if (_preExecuted.Contains(step.Record.Index)) return await ConfirmPreExecutedAsync(step);
+                return await InputAsync(step);
+            default:
+                return true;
+        }
+    }
+
+    // ---------------------------------------------------------------- boundaries
+
+    private async Task<bool> CheckBoundaryAsync(ReplayStep step, BoundaryRecord boundary)
+    {
+        if (boundary.Type is not { } type) return true;
+        int wanted = _consumedBoundaries.GetValueOrDefault(type) + 1;
+        if (type != BoundaryType.RunEnd)
+        {
+            Waiting = $"Waiting for the game to reach {Describe(boundary)}";
+            Changed?.Invoke();
+            if (!await WaitUntilAsync(() => _observedBoundaries.GetValueOrDefault(type) >= wanted, TimeoutFor(type)))
+            {
+                Diverge(step, Describe(boundary), "the game did not reach this point");
+                return false;
+            }
+        }
+        _consumedBoundaries[type] = wanted;
+        // Compare against the state captured inside the game event; the run end is compared as it is now.
+        var snapshot = type == BoundaryType.RunEnd
+            ? StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me)
+            : _snapshots.GetValueOrDefault(type)?.ElementAtOrDefault(wanted - 1);
+        if (snapshot == null) return true;
+        foreach (string diff in StateCheck.Compare(boundary, snapshot))
+            Diverge(step, Describe(boundary), diff, pause: false);
+        return true;
+    }
+
+    private static string Describe(BoundaryRecord b) =>
+        $"{b.Type} floor {b.TotalFloor}" + (b.Room is { Length: > 0 } r ? $" {r}" : "") + (b.Data is { Length: > 0 } d ? $" {d}" : "");
+
+    private static double TimeoutFor(BoundaryType type) => type switch
+    {
+        BoundaryType.TurnStart => 30,
+        BoundaryType.CombatEnd => 30,
+        _ => 20,
+    };
+
+    // ---------------------------------------------------------------- actions
+
+    private async Task<bool> ExpectedAsync(ReplayStep step)
+    {
+        if (step.Record is not ActionRecord record) return true;
+        Waiting = $"Waiting for the game to issue {record.TypeName}";
+        Changed?.Invoke();
+        if (await WaitForObservedActionAsync(step, record.TypeName, 8)) return true;
+        // Fall back to issuing it ourselves, the way the game's own combat replay does.
+        if (_actions.TryGetValue(record.Index, out var decoded) && decoded.Ok && Me is { } me)
+        {
+            Log.Line($"#{record.Index}: the game did not issue {record.TypeName} by itself; enqueuing the recorded one.");
+            RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(decoded.Action!.ToGameAction(me));
+            if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;
+        }
+        Diverge(step, record.TypeName, "the game never executed this action");
+        return false;
+    }
+
+    private async Task<bool> InputAsync(ReplayStep step)
+    {
+        switch (step.Record)
+        {
+            case ActionRecord action:
+                return await InputActionAsync(step, action);
+            case AuxRecord { AuxType: AuxRecord.EventOption } aux:
+                return await UiDriver.ChooseEventOptionAsync(this, step, aux);
+            case AuxRecord { AuxType: AuxRecord.RestOption } aux:
+                return await UiDriver.ChooseRestOptionAsync(this, step, aux.DataText ?? "");
+            case RewardClaimRecord claim:
+                return await UiDriver.ClaimRewardAsync(this, step, claim);
+            case ShopBuyRecord buy:
+                return await UiDriver.BuyAsync(this, step, buy);
+            default:
+                Diverge(step, step.Record.Describe(), "the replayer cannot perform this decision yet; do it by hand and press Skip");
+                return false;
+        }
+    }
+
+    private async Task<bool> InputActionAsync(ReplayStep step, ActionRecord record)
+    {
+        if (!_actions.TryGetValue(record.Index, out var decoded) || !decoded.Ok)
+        {
+            Diverge(step, record.TypeName, $"payload does not decode in this build: {decoded?.Error}");
+            return false;
+        }
+        var me = Me;
+        if (me == null) return false;
+        var action = decoded.Action!;
+        Waiting = $"Waiting until the game accepts {record.TypeName}";
+        Changed?.Invoke();
+        switch (action)
+        {
+            case NetVoteForMapCoordAction:
+                await UiDriver.AdvanceToMapAsync(this);
+                break;
+            case NetPickRelicAction:
+                await UiDriver.OpenTreasureChestAsync(this);
+                break;
+            case NetVoteToMoveToNextActAction:
+                await UiDriver.AdvanceToMapAsync(this);
+                break;
+        }
+        var gameAction = action.ToGameAction(me);
+        if (gameAction.ActionType == GameActionType.CombatPlayPhaseOnly || action is NetEndPlayerTurnAction)
+        {
+            if (!await WaitUntilAsync(PlayerCanAct, 30))
+            {
+                Diverge(step, record.TypeName, "combat never returned to the player's turn");
+                return false;
+            }
+        }
+        else if (!await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10))
+        {
+            Diverge(step, record.TypeName, "the game stayed busy");
+            return false;
+        }
+        Log.Line($"#{record.Index} step {step.Number}: {action}");
+        RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(gameAction);
+        return await WaitForObservedActionAsync(step, record.TypeName, 10);
+    }
+
+    private static bool PlayerCanAct()
+    {
+        var cm = CombatManager.Instance;
+        if (!cm.IsInProgress || cm.EndingPlayerTurnPhaseOne || cm.EndingPlayerTurnPhaseTwo || cm.PlayerActionsDisabled) return false;
+        var state = cm.DebugOnlyGetState();
+        return state != null && state.CurrentSide == CombatSide.Player && !RunManager.Instance.ActionExecutor.IsRunning;
+    }
+
+    /// <summary>Consumes the next observed action and checks it has the recorded type.</summary>
+    private async Task<bool> WaitForObservedActionAsync(ReplayStep step, string typeName, double timeoutSeconds)
+    {
+        if (!await WaitUntilAsync(() => _observedActionCursor < _observedActions.Count, timeoutSeconds)) return false;
+        string got = _observedActions[_observedActionCursor];
+        if (got == typeName)
+        {
+            _observedActionCursor++;
+            return true;
+        }
+        // Resynchronise: look ahead in what the game executed for the recorded type.
+        int found = _observedActions.FindIndex(_observedActionCursor, n => n == typeName);
+        Diverge(step, typeName, $"the game executed {got} where the tape has {typeName}", pause: false);
+        if (found >= 0)
+        {
+            _observedActionCursor = found + 1;
+            return true;
+        }
+        _observedActionCursor++;
+        return false;
+    }
+
+    // ---------------------------------------------------------------- choices
+
+    private async Task<bool> ChoiceAsync(ReplayStep step)
+    {
+        if (!_choices.TryGetValue(step.Record.Index, out var decoded) || !decoded.Ok)
+        {
+            Diverge(step, "choice", $"payload does not decode in this build: {decoded?.Error}");
+            return false;
+        }
+        var recorded = decoded.Result!.Value;
+        Waiting = "Waiting for the game to ask for this choice";
+        Changed?.Invoke();
+
+        // The choice may belong to an input recorded after it: a card reward taken from the rewards screen, a rest
+        // site Smith, a shop card removal. Start that input now so the game asks.
+        if (!_broker.HasPending && UiDriver.FindPendingCardReward() == null)
+            await StartInputThatAsksForChoiceAsync(step);
+
+        bool asked = await WaitUntilAsync(() => _broker.HasPending || UiDriver.FindPendingCardReward() != null, 10);
+        if (!asked)
+        {
+            Diverge(step, "choice", $"the tape has a choice ({Summarize(recorded)}) but the game is not asking for one");
+            return false;
+        }
+        string? error;
+        string what;
+        if (_broker.HasPending)
+        {
+            var request = _broker.Dequeue();
+            what = request.Description;
+            error = request.Fulfil(recorded);
+        }
+        else
+        {
+            what = "card reward";
+            error = UiDriver.ResolveCardReward(UiDriver.FindPendingCardReward()!, recorded);
+        }
+        Log.Line($"#{step.Record.Index} step {step.Number}: choice {Summarize(recorded)} for {what}" + (error != null ? $" FAILED: {error}" : ""));
+        if (error != null)
+        {
+            Diverge(step, "choice for " + what, error);
+            return false;
+        }
+        return true;
+    }
+
+    private static string Summarize(NetPlayerChoiceResult r) => r.type switch
+    {
+        PlayerChoiceType.Index => $"index [{string.Join(",", r.indexes ?? new List<int>())}]",
+        _ => r.ToString(),
+    };
+
+    private async Task StartInputThatAsksForChoiceAsync(ReplayStep choiceStep)
+    {
+        for (int i = Cursor + 1; i < Script.Steps.Count && i <= Cursor + 12; i++)
+        {
+            var s = Script.Steps[i];
+            if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Choice or StepRole.Discarded) continue;
+            bool started = s.Record switch
+            {
+                AuxRecord { AuxType: AuxRecord.RestOption } aux => await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true),
+                RewardClaimRecord { Type: RewardType.Card } => await UiDriver.OpenCardRewardAsync(this),
+                ShopBuyRecord buy => await UiDriver.BuyAsync(this, s, buy, quiet: true),
+                _ => false,
+            };
+            if (started)
+            {
+                _preExecuted.Add(s.Record.Index);
+                Log.Line($"#{s.Record.Index}: started early because choice #{choiceStep.Record.Index} belongs to it.");
+                return;
+            }
+            // A card reward may also be taken before a later skip or map vote; keep looking past actions.
+            if (s.Role == StepRole.Input && s.Record is not ActionRecord) return;
+        }
+        // Card rewards that the player skipped are recorded only after the map vote; open one if it is on screen.
+        if (await UiDriver.OpenCardRewardAsync(this))
+            Log.Line($"#{choiceStep.Record.Index}: opened the card reward on screen for this choice.");
+    }
+
+    private Task<bool> ConfirmPreExecutedAsync(ReplayStep step) => Task.FromResult(true);
+
+    // ---------------------------------------------------------------- helpers used by UiDriver
+
+    internal void Diverge(ReplayStep step, string where, string what, bool pause = true)
+    {
+        var d = new Divergence(step.Record.Index, step.Number, where, what);
+        Divergences.Add(d);
+        Log.Divergence(d, Divergences.Count == 1);
+        if (pause) Waiting = $"Stuck: {what}. Do it by hand and press Skip, or press Step to retry.";
+        Changed?.Invoke();
+    }
+
+    internal void SetWaiting(string text)
+    {
+        Waiting = text;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Polls a condition every frame until it holds or the timeout passes. Paused time still counts.</summary>
+    internal async Task<bool> WaitUntilAsync(Func<bool> condition, double timeoutSeconds)
+    {
+        var deadline = Time.GetTicksMsec() + (ulong)(timeoutSeconds * 1000);
+        while (!_stopped)
+        {
+            bool ok;
+            try { ok = condition(); }
+            catch { ok = false; }
+            if (ok) return true;
+            if (Time.GetTicksMsec() > deadline) return false;
+            await NextFrameAsync();
+        }
+        return false;
+    }
+
+    internal async Task SleepAsync(double seconds)
+    {
+        var until = Time.GetTicksMsec() + (ulong)(seconds * 1000);
+        while (!_stopped && Time.GetTicksMsec() < until) await NextFrameAsync();
+    }
+
+    private async Task NextFrameAsync()
+    {
+        _wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tree = (SceneTree)Engine.GetMainLoop();
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+    }
+}
+
+/// <summary>Writes a plain-text replay log next to the copied tape.</summary>
+internal sealed class ReplayLog
+{
+    private readonly List<string> _lines = new();
+    private readonly string _path;
+
+    public ReplayLog(string tapePath, SpgnTape tape)
+    {
+        string dir = Path.Combine(Path.GetDirectoryName(tapePath)!, "..", "logs");
+        Directory.CreateDirectory(dir);
+        _path = Path.GetFullPath(Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(tapePath)}_{DateTime.Now:yyyyMMdd-HHmmss}.log"));
+        Line($"Tape {Path.GetFileName(tapePath)}: seed {tape.Header.Seed}, recorded on {tape.Header.GameVersion} ({tape.Header.GitCommit}), result {tape.Header.Result}");
+    }
+
+    public string FilePath => _path;
+
+    public void Header(RunPlan plan, List<DecodedAction> actions, List<DecodedChoice> choices)
+    {
+        Line($"Replaying on {MegaCrit.Sts2.Core.Debug.ReleaseInfoManager.Instance?.ReleaseInfo?.Version ?? "this build"}: {plan.Character.Id}, A{plan.Ascension}, {plan.GameMode}{(plan.IsCustom ? " custom" : "")}, modifiers [{string.Join(", ", plan.Modifiers.Select(m => m.Id))}]");
+        foreach (string note in plan.Notes) Line("Note: " + note);
+        int badActions = actions.Count(a => !a.Ok), badChoices = choices.Count(c => !c.Ok);
+        Line($"Decoded {actions.Count - badActions}/{actions.Count} actions and {choices.Count - badChoices}/{choices.Count} choices with this build's serializers.");
+        foreach (var a in actions.Where(a => !a.Ok).Take(20)) Line($"  #{a.Record.Index} {a.Record.TypeName}: {a.Error}");
+        foreach (var c in choices.Where(c => !c.Ok).Take(20)) Line($"  #{c.Record.Index} choice: {c.Error}");
+        Flush();
+    }
+
+    public void Divergence(Divergence d, bool first)
+    {
+        Line((first ? "FIRST DIVERGENCE " : "Divergence ") + d);
+        Flush();
+    }
+
+    public void Line(string text)
+    {
+        _lines.Add($"{DateTime.Now:HH:mm:ss.fff} {text}");
+        ModEntry.Log(text);
+    }
+
+    public void Flush()
+    {
+        try { File.WriteAllLines(_path, _lines); }
+        catch (IOException) { }
+    }
+}

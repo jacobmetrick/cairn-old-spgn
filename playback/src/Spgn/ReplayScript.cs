@@ -114,7 +114,8 @@ public sealed class ReplayScript
     {
         ActionRecord a => DerivedActionTypes.Contains(a.TypeName) ? StepRole.Expected : StepRole.Input,
         ChoiceRecord => StepRole.Choice,
-        AuxRecord { AuxType: AuxRecord.HookAction } => StepRole.Expected,
+        // Hook actions are not replayable inputs and have no net form to compare against.
+        AuxRecord { AuxType: AuxRecord.HookAction } => StepRole.Info,
         AuxRecord x when InfoAuxTypes.Contains(x.AuxType) => StepRole.Info,
         AuxRecord => StepRole.Input,
         // A rest option is recorded twice (aux rest_option and kind 10); the aux record drives it.

@@ -1,0 +1,148 @@
+using Godot;
+
+namespace SpgnReplay;
+
+/// <summary>
+/// The replay control panel: step counter, current record, status, first divergence, and Step, Play/Pause,
+/// Skip and Stop buttons with a speed slider. Built from plain Godot controls (no script subclasses), attached
+/// to the scene root so it survives room and screen changes.
+/// </summary>
+internal static class ReplayOverlay
+{
+    private static CanvasLayer? _layer;
+    private static Label? _title, _record, _status, _divergence, _speedLabel;
+    private static Button? _playPause;
+    private static ReplayController? _controller;
+    private static ulong _lastRefresh;
+
+    public static void Show(ReplayController controller)
+    {
+        Hide();
+        _controller = controller;
+        var tree = (SceneTree)Engine.GetMainLoop();
+
+        _layer = new CanvasLayer { Layer = 120, Name = "SpgnReplayOverlay" };
+        var panel = new PanelContainer
+        {
+            AnchorLeft = 1, AnchorRight = 1, AnchorTop = 0, AnchorBottom = 0,
+            OffsetLeft = -470, OffsetRight = -12, OffsetTop = 12,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        var style = new StyleBoxFlat { BgColor = new Color(0.05f, 0.05f, 0.08f, 0.88f) };
+        style.SetCornerRadiusAll(8);
+        style.SetContentMarginAll(10);
+        panel.AddThemeStyleboxOverride("panel", style);
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 6);
+        _title = MakeLabel(18, new Color(1f, 0.85f, 0.45f));
+        _record = MakeLabel(14, new Color(0.85f, 0.85f, 0.9f));
+        _status = MakeLabel(14, new Color(0.75f, 0.9f, 1f));
+        _divergence = MakeLabel(14, new Color(1f, 0.5f, 0.45f));
+        box.AddChild(_title);
+        box.AddChild(_record);
+        box.AddChild(_status);
+        box.AddChild(_divergence);
+
+        var buttons = new HBoxContainer();
+        buttons.AddThemeConstantOverride("separation", 6);
+        buttons.AddChild(MakeButton("Step", "Perform the next recorded decision", () => _controller?.Step()));
+        _playPause = MakeButton("Play", "Autoplay at the chosen speed", TogglePlay);
+        buttons.AddChild(_playPause);
+        buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on (after doing it by hand)", () => _controller?.Skip()));
+        buttons.AddChild(MakeButton("Stop", "Stop replaying; the run stays open", () => _controller?.Stop("stopped by you")));
+        box.AddChild(buttons);
+
+        var speedRow = new HBoxContainer();
+        _speedLabel = MakeLabel(14, Colors.White);
+        _speedLabel.CustomMinimumSize = new Vector2(150, 0);
+        // Slider position maps to 0.25-16 decisions per second on a log scale.
+        var slider = new HSlider
+        {
+            MinValue = 0, MaxValue = 1, Step = 0.01,
+            Value = SliderFromSpeed(controller.Speed),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = "Autoplay speed",
+        };
+        slider.ValueChanged += v =>
+        {
+            if (_controller != null) _controller.Speed = SpeedFromSlider(v);
+            Refresh();
+        };
+        speedRow.AddChild(_speedLabel);
+        speedRow.AddChild(slider);
+        box.AddChild(speedRow);
+
+        panel.AddChild(box);
+        _layer.AddChild(panel);
+        tree.Root.AddChild(_layer);
+
+        controller.Changed += Refresh;
+        tree.ProcessFrame += OnFrame;
+        Refresh();
+    }
+
+    public static void Hide()
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        tree.ProcessFrame -= OnFrame;
+        if (_controller != null) _controller.Changed -= Refresh;
+        if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.QueueFree();
+        _layer = null;
+        _controller = null;
+    }
+
+    private static double SpeedFromSlider(double v) => 0.25 * Math.Pow(64, v);
+
+    private static double SliderFromSpeed(double s) => Math.Log(s / 0.25) / Math.Log(64);
+
+    private static void TogglePlay()
+    {
+        if (_controller == null) return;
+        if (_controller.Mode == PlaybackMode.Playing) _controller.Pause();
+        else _controller.Play();
+    }
+
+    private static void OnFrame()
+    {
+        // The waiting text changes while the controller polls; refresh a few times a second.
+        if (Time.GetTicksMsec() - _lastRefresh > 250) Refresh();
+    }
+
+    private static void Refresh()
+    {
+        _lastRefresh = Time.GetTicksMsec();
+        var c = _controller;
+        if (c == null || _layer == null || !GodotObject.IsInstanceValid(_layer)) return;
+        _title!.Text = $"Replay {c.Tape.Header.Seed}   step {c.CurrentDecision} / {c.Script.DecisionCount}";
+        var step = c.Current;
+        _record!.Text = step == null
+            ? $"End of tape ({c.Script.Steps.Count} records)"
+            : $"Record #{step.Record.Index} of {c.Script.Steps.Count}: {Shorten(step.Record.Describe(), 90)}";
+        _status!.Text = c.Waiting is { } w ? $"{c.Status}. {w}" : c.Status;
+        _divergence!.Text = c.Divergences.Count == 0
+            ? "No divergence so far"
+            : $"First divergence: {Shorten(c.Divergences[0].ToString(), 160)}" +
+              (c.Divergences.Count > 1 ? $"\n({c.Divergences.Count} total, see log)" : "");
+        _playPause!.Text = c.Mode == PlaybackMode.Playing ? "Pause" : "Play";
+        _speedLabel!.Text = $"Speed {c.Speed:0.##}/s";
+    }
+
+    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    private static Label MakeLabel(int size, Color color)
+    {
+        var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(440, 0) };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", color);
+        return label;
+    }
+
+    internal static Button MakeButton(string text, string tooltip, Action onPressed)
+    {
+        var button = new Button { Text = text, TooltipText = tooltip, CustomMinimumSize = new Vector2(80, 34) };
+        button.AddThemeFontSizeOverride("font_size", 16);
+        button.Pressed += onPressed;
+        return button;
+    }
+}

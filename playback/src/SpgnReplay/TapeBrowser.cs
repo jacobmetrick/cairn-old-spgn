@@ -1,0 +1,189 @@
+using System.Text.RegularExpressions;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
+
+namespace SpgnReplay;
+
+/// <summary>
+/// Adds a "Replay tape" button to the main menu and a list of tapes found in every profile's Spirebird outbox
+/// and in the mod's own tape folder. The selected tape is copied into the mod's folder before it is read, so the
+/// originals are never opened for writing.
+/// </summary>
+[HarmonyPatch(typeof(NMainMenu), nameof(NMainMenu._Ready))]
+internal static class TapeBrowser
+{
+    private static Control? _panel;
+
+    /// <summary>The mod's working folder: copied tapes in <c>tapes/</c>, replay logs in <c>logs/</c>.</summary>
+    public static string WorkDir => Path.Combine(OS.GetUserDataDir(), "spgn-replay");
+
+    [HarmonyPostfix]
+    public static void Postfix(NMainMenu __instance)
+    {
+        // Returning to the main menu ends any replay.
+        ReplayController.Active?.Stop("returned to the main menu");
+        ReplayOverlay.Hide();
+
+        var button = ReplayOverlay.MakeButton("Replay tape…", "Replay a Spirebird .spgn tape", () => Open(__instance));
+        button.AnchorLeft = 0; button.AnchorTop = 1; button.AnchorRight = 0; button.AnchorBottom = 1;
+        button.OffsetLeft = 24; button.OffsetTop = -64; button.OffsetRight = 204; button.OffsetBottom = -24;
+        button.Name = "SpgnReplayButton";
+        __instance.AddChild(button);
+    }
+
+    private sealed record TapeEntry(string Path, string Seed, string When, string Result, long Size, string Source);
+
+    private static readonly Regex TapeName = new(@"^(?<seed>.+?)_(?<when>\d{8}T\d{6}Z)_(?<result>[a-z]+)\.spgn$", RegexOptions.Compiled);
+
+    private static List<TapeEntry> FindTapes()
+    {
+        var result = new List<TapeEntry>();
+        string root = OS.GetUserDataDir();
+        var dirs = new List<(string Dir, string Source)>();
+        if (Directory.Exists(root))
+            foreach (string outbox in Directory.EnumerateDirectories(root, "outbox", SearchOption.AllDirectories))
+                if (Path.GetFileName(Path.GetDirectoryName(outbox)) == "spirebird")
+                    dirs.Add((outbox, Path.GetRelativePath(root, outbox)));
+        string own = Path.Combine(WorkDir, "tapes");
+        if (Directory.Exists(own)) dirs.Add((own, "spgn-replay/tapes (copies)"));
+        foreach (var (dir, source) in dirs)
+        {
+            foreach (string file in Directory.EnumerateFiles(dir, "*.spgn"))
+            {
+                var m = TapeName.Match(Path.GetFileName(file));
+                string when = m.Success
+                    ? DateTime.ParseExact(m.Groups["when"].Value, "yyyyMMdd'T'HHmmss'Z'", null).ToString("yyyy-MM-dd HH:mm")
+                    : File.GetLastWriteTimeUtc(file).ToString("yyyy-MM-dd HH:mm");
+                result.Add(new TapeEntry(file, m.Success ? m.Groups["seed"].Value : Path.GetFileNameWithoutExtension(file), when,
+                    m.Success ? m.Groups["result"].Value : "?", new FileInfo(file).Length, source));
+            }
+        }
+        return result.OrderByDescending(t => t.When).ToList();
+    }
+
+    private static void Open(NMainMenu menu)
+    {
+        if (_panel != null && GodotObject.IsInstanceValid(_panel)) _panel.QueueFree();
+        var tapes = FindTapes();
+
+        var panel = new PanelContainer
+        {
+            AnchorLeft = 0.5f, AnchorRight = 0.5f, AnchorTop = 0.5f, AnchorBottom = 0.5f,
+            OffsetLeft = -460, OffsetRight = 460, OffsetTop = -330, OffsetBottom = 330,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        var style = new StyleBoxFlat { BgColor = new Color(0.06f, 0.06f, 0.09f, 0.96f) };
+        style.SetCornerRadiusAll(10);
+        style.SetContentMarginAll(16);
+        panel.AddThemeStyleboxOverride("panel", style);
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+
+        var title = new Label { Text = "Replay a Spirebird tape" };
+        title.AddThemeFontSizeOverride("font_size", 24);
+        box.AddChild(title);
+
+        var notes = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Text = "The tape is copied to the mod's folder first; originals are only read. The replay run is not saved: " +
+                   "no current-run save, run history, progress or achievements. Tapes recorded on another game version will diverge.",
+        };
+        notes.AddThemeFontSizeOverride("font_size", 14);
+        box.AddChild(notes);
+        if (ModManager.GetLoadedMods().Any(m => m.manifest?.id == "spirebird_stats"))
+        {
+            var warn = new Label
+            {
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                Text = "Spirebird Stats is loaded and records every run it sees, so it will also record this replay as a new tape in its outbox.",
+            };
+            warn.AddThemeColorOverride("font_color", new Color(1f, 0.7f, 0.4f));
+            warn.AddThemeFontSizeOverride("font_size", 14);
+            box.AddChild(warn);
+        }
+
+        var list = new ItemList { SizeFlagsVertical = Control.SizeFlags.ExpandFill, SelectMode = ItemList.SelectModeEnum.Single };
+        list.AddThemeFontSizeOverride("font_size", 15);
+        foreach (var t in tapes)
+            list.AddItem($"{t.When}   {t.Seed,-14} {t.Result,-10} {t.Size / 1024.0 / 1024.0,6:0.0} MB   {t.Source}");
+        if (tapes.Count == 0) list.AddItem("No .spgn tapes found. Put copies in " + Path.Combine(WorkDir, "tapes"));
+        box.AddChild(list);
+
+        var status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        status.AddThemeColorOverride("font_color", new Color(1f, 0.55f, 0.5f));
+        box.AddChild(status);
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        Button? start = null;
+        start = ReplayOverlay.MakeButton("Replay", "Start a run from the selected tape", () =>
+        {
+            var selected = list.GetSelectedItems();
+            if (selected.Length == 0 || selected[0] >= tapes.Count) { status.Text = "Select a tape first."; return; }
+            start!.Disabled = true;
+            status.Text = "Loading tape…";
+            TaskHelper.RunSafely(StartAsync(tapes[selected[0]], status, start, panel));
+        });
+        row.AddChild(start);
+        row.AddChild(ReplayOverlay.MakeButton("Open folder", "Open the mod's folder (copies and logs)", () =>
+        {
+            Directory.CreateDirectory(WorkDir);
+            OS.ShellOpen(WorkDir);
+        }));
+        row.AddChild(ReplayOverlay.MakeButton("Close", "Close this list", () => panel.QueueFree()));
+        box.AddChild(row);
+
+        panel.AddChild(box);
+        menu.AddChild(panel);
+        _panel = panel;
+    }
+
+    private static async Task StartAsync(TapeEntry entry, Label status, Button start, Control panel)
+    {
+        try
+        {
+            string copy = CopyTape(entry.Path);
+            await ReplayController.StartAsync(copy);
+            if (GodotObject.IsInstanceValid(panel)) panel.QueueFree();
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError(ex.ToString());
+            if (GodotObject.IsInstanceValid(status)) status.Text = $"Cannot replay this tape: {ex.Message}";
+            if (GodotObject.IsInstanceValid(start)) start.Disabled = false;
+        }
+    }
+
+    /// <summary>Copies a tape into the mod's folder, reading the original only, and returns the copy's path.</summary>
+    private static string CopyTape(string source)
+    {
+        string dir = Path.Combine(WorkDir, "tapes");
+        Directory.CreateDirectory(dir);
+        string target = Path.Combine(dir, Path.GetFileName(source));
+        if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return target;
+        if (!File.Exists(target) || new FileInfo(target).Length != new FileInfo(source).Length)
+        {
+            using var input = new FileStream(source, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite);
+            using var output = new FileStream(target, FileMode.Create, System.IO.FileAccess.Write);
+            input.CopyTo(output);
+        }
+        return target;
+    }
+}
+
+/// <summary>Keeps a replay from touching the profile: no achievements and no "card seen" marks while replaying.</summary>
+[HarmonyPatch]
+internal static class ProfileGuards
+{
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Platform.AchievementsUtil), nameof(MegaCrit.Sts2.Core.Platform.AchievementsUtil.Unlock))]
+    [HarmonyPrefix]
+    public static bool BlockAchievements() => ReplayController.Active == null;
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Saves.SaveManager), nameof(MegaCrit.Sts2.Core.Saves.SaveManager.MarkCardAsSeen))]
+    [HarmonyPrefix]
+    public static bool BlockCardSeen() => ReplayController.Active == null;
+}

@@ -1,0 +1,56 @@
+# Plan: stepping backwards and old game builds
+
+Status on 2026-11-14: neither is built. Version 0.1.0 replays forwards only, on the installed build (v0.113.0).
+This note records the design so the forward replayer does not close either door.
+**Confirmed** means checked against the game code (v0.113.0 decompile) or real tapes; **inferred** means reasoned but not tested.
+
+## 1. Stepping backwards
+
+### What we need
+"Back one step" means showing the game exactly as it was before the previous recorded decision.
+The game has no undo, so going back means restoring an earlier state and replaying forwards to the target.
+
+### Building blocks the game already has (confirmed)
+- `RunManager.ToSave(...)` produces a full `SerializableRun` at any point. `CombatReplayWriter.RecordInitialState(ToSave(null))` already does this at every room entry (`RunManager.cs:982-985, 1240-1243`).
+- `RunState.FromSerializable(save)` plus `RunManager.SetUpSavedSingleplayer(state, save)` and `NGame.LoadRun(state, preFinishedRoom)` load a run from that snapshot. This is the normal "continue run" path, and it restarts the room from its entry, the same as a resume after save and exit.
+- `RunManager.CleanUp()` tears the current run down before loading another.
+
+### Design
+1. **Checkpoints at room entry.** In the replay controller's `RoomEntered` handler, call `RunManager.Instance.ToSave(null)` and keep it in memory with the record index and the replayer's cursor state: the boundary counters, the observed-action cursor and the snapshot lists. Never write it to the profile's `saves/` folder. About 50 rooms per run fit easily in memory.
+2. **Back within a room.** Reload the room's checkpoint, then fast-forward to the target decision. Fast-forward means autoplay with the game speed raised (`Engine.TimeScale`, as FasterSL does, adaptive up to about 10x) and the overlay hidden until the target is reached.
+3. **Back across rooms.** Same, starting from the previous room's checkpoint.
+4. **Cursor bookkeeping.** `ReplayController` keeps all position state in plain fields (`Cursor`, `_consumedBoundaries`, `_observedActionCursor`, `_snapshots`, `_preExecuted`). A checkpoint copies them, and restoring sets them back. The script and the decoded payloads never change, so restoring is cheap.
+5. **Combat-only shortcut (optional).** Inside a combat, the game's own `CombatReplay` path (`RunManager.SetUpReplay`, `NetReplayGameService`) can replay from a room snapshot without UI clicks. That is the same mechanism FasterSL uses to rewind a turn.
+
+### Risks
+- **Inferred:** loading a snapshot through `SetUpSavedSingleplayer` calls `SaveManager.IncrementNumReloads`. That touches the profile's save bookkeeping. The replay must use a path that skips it: call `InitializeShared` and `InitializeSavedRun` via reflection, or patch `IncrementNumReloads` while a replay is active.
+- Spirebird, when loaded, will treat each reload as a resumed session of the replay run and write it to its own tape.
+- RNG after reload matches the original only when the room is fully deterministic from its entry save. The tapes' own save-and-resume sessions suggest it is (FNLLXR25XG54 resumes mid-combat), but this is unverified.
+
+## 2. Old game builds
+
+### Why
+Every tape on disk is v0.111.0 (commit `41cef1ea`); the installed game is v0.113.0. Balance and content changes make a replay diverge. That is expected, and it is what the divergence report shows. A faithful replay needs the recording build.
+
+### What a tape gives us (confirmed)
+- Header `GameVersion` and `GitCommit` name the build exactly.
+- Its own net-ID table, so payloads decode under the tape's vocabulary on any build (this repo's `TapeIdScope`; tested on three tapes).
+- The recording build's `ModelIdHash`, for checking that the loaded content matches.
+
+### Getting the build
+- There is no official legacy branch. Old builds come from Steam depot manifests: `download_depot 2868840 2868841 <manifestId>` in the Steam console, or DepotDownloader with the user's own login.
+- The manifest ID for v0.111.0 must be looked up, for example on SteamDB's depot history for 2868841. Downloading needs the user's Steam login and their decision; the replayer must never do it by itself.
+- Install the old build in a separate folder, never over the live install. Steam must not update it: run it outside the Steam library or with offline mode.
+
+### Making the mod run on it
+- The mod compiles against `sts2.dll`. Build one DLL per supported game version with `-p:Sts2Path=<old install>`. CI or `build.ps1` can loop over versions. Engine APIs the replayer uses (`CardSelectorStack`, `ActionQueueSynchronizer.RequestEnqueue`, the boundary events, `NGame.StartNewSingleplayerRun`) must be checked per version. Anything missing goes behind a small per-version adapter layer.
+- `RunSetup.MapGameMode` already handles the v0.111 game-mode numbering. Other per-version facts belong in one place next to it.
+- At load time, compare the tape's `GameVersion` and `ModelIdHash` with the running build, and say plainly when they differ (the log already records the version).
+
+### Modded tapes
+Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 2938043763) need the same UCR version loaded, because the modifier IDs (`HEADSTART`, `CARD_SWARM`…) only exist there. The tape stores mod versions but no DLL hash, so the right UCR build has to be picked by version string from UCR's git history.
+
+## 3. Smaller follow-ups found while building 0.1.0
+- Compare checksum records (kind 7) against the game's `ChecksumTracker` and diff the recorded `NetFullCombatState` against the live combat state. That gives per-action divergence instead of per-boundary. It needs the tracker enabled in single-player and the same ID-table swap for decoding.
+- Crystal Sphere clicks (`crystal_sphere_click`) and relic choices through `RelicSelectCmd` are not automated yet. The replayer stops there and asks for the step to be done by hand (then Skip).
+- Multiplayer tapes are rejected.

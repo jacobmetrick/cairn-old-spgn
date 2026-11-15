@@ -38,7 +38,9 @@ records the replay as a new tape; the tape list warns about this.
 - **Boundaries** (room, act, combat and turn) are snapshotted inside the same game events Spirebird records from and
   compared with the recorded RNG counters and state anchor.
 
-Not automated yet: Crystal Sphere clicks and relic choices from `RelicSelectCmd`. The replayer stops at them; do them by hand and press Skip.
+**Crystal Sphere:** the recorded board is compared with the generated one, and each divination switches to the recorded tool (Big or Small) and clicks the recorded cell.
+
+Not automated yet: relic choices from `RelicSelectCmd`. The replayer stops at them; do them by hand and press Skip.
 Multiplayer tapes are not supported.
 
 ## Building

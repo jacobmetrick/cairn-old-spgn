@@ -53,7 +53,6 @@ public sealed class ReplayScript
         AuxRecord.CardSelect,
         AuxRecord.RewardObtained,
         AuxRecord.RewardSkipped,
-        AuxRecord.CrystalSphereBoard,
     };
 
     private ReplayScript(SpgnTape tape, List<ReplayStep> steps)
@@ -116,6 +115,8 @@ public sealed class ReplayScript
         ChoiceRecord => StepRole.Choice,
         // Hook actions are not replayable inputs and have no net form to compare against.
         AuxRecord { AuxType: AuxRecord.HookAction } => StepRole.Info,
+        // The generated Crystal Sphere board is ground truth to compare; each cell click is an input.
+        AuxRecord { AuxType: AuxRecord.CrystalSphereBoard } => StepRole.Checkpoint,
         AuxRecord x when InfoAuxTypes.Contains(x.AuxType) => StepRole.Info,
         AuxRecord => StepRole.Input,
         // A rest option is recorded twice (aux rest_option and kind 10); the aux record drives it.

@@ -52,5 +52,5 @@ Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 29
 
 ## 3. Smaller follow-ups found while building 0.1.0
 - Compare checksum records (kind 7) against the game's `ChecksumTracker` and diff the recorded `NetFullCombatState` against the live combat state. That gives per-action divergence instead of per-boundary. It needs the tracker enabled in single-player and the same ID-table swap for decoding.
-- Crystal Sphere clicks (`crystal_sphere_click`) and relic choices through `RelicSelectCmd` are not automated yet. The replayer stops there and asks for the step to be done by hand (then Skip).
+- Relic choices through `RelicSelectCmd` are not automated yet. The replayer stops there and asks for the step to be done by hand (then Skip). Crystal Sphere clicks were added in 0.2.0.
 - Multiplayer tapes are rejected.

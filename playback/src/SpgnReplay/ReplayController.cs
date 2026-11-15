@@ -297,7 +297,12 @@ internal sealed class ReplayController
             case StepRole.ResumeEcho:
                 return true;
             case StepRole.Checkpoint:
-                return step.Record is BoundaryRecord b ? await CheckBoundaryAsync(step, b) : true;
+                return step.Record switch
+                {
+                    BoundaryRecord b => await CheckBoundaryAsync(step, b),
+                    AuxRecord { AuxType: AuxRecord.CrystalSphereBoard } board => await UiDriver.CheckCrystalSphereBoardAsync(this, step, board),
+                    _ => true,
+                };
             case StepRole.Expected:
                 return await ExpectedAsync(step);
             case StepRole.Choice:
@@ -376,6 +381,8 @@ internal sealed class ReplayController
                 return await UiDriver.ChooseEventOptionAsync(this, step, aux);
             case AuxRecord { AuxType: AuxRecord.RestOption } aux:
                 return await UiDriver.ChooseRestOptionAsync(this, step, aux.DataText ?? "");
+            case AuxRecord { AuxType: AuxRecord.CrystalSphereClick } aux:
+                return await UiDriver.CrystalSphereClickAsync(this, step, aux);
             case RewardClaimRecord claim:
                 return await UiDriver.ClaimRewardAsync(this, step, claim);
             case ShopBuyRecord buy:

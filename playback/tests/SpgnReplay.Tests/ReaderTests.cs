@@ -89,6 +89,25 @@ public class ReaderTests
     }
 
     [TapeFact("FNLLXR25XG54")]
+    public void CrystalSphereBoardIsACheckpointAndClicksAreInputs()
+    {
+        var script = ReplayScript.Build(SpgnTape.Load(TestTapes.Path("FNLLXR25XG54")));
+        var board = script.Steps.Single(s => s.Record is AuxRecord { AuxType: AuxRecord.CrystalSphereBoard });
+        Assert.Equal(StepRole.Checkpoint, board.Role);
+        var boardAux = (AuxRecord)board.Record;
+        Assert.All(boardAux.DataText!.Split(';'), item => Assert.Matches(@"^[A-Za-z]+(\[[A-Za-z]+\])?@\d+,\d+\+\d+x\d+$", item));
+        Assert.Equal(6, boardAux.OptionIndex);
+
+        var clicks = script.Steps.Where(s => s.Record is AuxRecord { AuxType: AuxRecord.CrystalSphereClick }).ToList();
+        Assert.Equal(6, clicks.Count);
+        Assert.All(clicks, s => Assert.Equal(StepRole.Input, s.Role));
+        Assert.All(clicks, s => Assert.Matches(@"^\d+,\d+$", ((AuxRecord)s.Record).DataText!));
+        Assert.All(clicks, s => Assert.Contains(((AuxRecord)s.Record).Data2Text, new[] { "Big", "Small" }));
+        // Divinations left count down from the board's total to zero.
+        Assert.Equal(new int?[] { 5, 4, 3, 2, 1, 0 }, clicks.Select(s => ((AuxRecord)s.Record).OptionIndex));
+    }
+
+    [TapeFact("FNLLXR25XG54")]
     public void SaveAndResumeMarksEchoBoundaries()
     {
         var script = ReplayScript.Build(SpgnTape.Load(TestTapes.Path("FNLLXR25XG54")));

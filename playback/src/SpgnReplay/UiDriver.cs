@@ -1,6 +1,8 @@
 using System.Reflection;
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
+using MegaCrit.Sts2.Core.Nodes.Events.Custom.CrystalSphere;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes;
@@ -66,6 +68,12 @@ internal static class UiDriver
             {
                 var proceed = FindAll<NProceedButton>(rewards).FirstOrDefault(Usable);
                 proceed?.ForceClick();
+            }
+            else if (top is NCrystalSphereScreen sphere)
+            {
+                // The sphere's proceed button is enabled once every divination is used.
+                var proceed = sphere.GetNodeOrNull<NProceedButton>("%ProceedButton");
+                if (proceed != null && Usable(proceed)) proceed.ForceClick();
             }
             else if (top == null)
             {
@@ -230,6 +238,108 @@ internal static class UiDriver
         var indexes = recorded.indexes ?? new List<int>();
         tcs.TrySetResult(indexes.Count == 0 ? null : indexes[0]);
         return null;
+    }
+
+    // ---------------------------------------------------------------- crystal sphere
+
+    private static readonly FieldInfo? SphereEntity =
+        typeof(NCrystalSphereScreen).GetField("_entity", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static NCrystalSphereScreen? SphereScreen =>
+        FindAll<NCrystalSphereScreen>(RunNode).FirstOrDefault(s => s.IsVisibleInTree());
+
+    private static CrystalSphereMinigame? Minigame(NCrystalSphereScreen? screen) =>
+        screen == null ? null : SphereEntity?.GetValue(screen) as CrystalSphereMinigame;
+
+    /// <summary>
+    /// The board in the recording's notation: <c>Type[detail]@x,y+WxH</c> per item, joined by <c>;</c>; detail is
+    /// the card or potion rarity, or <c>big</c>/<c>small</c> for gold. Same notation as Spirebird and SPGN Recorder.
+    /// </summary>
+    public static string FormatBoard(CrystalSphereMinigame game) => string.Join(";", game.Items.Select(item =>
+    {
+        var s = item.ToSerializable();
+        string detail = s.type switch
+        {
+            CrystalSphereItemType.CardReward => $"[{s.cardRarity}]",
+            CrystalSphereItemType.Potion => $"[{s.potionRarity}]",
+            CrystalSphereItemType.Gold => s.isBigGold ? "[big]" : "[small]",
+            _ => "",
+        };
+        return $"{s.type}{detail}@{item.Position.X},{item.Position.Y}+{item.Size.X}x{item.Size.Y}";
+    }));
+
+    /// <summary>Waits for the Crystal Sphere screen and compares its generated board with the recorded one.</summary>
+    public static async Task<bool> CheckCrystalSphereBoardAsync(ReplayController c, ReplayStep step, AuxRecord board)
+    {
+        c.SetWaiting("Waiting for the Crystal Sphere board");
+        CrystalSphereMinigame? game = null;
+        if (!await c.WaitUntilAsync(() => (game = Minigame(SphereScreen)) != null, 20))
+        {
+            c.Diverge(step, "Crystal Sphere", "the Crystal Sphere screen did not open");
+            return false;
+        }
+        string actual = FormatBoard(game!);
+        string recorded = board.DataText ?? "";
+        var want = recorded.Split(';', StringSplitOptions.RemoveEmptyEntries).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var got = actual.Split(';', StringSplitOptions.RemoveEmptyEntries).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        if (!want.SequenceEqual(got))
+        {
+            var missing = want.Except(got).ToList();
+            var extra = got.Except(want).ToList();
+            c.Diverge(step, "Crystal Sphere board",
+                $"board differs: missing [{string.Join("; ", missing)}], new [{string.Join("; ", extra)}]", pause: false);
+        }
+        if (board.OptionIndex is { } divinations && game!.DivinationCount != divinations)
+            c.Diverge(step, "Crystal Sphere", $"{game.DivinationCount} divinations, recorded {divinations}", pause: false);
+        return true;
+    }
+
+    /// <summary>Selects the recorded tool (Big or Small) and clicks the recorded cell.</summary>
+    public static async Task<bool> CrystalSphereClickAsync(ReplayController c, ReplayStep step, AuxRecord click)
+    {
+        string? where = click.DataText;
+        var parts = where?.Split(',');
+        if (parts is not { Length: 2 } || !int.TryParse(parts[0], out int x) || !int.TryParse(parts[1], out int y))
+        {
+            c.Diverge(step, "Crystal Sphere", $"cannot read the recorded cell \"{where}\"");
+            return false;
+        }
+        c.SetWaiting($"Waiting to divine cell {x},{y}");
+        NCrystalSphereScreen? screen = null;
+        CrystalSphereMinigame? game = null;
+        if (!await c.WaitUntilAsync(() => (game = Minigame(screen = SphereScreen)) != null && game.DivinationCount > 0, 20))
+        {
+            c.Diverge(step, "Crystal Sphere", "no Crystal Sphere divination is available");
+            return false;
+        }
+        if (Enum.TryParse<CrystalSphereMinigame.CrystalSphereToolType>(click.Data2Text, out var tool) && game!.CrystalSphereTool != tool)
+        {
+            // The screen's own buttons set the tool and their highlight together.
+            string button = tool == CrystalSphereMinigame.CrystalSphereToolType.Big ? "%BigDivinationButton" : "%SmallDivinationButton";
+            screen!.GetNodeOrNull<NClickableControl>(button)?.ForceClick();
+            if (!await c.WaitUntilAsync(() => game.CrystalSphereTool == tool, 2))
+            {
+                c.Diverge(step, "Crystal Sphere", $"could not switch to the {tool} divination");
+                return false;
+            }
+        }
+        var cell = FindAll<NCrystalSphereCell>(screen).FirstOrDefault(n => n.Entity.X == x && n.Entity.Y == y);
+        if (cell == null)
+        {
+            c.Diverge(step, "Crystal Sphere", $"cell {x},{y} is not on the board ({game!.GridSize.X}x{game.GridSize.Y})");
+            return false;
+        }
+        int before = game!.DivinationCount;
+        c.Log.Line($"#{click.Index} step {step.Number}: Crystal Sphere {game.CrystalSphereTool} divination at {x},{y}");
+        cell.ForceClick();
+        if (!await c.WaitUntilAsync(() => game.DivinationCount < before, 5))
+        {
+            c.Diverge(step, "Crystal Sphere", $"clicking cell {x},{y} used no divination");
+            return false;
+        }
+        if (click.OptionIndex is { } left && game.DivinationCount != left)
+            c.Diverge(step, "Crystal Sphere", $"{game.DivinationCount} divinations left, recorded {left}", pause: false);
+        return true;
     }
 
     // ---------------------------------------------------------------- shop

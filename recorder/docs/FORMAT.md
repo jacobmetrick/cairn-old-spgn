@@ -58,7 +58,7 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 
 ## Files
 `%APPDATA%\SlayTheSpire2\spgn-recorder\` (Godot's user data folder):
-- `journals/<SEED>_<CHARACTER>_<GameMode>_<Ascension>.journal`: live journal, concatenated CBOR records, flushed per record.
+- `journals/<SEED>_<CHARACTER>_<GameMode>_<Ascension>_<game version>.journal`: live journal, concatenated CBOR records, flushed per record.
 - `tapes/<SEED>_<yyyyMMddTHHmmssZ>_<victory|defeat|abandoned>.spgn`: finished tapes. Each is parsed back before the journal is deleted.
 - `failed/`: journals that could not be finalized (kept, never deleted).
 - `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30).
@@ -70,3 +70,21 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 - **Resume:** a session record, then the run-start boundary. A resumed run with no journal starts a new journal marked incomplete.
 - **Run end** (victory, defeat, abandon): run-end boundary, then the journal is turned into a tape off the game thread.
 - **Launch:** journals untouched for `stale_journal_days` are finalized as abandoned and incomplete.
+
+## Game versions
+The mod builds for two game versions from the same source (`build.ps1 -GameTarget v0113|v0111`; v0111 defines
+`STS2_V0111`). Both builds hook the same events; where v0.111 names a member differently, the v0.111 equivalent is used.
+Confirmed from a decompile of each version's `sts2.dll`; not yet exercised in either game.
+
+| What | v0.113 | v0.111 |
+|---|---|---|
+| Run end | `RunManager.OnEnded` → `PostRunProgressUpdateResult.run` | `RunManager.OnEnded` → `SerializableRun` |
+| Shop purchase start | `MerchantEntry.OnTryPurchaseUnsynchronized(inventory, ignoreCost)` | `MerchantEntry.OnTryPurchaseWrapper(inventory, ignoreCost)` and `MerchantCardRemovalEntry.OnTryPurchaseWrapper(inventory, ignoreCost, cancelable)` |
+| Shop inventory | `RunManager.MerchantSynchronizer.GetLocalInventory()` | `MerchantRoom.GetLocalInventory()` |
+| Treasure relics | `RelicsAwarded(results, bool)` | `RelicsAwarded(results)` |
+| Custom-run flag (run params key 7) | `RunState.IsCustomGame` | `GameMode == Custom` (v0.111's `GameMode` is `None, Standard, Daily, Custom`) |
+
+Every other hook target and its parameter names are the same in both versions. No event is skipped on v0.111.
+The v0.111 package (`content/SpgnRecorder-v0111`, generated) has the same mod ID and DLL name, with
+`min_game_version` 0.111.0. Both game copies use the same user folder (`%APPDATA%\SlayTheSpire2`), so tapes from both
+land in the same `spgn-recorder\tapes`; the header's game version tells them apart.

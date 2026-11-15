@@ -5,28 +5,41 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
+#if !STS2_V0111
 using MegaCrit.Sts2.Core.Entities.Save;
+#endif
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
 
 namespace SpgnRecorder;
 
 // Every hook only observes. Each one catches its own exceptions so the game never sees them.
+// Builds for game v0.111 define STS2_V0111 (build.ps1 -GameTarget v0111); the two builds hook the same events
+// through the members each version has.
 
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.OnEnded))]
 internal static class RunEndedPatch
 {
-    private static void Postfix(bool isVictory, PostRunProgressUpdateResult __result)
+#if STS2_V0111
+    // v0.111: OnEnded returns the ended run itself.
+    private static void Postfix(bool isVictory, SerializableRun __result) => End(isVictory, __result);
+#else
+    // v0.113: OnEnded returns a progress result that carries the ended run.
+    private static void Postfix(bool isVictory, PostRunProgressUpdateResult __result) => End(isVictory, __result.run);
+#endif
+
+    private static void End(bool isVictory, SerializableRun? endedRun)
     {
         var session = RecordingSession.Current;
         if (session == null) return;
         try
         {
             int score = 0;
-            if (__result.run is { } run)
+            if (endedRun is { } run)
             {
                 try { score = ScoreUtility.CalculateScore(run, isVictory); }
                 catch { score = 0; }
@@ -119,9 +132,21 @@ internal static class RewardModelPatches
 [HarmonyPatch(typeof(MerchantEntry))]
 internal static class ShopPatches
 {
+#if STS2_V0111
+    // v0.111: purchases start in OnTryPurchaseWrapper; card removal has its own three-argument version (below).
+    [HarmonyPrefix, HarmonyPatch(nameof(MerchantEntry.OnTryPurchaseWrapper), typeof(MerchantInventory), typeof(bool))]
+#else
     [HarmonyPrefix, HarmonyPatch(nameof(MerchantEntry.OnTryPurchaseUnsynchronized))]
+#endif
     private static void Attempt(MerchantEntry __instance, MerchantInventory? inventory, bool ignoreCost) =>
         RecordingSession.Current?.RecordShopAttempt(__instance, inventory, ignoreCost);
+
+#if STS2_V0111
+    [HarmonyPrefix, HarmonyPatch(typeof(MerchantCardRemovalEntry), nameof(MerchantCardRemovalEntry.OnTryPurchaseWrapper),
+        typeof(MerchantInventory), typeof(bool), typeof(bool))]
+    private static void RemovalAttempt(MerchantCardRemovalEntry __instance, MerchantInventory? inventory, bool ignoreCost) =>
+        RecordingSession.Current?.RecordShopAttempt(__instance, inventory, ignoreCost);
+#endif
 
     [HarmonyPostfix, HarmonyPatch(nameof(MerchantEntry.InvokePurchaseCompleted))]
     private static void Completed(MerchantEntry __instance) => RecordingSession.Current?.RecordShopPurchase(__instance);

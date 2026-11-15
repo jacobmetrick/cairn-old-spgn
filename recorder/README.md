@@ -3,7 +3,7 @@
 A Slay the Spire 2 mod that records each run to a local `.spgn` tape, the format the
 [SPGN Replay](../spgn-replay) mod replays. It only records: no stats, no uploads, no network requests.
 
-Status: 0.1.0, built against game v0.113.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)); **recording
+Status: 0.1.0, built for game v0.113.0 and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)); **recording
 inside the game has not been tested yet.**
 
 ## Using it
@@ -20,6 +20,7 @@ Settings are in `%APPDATA%\SlayTheSpire2\spgn-recorder\config.json`.
 ## Building
 ```powershell
 .\build.ps1 -Install          # Release build, package in content/SpgnRecorder, ZIP in artifacts, install, hash check
+.\build.ps1 -GameTarget v0111 -GamePath 'C:\Games\Slay the Spire 2 v0.111.0' -Install   # separate build for game v0.111.0
 dotnet test tests/SpgnRecorder.Tests -c Release
 ```
 Tests that compare against real tapes read `tapes/` at the repository root (git-ignored); copy tapes there.

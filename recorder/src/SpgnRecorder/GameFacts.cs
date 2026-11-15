@@ -68,7 +68,12 @@ internal static class GameFacts
                 Modifiers = state.Modifiers.Select(m => m.Id.ToString()).ToList(),
                 Daily = RunManager.Instance.DailyTime.HasValue,
                 PlayerCount = state.Players.Count,
+#if STS2_V0111
+                // v0.111 has no separate flag: custom runs are GameMode.Custom (3).
+                IsCustom = state.GameMode == GameMode.Custom,
+#else
                 IsCustom = state.IsCustomGame,
+#endif
             },
             ModelIdHash = ModelIdSerializationCache.Hash,
             StartUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),

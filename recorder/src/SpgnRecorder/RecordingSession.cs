@@ -114,7 +114,8 @@ internal sealed class RecordingSession
     {
         string seed = state.Rng.StringSeed ?? "NOSEED";
         string character = state.Players.Count > 0 ? state.Players[0].Character.Id.Entry : "UNKNOWN";
-        string raw = $"{seed}_{character}_{state.GameMode}_{state.AscensionLevel}";
+        // The game version is part of the key: game copies of different versions share the same user folder.
+        string raw = $"{seed}_{character}_{state.GameMode}_{state.AscensionLevel}_{GameFacts.GameVersion}";
         return new string(raw.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
     }
 
@@ -485,7 +486,12 @@ internal sealed class RecordingSession
         _deckIndices.Clear();
     });
 
+#if STS2_V0111
+    // v0.111's RelicsAwarded has no second argument.
+    private void OnRelicsAwarded(List<RelicPickingResult> results) => Guarded("treasure relic", () =>
+#else
     private void OnRelicsAwarded(List<RelicPickingResult> results, bool _) => Guarded("treasure relic", () =>
+#endif
     {
         if (results == null) return;
         foreach (var r in results)
@@ -602,9 +608,13 @@ internal sealed class RecordingSession
     /// <summary>Before a purchase: remembers which slot is being bought, while the entry still shows it.</summary>
     public void RecordShopAttempt(MerchantEntry entry, MerchantInventory? inventory, bool ignoreCost) => Guarded("shop attempt", () =>
     {
-        if (inventory == null && _state.CurrentRoom is MerchantRoom)
+        if (inventory == null && _state.CurrentRoom is MerchantRoom room)
         {
+#if STS2_V0111
+            try { inventory = room.GetLocalInventory(); }
+#else
             try { inventory = RunManager.Instance.MerchantSynchronizer.GetLocalInventory(); }
+#endif
             catch { inventory = null; }
         }
         ShopEntryKind kind;

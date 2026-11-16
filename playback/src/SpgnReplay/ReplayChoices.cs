@@ -17,6 +17,10 @@ internal sealed class ChoiceRequest
     public required string Description { get; init; }
     /// <summary>Applies a recorded choice; returns an error message when it cannot be applied.</summary>
     public required Func<NetPlayerChoiceResult, string?> Fulfil { get; init; }
+    /// <summary>The cards offered, in the order index choices refer to.</summary>
+    public IReadOnlyList<CardModel> Options { get; init; } = Array.Empty<CardModel>();
+    public int MinSelect { get; init; }
+    public int MaxSelect { get; init; }
 }
 
 /// <summary>
@@ -61,10 +65,20 @@ internal sealed class ReplaySelector : ICardSelector
         _broker.Enqueue(new ChoiceRequest
         {
             Description = $"select {minSelect}-{maxSelect} of {list.Count} cards",
+            Options = list,
+            MinSelect = minSelect,
+            MaxSelect = maxSelect,
             Fulfil = recorded =>
             {
                 var (cards, error) = Resolve(recorded, list);
                 if (error != null) return error;
+                // An empty selection is how the selection screens report a cancel (a Smith closed without upgrading:
+                // the rest option then returns unused). Recorded as an empty choice, so hand the game the same.
+                if (cards.Count == 0)
+                {
+                    tcs.TrySetResult(cards);
+                    return null;
+                }
                 if (cards.Count < minSelect || cards.Count > maxSelect)
                     return $"recorded {cards.Count} card(s), the game allows {minSelect}-{maxSelect}";
                 tcs.TrySetResult(cards);

@@ -31,49 +31,49 @@ internal static class RunSetup
     public const ulong SingleplayerNetId = 1;
 
     /// <summary>Builds the run plan, or throws with a reason the tape cannot be replayed in this build.</summary>
-    public static RunPlan Plan(SpgnTape tape)
+    public static RunPlan Plan(ReplaySource source)
     {
-        var header = tape.Header;
-        var p = header.RunParams;
-        if (header.Multiplayer || p.PlayerCount > 1)
-            throw new NotSupportedException("Multiplayer tapes are not supported yet.");
-        if (p.Characters.Count != 1)
-            throw new NotSupportedException($"Expected one character, the tape lists {p.Characters.Count}.");
+        if (source.Multiplayer || source.PlayerCount > 1)
+            throw new NotSupportedException("Multiplayer recordings are not supported yet.");
+        if (source.Characters.Count != 1)
+            throw new NotSupportedException($"Expected one character, the recording lists {source.Characters.Count}.");
 
-        var character = ModelDb.GetByIdOrNull<CharacterModel>(ModelId.Deserialize(p.Characters[0]))
-            ?? throw new NotSupportedException($"This game build has no character {p.Characters[0]}.");
+        var character = ModelDb.GetByIdOrNull<CharacterModel>(ModelId.Deserialize(source.Characters[0]))
+            ?? throw new NotSupportedException($"This game build has no character {source.Characters[0]}.");
 
         var notes = new List<string>();
-        var (mode, isCustom) = MapGameMode(header.GameVersion, p.GameMode, notes);
+        var (mode, isCustom) = source.GameModeName is { } name
+            ? MapGameModeName(name, notes)
+            : MapGameMode(source.GameVersion, source.GameModeValue ?? 1, notes);
 
         var modifiers = new List<ModifierModel>();
-        foreach (string id in p.Modifiers)
+        foreach (string id in source.Modifiers)
         {
             var model = ModelDb.GetByIdOrNull<ModifierModel>(ModelId.Deserialize(id));
             if (model == null)
                 throw new NotSupportedException($"This game has no modifier {id}. Modded modifiers need their mod loaded at the recorded version.");
             modifiers.Add((ModifierModel)model.ToMutable());
         }
-        var recordedMods = header.Mods.Where(m => m.Id is not ("spirebird_stats" or "STS2ModManager")).ToList();
+        var recordedMods = source.Mods.Where(m => !RecordingOnlyMods.Contains(m.Id)).ToList();
         if (recordedMods.Count > 0)
             notes.Add("Recorded with gameplay mods loaded: " + string.Join(", ", recordedMods.Select(m => $"{m.Id} {m.Version}")) + ". Their effect, if any, is not reproduced unless the same mod versions are loaded now.");
 
         var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();
-        notes.Add("Unlock state comes from your current profile, not from the time of recording (the tape does not store it). Card, relic and event pools can differ if you unlocked content since.");
+        notes.Add("Unlock state comes from your current profile, not from the time of recording (the recording does not store it). Card, relic and event pools can differ if you unlocked content since.");
 
-        var acts = FindActsInRunHistory(header.Seed, notes);
+        var acts = FindActsInRunHistory(source.Seed, notes);
         if (acts == null)
         {
-            var rng = new Rng(StringHelper.GetDeterministicHashCode(header.Seed), "act_selection");
+            var rng = new Rng(StringHelper.GetDeterministicHashCode(source.Seed), "act_selection");
             acts = ActModel.GetRandomList(rng, unlocks, isMultiplayer: false).ToList();
             notes.Add("Act order: no run-history file found for this seed, so the acts were generated the way the game does at embark. This can differ from the recorded run.");
         }
 
         var plan = new RunPlan
         {
-            Seed = header.Seed,
+            Seed = source.Seed,
             Character = character,
-            Ascension = p.Ascension,
+            Ascension = source.Ascension,
             GameMode = mode,
             IsCustom = isCustom,
             Acts = acts,
@@ -81,6 +81,28 @@ internal static class RunSetup
         };
         plan.Notes.AddRange(notes);
         return plan;
+    }
+
+    /// <summary>Mods that only record or replay and do not change the run.</summary>
+    private static readonly HashSet<string> RecordingOnlyMods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "spirebird_stats", "STS2ModManager", "SpgnRecorder", "SpgnReplay", "SpireCodex", "BaseLib", "BaseLibCompatibilityHelper",
+    };
+
+    /// <summary>
+    /// Spire Codex writes the game mode as text (<c>standard</c> in the test journal). Other names are matched to the
+    /// game's <c>GameMode</c> enum by name; <c>custom</c> is read as a standard-mode custom run (inferred, untested).
+    /// </summary>
+    private static (GameMode, bool) MapGameModeName(string name, List<string> notes)
+    {
+        if (name.Equals("custom", StringComparison.OrdinalIgnoreCase))
+        {
+            notes.Add("Game mode: \"custom\" is replayed as a standard-mode custom run (inferred).");
+            return (GameMode.Standard, true);
+        }
+        if (Enum.TryParse<GameMode>(name, ignoreCase: true, out var mode) && mode != 0) return (mode, false);
+        notes.Add($"Game mode: unknown recorded name \"{name}\"; replaying as standard.");
+        return (GameMode.Standard, false);
     }
 
     /// <summary>

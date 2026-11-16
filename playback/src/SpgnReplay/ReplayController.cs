@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Runs;
 using Spgn;
+using Spgn.Codex;
 using MegaCrit.Sts2.Core.Entities.Models;
 using MegaCrit.Sts2.Core.Helpers;
 
@@ -40,26 +41,30 @@ internal sealed class ReplayController
     private readonly List<string> _observedActions = new();
     private int _observedActionCursor;
     private readonly ChoiceBroker _broker = new();
+    internal ChoiceBroker Broker => _broker;
     private IDisposable? _selectorScope;
     private bool _stepRequested;
     private bool _skipRequested;
     private bool _stopped;
     private TaskCompletionSource? _wake;
 
-    private ReplayController(string tapePath, SpgnTape tape, ReplayScript script, RunPlan plan,
+    private ReplayController(string tapePath, ReplayScript script, RunPlan plan,
         List<DecodedAction> actions, List<DecodedChoice> choices)
     {
         TapePath = tapePath;
-        Tape = tape;
         Script = script;
         Plan = plan;
         _actions = actions.ToDictionary(a => a.Record.Index);
         _choices = choices.ToDictionary(c => c.Record.Index);
-        Log = new ReplayLog(tapePath, tape);
+        Log = new ReplayLog(tapePath, script.Source);
     }
 
     public string TapePath { get; }
-    public SpgnTape Tape { get; }
+    /// <summary>The .spgn tape, or null for a Spire Codex journal.</summary>
+    public SpgnTape? Tape => Script.Tape;
+    public ReplaySource Source => Script.Source;
+    /// <summary>True when replaying a Spire Codex journal (best effort, fewer checkpoints).</summary>
+    public bool IsCodex => Source.Format == "codex";
     public ReplayScript Script { get; }
     public RunPlan Plan { get; }
     public ReplayLog Log { get; }
@@ -83,11 +88,21 @@ internal sealed class ReplayController
     public static async Task<ReplayController> StartAsync(string tapePath)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
-        var tape = SpgnTape.Load(tapePath);
-        var script = ReplayScript.Build(tape);
-        var (actions, choices) = TapeDecoder.DecodeAll(tape);
-        var plan = RunSetup.Plan(tape);
-        var controller = new ReplayController(tapePath, tape, script, plan, actions, choices);
+        ReplayScript script;
+        List<DecodedAction> actions = new();
+        List<DecodedChoice> choices = new();
+        if (tapePath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+        {
+            script = CodexScript.Build(CodexJournal.Load(tapePath));
+        }
+        else
+        {
+            var tape = SpgnTape.Load(tapePath);
+            script = ReplayScript.Build(tape);
+            (actions, choices) = TapeDecoder.DecodeAll(tape);
+        }
+        var plan = RunSetup.Plan(script.Source);
+        var controller = new ReplayController(tapePath, script, plan, actions, choices);
         Active = controller;
         controller.Log.Header(plan, actions, choices);
         try
@@ -203,7 +218,7 @@ internal sealed class ReplayController
         Wake();
     }
 
-    private static Player? Me => LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
+    internal static Player? Me => LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
 
     // ---------------------------------------------------------------- main loop
 
@@ -290,6 +305,7 @@ internal sealed class ReplayController
 
     private async Task<bool> ExecuteAsync(ReplayStep step)
     {
+        if (step.Record is CodexRecord codex) return await CodexDriver.ExecuteAsync(this, step, codex);
         switch (step.Role)
         {
             case StepRole.Info:
@@ -320,26 +336,36 @@ internal sealed class ReplayController
     private async Task<bool> CheckBoundaryAsync(ReplayStep step, BoundaryRecord boundary)
     {
         if (boundary.Type is not { } type) return true;
-        int wanted = _consumedBoundaries.GetValueOrDefault(type) + 1;
-        if (type != BoundaryType.RunEnd)
-        {
-            Waiting = $"Waiting for the game to reach {Describe(boundary)}";
-            Changed?.Invoke();
-            if (!await WaitUntilAsync(() => _observedBoundaries.GetValueOrDefault(type) >= wanted, TimeoutFor(type)))
-            {
-                Diverge(step, Describe(boundary), "the game did not reach this point");
-                return false;
-            }
-        }
-        _consumedBoundaries[type] = wanted;
-        // Compare against the state captured inside the game event; the run end is compared as it is now.
-        var snapshot = type == BoundaryType.RunEnd
-            ? StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me)
-            : _snapshots.GetValueOrDefault(type)?.ElementAtOrDefault(wanted - 1);
+        var (reached, snapshot) = await ReachBoundaryAsync(step, type, Describe(boundary));
+        if (!reached) return false;
         if (snapshot == null) return true;
         foreach (string diff in StateCheck.Compare(boundary, snapshot))
             Diverge(step, Describe(boundary), diff, pause: false);
         return true;
+    }
+
+    /// <summary>
+    /// Waits until the game has raised the next boundary of this type and returns the state captured inside that
+    /// event (the run end is captured as it is now). Reports a divergence when the game does not get there.
+    /// </summary>
+    internal async Task<(bool Reached, StateSnapshot? Snapshot)> ReachBoundaryAsync(ReplayStep step, BoundaryType type, string description)
+    {
+        int wanted = _consumedBoundaries.GetValueOrDefault(type) + 1;
+        if (type != BoundaryType.RunEnd)
+        {
+            Waiting = $"Waiting for the game to reach {description}";
+            Changed?.Invoke();
+            if (!await WaitUntilAsync(() => _observedBoundaries.GetValueOrDefault(type) >= wanted, TimeoutFor(type)))
+            {
+                Diverge(step, description, "the game did not reach this point");
+                return (false, null);
+            }
+        }
+        _consumedBoundaries[type] = wanted;
+        var snapshot = type == BoundaryType.RunEnd
+            ? StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me)
+            : _snapshots.GetValueOrDefault(type)?.ElementAtOrDefault(wanted - 1);
+        return (true, snapshot);
     }
 
     private static string Describe(BoundaryRecord b) =>
@@ -436,7 +462,35 @@ internal sealed class ReplayController
         return await WaitForObservedActionAsync(step, record.TypeName, 10);
     }
 
-    private static bool PlayerCanAct()
+    /// <summary>
+    /// Waits until the game can take the action (the player's turn for combat actions, an idle queue otherwise),
+    /// enqueues it and waits until it starts executing as the named net action type.
+    /// </summary>
+    internal async Task<bool> EnqueueAsync(ReplayStep step, GameAction gameAction, string netTypeName, string description)
+    {
+        Waiting = $"Waiting until the game accepts {description}";
+        Changed?.Invoke();
+        if (gameAction.ActionType == GameActionType.CombatPlayPhaseOnly || netTypeName == nameof(NetEndPlayerTurnAction))
+        {
+            if (!await WaitUntilAsync(PlayerCanAct, 30))
+            {
+                Diverge(step, description, "combat never returned to the player's turn");
+                return false;
+            }
+        }
+        else if (!await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10))
+        {
+            Diverge(step, description, "the game stayed busy");
+            return false;
+        }
+        Log.Line($"#{step.Record.Index} step {step.Number}: {description}");
+        RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(gameAction);
+        if (await WaitForObservedActionAsync(step, netTypeName, 10)) return true;
+        Diverge(step, description, "the game did not execute it");
+        return false;
+    }
+
+    internal static bool PlayerCanAct()
     {
         var cm = CombatManager.Instance;
         if (!cm.IsInProgress || cm.EndingPlayerTurnPhaseOne || cm.EndingPlayerTurnPhaseTwo || cm.PlayerActionsDisabled) return false;
@@ -445,7 +499,7 @@ internal sealed class ReplayController
     }
 
     /// <summary>Consumes the next observed action and checks it has the recorded type.</summary>
-    private async Task<bool> WaitForObservedActionAsync(ReplayStep step, string typeName, double timeoutSeconds)
+    internal async Task<bool> WaitForObservedActionAsync(ReplayStep step, string typeName, double timeoutSeconds)
     {
         if (!await WaitUntilAsync(() => _observedActionCursor < _observedActions.Count, timeoutSeconds)) return false;
         string got = _observedActions[_observedActionCursor];
@@ -529,6 +583,14 @@ internal sealed class ReplayController
         for (int i = Cursor + 1; i < Script.Steps.Count && i <= Cursor + 12; i++)
         {
             var s = Script.Steps[i];
+            // A rest option the player opened and cancelled (a Smith closed without upgrading) has only its kind-10
+            // record, no aux rest_option. Open it so the game asks; the empty choice then cancels it.
+            if (s.Record is RestOptionRecord opened
+                && await UiDriver.ChooseRestOptionAsync(this, s, opened.Option, quiet: true))
+            {
+                Log.Line($"#{s.Record.Index}: opened rest option {opened.Option} for choice #{choiceStep.Record.Index} (cancelled in the recording).");
+                return;
+            }
             if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Choice or StepRole.Discarded) continue;
             bool started = s.Record switch
             {
@@ -606,12 +668,14 @@ internal sealed class ReplayLog
     private readonly List<string> _lines = new();
     private readonly string _path;
 
-    public ReplayLog(string tapePath, SpgnTape tape)
+    public ReplayLog(string tapePath, ReplaySource source)
     {
         string dir = Path.Combine(Path.GetDirectoryName(tapePath)!, "..", "logs");
         Directory.CreateDirectory(dir);
         _path = Path.GetFullPath(Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(tapePath)}_{DateTime.Now:yyyyMMdd-HHmmss}.log"));
-        Line($"Tape {Path.GetFileName(tapePath)}: seed {tape.Header.Seed}, recorded on {tape.Header.GameVersion} ({tape.Header.GitCommit}), result {tape.Header.Result}");
+        Line($"{(source.Format == "codex" ? "Spire Codex journal" : "Tape")} {Path.GetFileName(tapePath)}: seed {source.Seed}, recorded on {source.GameVersion} ({source.GitCommit}), result {source.Result}");
+        if (source.Format == "codex")
+            Line("Best effort: a Spire Codex journal has fewer checkpoints than a .spgn tape (rooms, combat starts with RNG counters and deck, turns, combat ends), and cards and creatures are matched by ID at replay time.");
     }
 
     public string FilePath => _path;

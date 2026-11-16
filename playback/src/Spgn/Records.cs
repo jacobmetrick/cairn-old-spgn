@@ -30,6 +30,16 @@ public class TapeRecord
         Anchor = raw.Long(1) ?? -1;
     }
 
+    /// <summary>A record that does not come from a .spgn body (for example one built from a Spire Codex journal).</summary>
+    protected TapeRecord(int index)
+    {
+        Index = index;
+        Offset = -1;
+        Raw = new CborMap(new Dictionary<object, object?>());
+        KindValue = -1;
+        Anchor = -1;
+    }
+
     /// <summary>Position of this record in the tape body (0-based).</summary>
     public int Index { get; }
 

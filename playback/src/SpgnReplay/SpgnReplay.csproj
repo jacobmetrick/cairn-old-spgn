@@ -5,14 +5,14 @@
     <Nullable>enable</Nullable>
     <AssemblyName>SpgnReplay</AssemblyName>
     <RootNamespace>SpgnReplay</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
   </PropertyGroup>
   <ItemGroup>
     <!-- The reader library is compiled into the mod so the game loads a single DLL. -->
-    <Compile Include="../Spgn/*.cs" LinkBase="Spgn" />
+    <Compile Include="../Spgn/**/*.cs" Exclude="../Spgn/bin/**;../Spgn/obj/**" LinkBase="Spgn" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath><Private>false</Private></Reference>

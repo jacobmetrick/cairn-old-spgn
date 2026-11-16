@@ -3,7 +3,20 @@ using Spgn;
 if (args.Length == 0)
 {
     Console.WriteLine("Usage: spgn-info <tape.spgn> [--idtable] [--records [--checksums]] [--summary]");
+    Console.WriteLine("       spgn-info <journal.jsonl> [--records]   (Spire Codex replay journal, version 8)");
     return 1;
+}
+if (args[0].EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+{
+    var journal = Spgn.Codex.CodexJournal.Load(args[0]);
+    var script = Spgn.Codex.CodexScript.Build(journal);
+    var src = script.Source;
+    Console.WriteLine($"Spire Codex journal v{journal.ReplayVersion}: seed {src.Seed}  {src.GameVersion} ({src.GitCommit})  {string.Join(",", src.Characters)} A{src.Ascension} {src.GameModeName}  result {src.Result}");
+    Console.WriteLine($"Lines {journal.Lines.Count}, steps {script.Steps.Count}, decisions {script.DecisionCount}: " +
+        string.Join(", ", script.Steps.GroupBy(s => ((Spgn.Codex.CodexRecord)s.Record).Op).Select(g => $"{g.Key} {g.Count()}")));
+    if (args.Contains("--records"))
+        foreach (var s in script.Steps) Console.WriteLine($"{s.Role,-11} {s.Record.Describe()}");
+    return 0;
 }
 var tape = SpgnTape.Load(args[0]);
 var h = tape.Header;

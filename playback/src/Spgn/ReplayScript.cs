@@ -55,14 +55,19 @@ public sealed class ReplayScript
         AuxRecord.RewardSkipped,
     };
 
-    private ReplayScript(SpgnTape tape, List<ReplayStep> steps)
+    private ReplayScript(ReplaySource source, SpgnTape? tape, List<ReplayStep> steps)
     {
+        Source = source;
         Tape = tape;
         Steps = steps;
         DecisionCount = steps.Count(s => s.IsDecision);
     }
 
-    public SpgnTape Tape { get; }
+    /// <summary>The recorded run, whatever format it came from.</summary>
+    public ReplaySource Source { get; }
+
+    /// <summary>The .spgn tape, or null when the script was built from another format.</summary>
+    public SpgnTape? Tape { get; }
 
     public IReadOnlyList<ReplayStep> Steps { get; }
 
@@ -79,25 +84,39 @@ public sealed class ReplayScript
             int number = roles[i] is StepRole.Input or StepRole.Choice ? ++decision : decision;
             steps.Add(new ReplayStep(number, tape.Records[i], roles[i]));
         }
-        return new ReplayScript(tape, steps);
+        return new ReplayScript(ReplaySource.FromTape(tape), tape, steps);
+    }
+
+    /// <summary>Builds a script from records and roles produced by another importer (Spire Codex).</summary>
+    public static ReplayScript FromRecords(ReplaySource source, IReadOnlyList<TapeRecord> records, IReadOnlyList<StepRole> roles)
+    {
+        var steps = new List<ReplayStep>(records.Count);
+        int decision = 0;
+        for (int i = 0; i < records.Count; i++)
+        {
+            int number = roles[i] is StepRole.Input or StepRole.Choice ? ++decision : decision;
+            steps.Add(new ReplayStep(number, records[i], roles[i]));
+        }
+        return new ReplayScript(source, null, steps);
     }
 
     /// <summary>
-    /// The game saves at room entry. After save and exit it reloads that save, so everything recorded between the
-    /// last room-entry boundary and the session record was undone (inferred from the game's save points; the
-    /// tape's integrity field "discarded decisions" counts the same thing). The boundaries the game emits while
-    /// loading back into the room (run start, combat start, room enter, act enter) are echoes.
+    /// The game saves at room entry and again when a combat ends. After save and exit it reloads the latest save,
+    /// so everything recorded between the last room-entry or combat-end boundary and the session record was undone.
+    /// Confirmed on YZG7Z1T6S8HN: after quitting on the floor-13 rewards screen, the reload offered the same rewards
+    /// again without replaying the combat (its Spire Codex journal shows the same). The boundaries the game emits
+    /// while loading back into the room (run start, combat start, room enter, act enter) are echoes.
     /// </summary>
     private static void MarkSaveAndResume(IReadOnlyList<TapeRecord> records, StepRole[] roles)
     {
         for (int s = 0; s < records.Count; s++)
         {
             if (records[s] is not SessionRecord) continue;
-            int roomEnter = -1;
+            int savePoint = -1;
             for (int i = s - 1; i >= 0 && records[i] is not SessionRecord; i--)
-                if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter }) { roomEnter = i; break; }
-            if (roomEnter >= 0)
-                for (int i = roomEnter + 1; i < s; i++)
+                if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.CombatEnd }) { savePoint = i; break; }
+            if (savePoint >= 0)
+                for (int i = savePoint + 1; i < s; i++)
                     roles[i] = StepRole.Discarded;
             for (int i = s + 1; i < records.Count; i++)
             {

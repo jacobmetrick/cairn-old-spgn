@@ -103,10 +103,13 @@ internal static class UiDriver
 
     // ---------------------------------------------------------------- events
 
-    public static async Task<bool> ChooseEventOptionAsync(ReplayController c, ReplayStep step, AuxRecord aux)
+    public static Task<bool> ChooseEventOptionAsync(ReplayController c, ReplayStep step, AuxRecord aux) =>
+        ChooseEventOptionAsync(c, step, aux.Data2Text?.Split('|')[0], aux.OptionIndex, aux.DataText);
+
+    /// <summary>Clicks the event option with this text key, or the one at the recorded index when no key matches.</summary>
+    public static async Task<bool> ChooseEventOptionAsync(ReplayController c, ReplayStep step, string? key, int? optionIndex, string? eventName)
     {
-        string? key = aux.Data2Text?.Split('|')[0];
-        c.SetWaiting($"Waiting for event option {key ?? aux.OptionIndex?.ToString()}");
+        c.SetWaiting($"Waiting for event option {key ?? optionIndex?.ToString()}");
         NEventOptionButton? target = null;
         var deadline = Time.GetTicksMsec() + 20000;
         while (Time.GetTicksMsec() < deadline)
@@ -115,11 +118,11 @@ internal static class UiDriver
             var usable = buttons.Where(b => b.IsEnabled && !b.Option.IsLocked).ToList();
             target = usable.FirstOrDefault(b => key != null && b.Option.TextKey == key)
                 ?? usable.FirstOrDefault(b => key != null && b.Option.TextKey.EndsWith("." + key, StringComparison.Ordinal));
-            if (target == null && usable.Count > 0 && aux.OptionIndex is { } idx && idx < buttons.Count && buttons[idx].IsEnabled)
+            if (target == null && usable.Count > 0 && optionIndex is { } idx && idx < buttons.Count && buttons[idx].IsEnabled)
             {
                 target = buttons[idx];
                 if (key != null)
-                    c.Log.Line($"#{aux.Index}: no option with key {key}; using recorded index {idx} ({target.Option.TextKey}).");
+                    c.Log.Line($"#{step.Record.Index}: no option with key {key}; using recorded index {idx} ({target.Option.TextKey}).");
             }
             if (target != null) break;
             // Ancient events (Neow) show dialogue before their options.
@@ -133,10 +136,10 @@ internal static class UiDriver
         if (target == null)
         {
             var offered = FindAll<NEventOptionButton>(RunNode).Select(b => b.Option.TextKey);
-            c.Diverge(step, $"event {aux.DataText}", $"option {key} is not offered (offered: {string.Join(", ", offered)})");
+            c.Diverge(step, $"event {eventName}", $"option {key} is not offered (offered: {string.Join(", ", offered)})");
             return false;
         }
-        c.Log.Line($"#{aux.Index} step {step.Number}: event option {target.Option.TextKey}");
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: event option {target.Option.TextKey}");
         target.ForceClick();
         return true;
     }
@@ -169,30 +172,34 @@ internal static class UiDriver
 
     private static NRewardsScreen? RewardsScreen => FindAll<NRewardsScreen>(RunNode).FirstOrDefault(s => s.IsVisibleInTree());
 
-    public static async Task<bool> ClaimRewardAsync(ReplayController c, ReplayStep step, RewardClaimRecord claim)
+    public static Task<bool> ClaimRewardAsync(ReplayController c, ReplayStep step, RewardClaimRecord claim) =>
+        ClaimRewardAsync(c, step, claim.Type, claim.Model);
+
+    /// <summary>Clicks the reward of this type (and model, when given) on the rewards screen.</summary>
+    public static async Task<bool> ClaimRewardAsync(ReplayController c, ReplayStep step, RewardType type, string? model)
     {
-        c.SetWaiting($"Waiting for the {claim.Type} reward");
+        c.SetWaiting($"Waiting for the {type} reward");
         NRewardButton? target = null;
         bool found = await c.WaitUntilAsync(() =>
             (target = RewardsScreen is { } screen
-                ? FindAll<NRewardButton>(screen).FirstOrDefault(b => Usable(b) && Matches(b.Reward, claim))
+                ? FindAll<NRewardButton>(screen).FirstOrDefault(b => Usable(b) && Matches(b.Reward, type, model))
                 : null) != null, 20);
         if (!found)
         {
             var offered = RewardsScreen is { } s ? FindAll<NRewardButton>(s).Select(b => DescribeReward(b.Reward)) : Array.Empty<string>();
-            c.Diverge(step, "rewards", $"no {claim.Type} reward {claim.Model} on screen (offered: {string.Join(", ", offered)})");
+            c.Diverge(step, "rewards", $"no {type} reward {model} on screen (offered: {string.Join(", ", offered)})");
             return false;
         }
-        c.Log.Line($"#{claim.Index} step {step.Number}: claim {DescribeReward(target!.Reward)}");
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: claim {DescribeReward(target!.Reward)}");
         target!.ForceClick();
         return true;
     }
 
-    private static bool Matches(Reward? reward, RewardClaimRecord claim) => claim.Type switch
+    private static bool Matches(Reward? reward, RewardType type, string? model) => type switch
     {
         RewardType.Gold => reward is GoldReward,
-        RewardType.Potion => reward is PotionReward p && (claim.Model == null || p.Potion?.Id.ToString() == claim.Model),
-        RewardType.Relic => reward is RelicReward r && (claim.Model == null || r.Relic?.Id.ToString() == claim.Model),
+        RewardType.Potion => reward is PotionReward p && (model == null || p.Potion?.Id.ToString() == model),
+        RewardType.Relic => reward is RelicReward r && (model == null || r.Relic?.Id.ToString() == model),
         RewardType.Card => reward is CardReward,
         RewardType.RemoveCard => reward?.GetType().Name.Contains("Remov") == true,
         RewardType.SpecialCard => reward?.GetType().Name.Contains("Special") == true,

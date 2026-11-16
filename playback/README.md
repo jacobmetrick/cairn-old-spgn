@@ -4,7 +4,7 @@ A Slay the Spire 2 mod that replays a [Spirebird](https://spirebird.com) `.spgn`
 You can step through it one recorded decision at a time or autoplay it at an adjustable speed. It reports the first
 point where the game diverges from the recording.
 
-Status: 0.1.0, built against game v0.113.0. Tapes recorded on another build (all current tapes are v0.111.0)
+Status: 0.4.0, built against the installed game (v0.113.1). Tapes recorded on another build (most current tapes are v0.111.0)
 are expected to diverge; the replayer shows where. Stepping backwards and loading old builds are planned in
 [docs/PLAN.md](docs/PLAN.md).
 
@@ -43,21 +43,52 @@ records the replay as a new tape; the tape list warns about this.
 **Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
 Multiplayer tapes are not supported.
 
+**Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and
+before the resume were undone in the real run, so the replay skips them and carries on without reloading.
+
+## Spire Codex journals (best effort)
+The tape list also shows Spire Codex replay journals (`%APPDATA%\SpireCodex\replays\SEED-START.jsonl`,
+`replay_version` 8, Spire Codex mod v1.4.0). They are imported into the same replay script and run with the same
+Step, Play and Skip controls. The importer reads the file format only; no Spire Codex code is used.
+
+A journal drives the same decisions as a tape: map votes, card plays, end turn, potions, event and rest options,
+reward claims, card rewards and skips, deck selections, treasure picks and the act change. It differs in two ways:
+- **Fewer checkpoints.** Room entries, combat starts (encounter, 16 RNG counters, deck checksum), turn starts and
+  combat ends are checked. There are no checksums, no HP, gold or potion anchors, and no per-boundary RNG outside
+  combat starts.
+- **References are resolved live.** Spire Codex names cards and creatures by its own instance IDs. A played card is
+  found in hand by the deck card it was copied from (by deck position), or by card ID and upgrade. A target is the
+  enemy with the recorded model at the same position among same-named enemies. Deck selections use the recorded
+  index, checked against the recorded card ID. A combat card choice (for example from a Skill Potion) is matched by
+  card ID because the journal does not list its options.
+
+Not driven yet: shop purchases (the replay pauses on them; do them by hand and press **Skip**). In-combat hand
+selections and remove or transform selections follow the same path as the tested ones but have not been seen in a journal.
+
+Known false divergence: the journal captures combat-start RNG at a slightly different moment from the game's
+combat set-up event. On YZG7Z1T6S8HN the floor-27 `monster_ai` counter reads one higher than the game's, even though
+the .spgn tape of the same run (captured at set-up) matches the game.
+
 ## Building
 ```powershell
 .\build.ps1 -Install          # Release build, package in content/SpgnReplay, ZIP in artifacts, install into the game
 dotnet test tests/SpgnReplay.Tests
 dotnet run --project tools/spgn-info -- <tape.spgn> --summary --records
+dotnet run --project tools/spgn-info -- <journal.jsonl> --records   # a Spire Codex journal as a replay script
 ```
 Tests read tapes from `tapes/` at the repository root (git-ignored). Copy tapes there; never point tests at
 Spirebird's outbox. Tests whose tape is missing are skipped. `RunEndDeckCrcMatchesRunHistory` also needs the
-matching run-history file copied as `tapes/<SEED>.run`.
+matching run-history file copied as `tapes/<SEED>.run`. The Spire Codex tests need both recordings of
+YZG7Z1T6S8HN: the journal `tapes/YZG7Z1T6S8HN-1794780636.jsonl` and its `.spgn` tape.
 
 ## Layout
 - `src/Spgn`: standalone tape reader (no game dependency): container, CBOR, typed records, net-ID table, deck CRC, replay script.
-- `src/SpgnReplay`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, overlay, tape browser.
-- `tests/SpgnReplay.Tests`: reader tests and decoding tests against the installed `sts2.dll`.
-- `tools/spgn-info`: command-line tape inspector.
+  `src/Spgn/Codex`: Spire Codex journal reader and script builder.
+- `src/SpgnReplay`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, Spire Codex
+  driver (`CodexDriver.cs`), overlay, tape browser.
+- `tests/SpgnReplay.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, and
+  decoding tests against the installed `sts2.dll`.
+- `tools/spgn-info`: command-line tape and journal inspector.
 - `docs/`: format notes and the step-back and old-build plan.
 
 ## Credits

@@ -1,0 +1,143 @@
+using System.Text.Json;
+
+namespace Spgn.Codex;
+
+/// <summary>One line of a Spire Codex replay journal: its type (<c>t</c>) and the parsed JSON object.</summary>
+public sealed class CodexLine
+{
+    internal CodexLine(int number, JsonElement json)
+    {
+        Number = number;
+        Json = json;
+        Type = Str("t") ?? "";
+    }
+
+    /// <summary>1-based line number in the file.</summary>
+    public int Number { get; }
+    public string Type { get; }
+    public JsonElement Json { get; }
+
+    public bool Has(string name) => Json.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
+
+    public string? Str(string name) =>
+        Json.TryGetProperty(name, out var v) ? v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => null,
+        } : null;
+
+    public int? Int(string name) =>
+        Json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int i) ? i : null;
+
+    public long? Long(string name) =>
+        Json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long l) ? l : null;
+
+    public bool Bool(string name) => Json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    public IEnumerable<JsonElement> Array(string name) =>
+        Json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : Enumerable.Empty<JsonElement>();
+
+    public List<int> Ints(string name) => Array(name).Where(e => e.ValueKind == JsonValueKind.Number).Select(e => e.GetInt32()).ToList();
+
+    public override string ToString() => $"line {Number} {Type}";
+}
+
+/// <summary>
+/// A Spire Codex replay journal (JSON lines, <c>replay_version</c> 8, written by the Spire Codex mod v1.4.0).
+/// Read from the file format only; nothing here is taken from the mod's code.
+/// </summary>
+public sealed class CodexJournal
+{
+    public const int SupportedVersion = 8;
+
+    private CodexJournal(List<CodexLine> lines)
+    {
+        Lines = lines;
+        Header = lines.FirstOrDefault(l => l.Type == "header") ?? throw new InvalidDataException("The journal has no header line.");
+        ReplayVersion = Header.Int("replay_version") ?? 0;
+    }
+
+    public IReadOnlyList<CodexLine> Lines { get; }
+
+    /// <summary>The first header line. A save and quit writes another header and a <c>resume</c> line.</summary>
+    public CodexLine Header { get; }
+
+    public int ReplayVersion { get; }
+
+    public string Seed => Header.Str("seed") ?? "";
+
+    /// <summary>Game version such as <c>v0.113.1</c>; <c>build_id_full</c> adds the commit after a plus sign.</summary>
+    public string GameVersion => Header.Str("build_id") ?? "";
+
+    public string? GitCommit => Header.Str("build_id_full") is { } full && full.IndexOf('+') is int plus and >= 0 ? full[(plus + 1)..] : null;
+
+    /// <summary>Character model ID, with the <c>CHARACTER.</c> prefix the game uses.</summary>
+    public string Character => Prefixed("CHARACTER.", Header.Str("character") ?? "");
+
+    public int Ascension => Header.Int("ascension") ?? 0;
+
+    public string GameMode => Header.Str("game_mode") ?? "standard";
+
+    public IReadOnlyList<string> Modifiers => Header.Array("modifiers")
+        .Select(m => m.ValueKind == JsonValueKind.String ? m.GetString() : m.TryGetProperty("id", out var id) ? id.GetString() : null)
+        .Where(m => !string.IsNullOrEmpty(m))
+        .Select(m => Prefixed("MODIFIER.", m!))
+        .ToList();
+
+    public IReadOnlyList<TapeMod> Mods => Header.Array("mods")
+        .Select(m => new TapeMod(m.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "", m.TryGetProperty("version", out var v) ? v.GetString() ?? "" : ""))
+        .ToList();
+
+    public int PlayerCount => Header.Int("player_count") ?? 1;
+
+    /// <summary>The terminal reason of the last <c>end</c> line, when the journal has one.</summary>
+    public string? Result
+    {
+        get
+        {
+            var end = Lines.LastOrDefault(l => l.Type == "end");
+            if (end == null) return null;
+            if (end.Str("terminal_reason") == "left_run") return "abandoned";
+            return end.Str("terminal_reason");
+        }
+    }
+
+    public static string Prefixed(string prefix, string id) =>
+        id.Length == 0 || id.StartsWith(prefix, StringComparison.Ordinal) ? id : prefix + id;
+
+    public static CodexJournal Load(string path)
+    {
+        var lines = new List<CodexLine>();
+        int number = 0;
+        foreach (string text in File.ReadLines(path))
+        {
+            number++;
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            using var doc = JsonDocument.Parse(text);
+            lines.Add(new CodexLine(number, doc.RootElement.Clone()));
+        }
+        var journal = new CodexJournal(lines);
+        if (journal.ReplayVersion != SupportedVersion)
+            throw new NotSupportedException($"Spire Codex journal version {journal.ReplayVersion} is not supported; this importer reads version {SupportedVersion}.");
+        return journal;
+    }
+
+    public ReplaySource ToSource() => new()
+    {
+        Format = "codex",
+        Seed = Seed,
+        GameVersion = GameVersion,
+        GitCommit = GitCommit,
+        Characters = new[] { Character },
+        Ascension = Ascension,
+        GameModeName = GameMode,
+        Modifiers = Modifiers,
+        Mods = Mods,
+        Result = Result,
+        Multiplayer = PlayerCount > 1,
+        PlayerCount = PlayerCount,
+    };
+}

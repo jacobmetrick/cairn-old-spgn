@@ -47,12 +47,20 @@ internal static class TapeBrowser
             foreach (string outbox in Directory.EnumerateDirectories(root, "outbox", SearchOption.AllDirectories))
                 if (Path.GetFileName(Path.GetDirectoryName(outbox)) == "spirebird")
                     dirs.Add((outbox, Path.GetRelativePath(root, outbox)));
+        // Spire Codex keeps its journals beside the game folder, in %APPDATA%/SpireCodex/replays.
+        string codex = Path.Combine(Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? root, "SpireCodex", "replays");
+        if (Directory.Exists(codex)) dirs.Add((codex, "SpireCodex/replays (best effort)"));
         string own = Path.Combine(WorkDir, "tapes");
         if (Directory.Exists(own)) dirs.Add((own, "spgn-replay/tapes (copies)"));
         foreach (var (dir, source) in dirs)
         {
-            foreach (string file in Directory.EnumerateFiles(dir, "*.spgn"))
+            foreach (string file in Directory.EnumerateFiles(dir, "*.spgn").Concat(Directory.EnumerateFiles(dir, "*.jsonl")))
             {
+                if (file.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(CodexEntry(file, source));
+                    continue;
+                }
                 var m = TapeName.Match(Path.GetFileName(file));
                 string when = m.Success
                     ? DateTime.ParseExact(m.Groups["when"].Value, "yyyyMMdd'T'HHmmss'Z'", null).ToString("yyyy-MM-dd HH:mm")
@@ -62,6 +70,26 @@ internal static class TapeBrowser
             }
         }
         return result.OrderByDescending(t => t.When).ToList();
+    }
+
+    private static readonly Regex CodexName = new(@"^(?<seed>[A-Z0-9]+)-(?<start>\d+)\.jsonl$", RegexOptions.Compiled);
+
+    /// <summary>A Spire Codex journal, named <c>SEED-STARTUNIXTIME.jsonl</c>; the result is read from its last line.</summary>
+    private static TapeEntry CodexEntry(string file, string source)
+    {
+        var m = CodexName.Match(Path.GetFileName(file));
+        string when = m.Success && long.TryParse(m.Groups["start"].Value, out long unix)
+            ? DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime.ToString("yyyy-MM-dd HH:mm")
+            : File.GetLastWriteTimeUtc(file).ToString("yyyy-MM-dd HH:mm");
+        string result = "codex";
+        try
+        {
+            string? last = File.ReadLines(file).LastOrDefault(l => l.Length > 0);
+            var reason = last == null ? null : Regex.Match(last, "\"terminal_reason\":\"(?<r>[a-z_]+)\"");
+            if (reason is { Success: true }) result = "codex " + reason.Groups["r"].Value;
+        }
+        catch (IOException) { }
+        return new TapeEntry(file, m.Success ? m.Groups["seed"].Value : Path.GetFileNameWithoutExtension(file), when, result, new FileInfo(file).Length, source);
     }
 
     private static void Open(NMainMenu menu)
@@ -94,12 +122,16 @@ internal static class TapeBrowser
         };
         notes.AddThemeFontSizeOverride("font_size", 14);
         box.AddChild(notes);
-        if (ModManager.GetLoadedMods().Any(m => m.manifest?.id == "spirebird_stats"))
+        var loaded = ModManager.GetLoadedMods().Select(m => m.manifest?.id).ToHashSet();
+        var recorders = new List<string>();
+        if (loaded.Contains("spirebird_stats")) recorders.Add("Spirebird Stats (as a new tape in its outbox)");
+        if (loaded.Contains("SpireCodex")) recorders.Add("Spire Codex (as a new journal in SpireCodex\\replays; inferred, not checked)");
+        if (recorders.Count > 0)
         {
             var warn = new Label
             {
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                Text = "Spirebird Stats is loaded and records every run it sees, so it will also record this replay as a new tape in its outbox.",
+                Text = "Loaded recorders will also record this replay: " + string.Join("; ", recorders) + ".",
             };
             warn.AddThemeColorOverride("font_color", new Color(1f, 0.7f, 0.4f));
             warn.AddThemeFontSizeOverride("font_size", 14);

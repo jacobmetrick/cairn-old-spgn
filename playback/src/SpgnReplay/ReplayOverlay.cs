@@ -114,7 +114,7 @@ internal static class ReplayOverlay
         _lastRefresh = Time.GetTicksMsec();
         var c = _controller;
         if (c == null || _layer == null || !GodotObject.IsInstanceValid(_layer)) return;
-        _title!.Text = $"Replay {c.Tape.Header.Seed}   step {c.CurrentDecision} / {c.Script.DecisionCount}";
+        _title!.Text = $"Replay {c.Source.Seed}   step {c.CurrentDecision} / {c.Script.DecisionCount}";
         var step = c.Current;
         _record!.Text = step == null
             ? $"End of tape ({c.Script.Steps.Count} records)"

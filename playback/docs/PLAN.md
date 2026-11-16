@@ -1,6 +1,6 @@
 # Plan: stepping backwards and old game builds
 
-Status on 2026-11-14: neither is built. Version 0.1.0 replays forwards only, on the installed build (v0.113.0).
+Status on 2026-11-16: neither is built. Version 0.4.0 replays forwards only, on the installed build (v0.113.1).
 This note records the design so the forward replayer does not close either door.
 **Confirmed** means checked against the game code (v0.113.0 decompile) or real tapes; **inferred** means reasoned but not tested.
 
@@ -54,3 +54,9 @@ Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 29
 - Compare checksum records (kind 7) against the game's `ChecksumTracker` and diff the recorded `NetFullCombatState` against the live combat state. That gives per-action divergence instead of per-boundary. It needs the tracker enabled in single-player and the same ID-table swap for decoding.
 - Crystal Sphere clicks were added in 0.2.0 and relic choices (the `NChooseARelicSelection` screen) in 0.3.0. Neither v0.111.0 nor v0.113.0 calls `RelicSelectCmd` itself; the screen is used by mods such as Ultimate Custom Run's Headstart.
 - Multiplayer tapes are rejected.
+- 0.4.0 imports Spire Codex v8 journals (best effort; see the README). A side-by-side diff (replay the .spgn tape and
+  the journal of the same run and compare per step) is not built; the tests compare the two scripts offline instead.
+  Shop purchases from a journal are not driven yet: no test journal contains one.
+- 0.4.0 also fixed two .spgn replay gaps found on YZG7Z1T6S8HN: a save and quit on the rewards screen no longer
+  discards the combat before it (the game also saves when a combat ends), and a Smith opened and cancelled at a rest
+  site (an empty card choice with only a kind-10 rest record) is replayed as open, cancel, then the final option.

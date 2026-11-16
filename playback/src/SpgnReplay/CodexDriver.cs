@@ -129,6 +129,18 @@ internal static class CodexDriver
             }
             case CodexOp.UsePotion:
                 return await UsePotionAsync(c, step, r);
+            case CodexOp.DiscardPotion:
+            {
+                bool inCombat = CombatManager.Instance.IsInProgress;
+                int slot = me.PotionSlots.ToList().FindIndex(p => p != null && p.Id.ToString() == r.Model);
+                if (slot < 0)
+                {
+                    c.Diverge(step, "discard " + r.Model, $"not in a potion slot (slots: {string.Join(", ", me.PotionSlots.Select(p => p?.Id.Entry ?? "empty"))})");
+                    return false;
+                }
+                var action = new NetDiscardPotionGameAction { potionSlotIndex = (uint)slot, wasEnqueuedInCombat = inCombat }.ToGameAction(me);
+                return await c.EnqueueAsync(step, action, nameof(NetDiscardPotionGameAction), $"discard {r.Model} from slot {slot}");
+            }
             default:
                 c.Diverge(step, r.Describe(), $"the Spire Codex importer cannot perform this decision ({r.Text}); do it by hand and press Skip");
                 return false;

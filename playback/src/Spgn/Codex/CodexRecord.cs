@@ -18,6 +18,7 @@ public enum CodexOp
     PlayCard,
     EndTurn,
     UsePotion,
+    DiscardPotion,
     /// <summary>A recorded decision the importer cannot drive yet (for example a shop purchase).</summary>
     Unsupported,
     // Choices
@@ -107,6 +108,7 @@ public sealed class CodexRecord : TapeRecord
             CodexOp.ClaimReward => $"{Text} {Model}".Trim(),
             CodexOp.TreasurePick => $"index {OptionIndex} {Model}",
             CodexOp.PlayCard => $"{Model}{(Upgrade > 0 ? "+" : "")}" + (Target is { } t ? $" -> {t.ModelId}#{t.Ordinal}" : ""),
+            CodexOp.DiscardPotion => Model ?? "",
             CodexOp.UsePotion => Model + (Target is { } pt ? $" -> {pt.ModelId}#{pt.Ordinal}" : TargetsSelf ? " -> self" : ""),
             CodexOp.EndTurn => $"turn {Turn}",
             CodexOp.CardReward or CodexOp.DeckSelect => $"[{string.Join(",", Indexes ?? Array.Empty<int>())}] {string.Join(",", CardIds ?? Array.Empty<string>())}",

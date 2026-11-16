@@ -177,6 +177,77 @@ public class CodexTests
         Assert.DoesNotContain(steps.Take(combatEnd), s => s.Role == StepRole.Discarded);
     }
 
+    // ---------------------------------------------------------------- 5N4GN1NF8L8Y: Blitz, Sealed Deck, three acts
+
+    private const string Blitz = "5N4GN1NF8L8Y";
+
+    private static ReplayScript BlitzCodex() => CodexScript.Build(CodexJournal.Load(TestTapes.CodexPath(Blitz)));
+
+    private static ReplayScript BlitzSpgn() => ReplayScript.Build(SpgnTape.Load(TestTapes.Path(Blitz)));
+
+    [CodexFact(Blitz)]
+    public void BlitzInputsMatchTheSpgnTape()
+    {
+        var codex = BlitzCodex();
+        var spgn = BlitzSpgn();
+        Assert.Equal("blitz", codex.Source.GameModeName);
+        Assert.Equal(new[] { "MODIFIER.SEALED_DECK" }, codex.Source.Modifiers);
+        int Actions(string type) => LiveSpgn<ActionRecord>(spgn, a => a.TypeName == type).Count;
+        Assert.Equal(Actions("NetVoteForMapCoordAction"), Live(codex, CodexOp.MapVote).Count);
+        Assert.Equal(Actions("NetPlayCardAction"), Live(codex, CodexOp.PlayCard).Count);
+        Assert.Equal(Actions("NetEndPlayerTurnAction"), Live(codex, CodexOp.EndTurn).Count);
+        Assert.Equal(Actions("NetUsePotionAction"), Live(codex, CodexOp.UsePotion).Count);
+        Assert.Equal(Actions("NetDiscardPotionGameAction"), Live(codex, CodexOp.DiscardPotion).Count);
+        Assert.Equal(Actions("NetPickRelicAction"), Live(codex, CodexOp.TreasurePick).Count);
+        Assert.Equal(Actions("NetVoteToMoveToNextActAction"), Live(codex, CodexOp.NextAct).Count);
+        Assert.Equal(
+            LiveSpgn<AuxRecord>(spgn, a => a.AuxType == AuxRecord.EventOption).Select(a => a.Data2Text!.Split('|')[0]),
+            Live(codex, CodexOp.EventOption).Select(r => r.Text));
+    }
+
+    /// <summary>In Blitz the next act starts in its ancient's room: no map room and no map vote.</summary>
+    [CodexFact(Blitz)]
+    public void BlitzActChangeHasNoMapVote()
+    {
+        var steps = BlitzCodex().Steps.Select(s => s.Record).OfType<CodexRecord>().ToList();
+        foreach (int i in Enumerable.Range(0, steps.Count).Where(i => steps[i].Op == CodexOp.NextAct))
+        {
+            var next = steps.Skip(i + 1).First(r => r.Op is CodexOp.MapVote or CodexOp.RoomEnter);
+            Assert.Equal(CodexOp.RoomEnter, next.Op);
+            Assert.Equal("event", next.Text);
+        }
+    }
+
+    /// <summary>
+    /// Both recorders write a Blitz purchase after what it led to; the scripts move each purchase first. The tape
+    /// names the entry type, so it can be bought; the journal does not, so those steps ask for a hand purchase.
+    /// </summary>
+    [CodexFact(Blitz)]
+    public void BlitzPurchasesComeBeforeTheirRewards()
+    {
+        var spgn = BlitzSpgn().Steps.Where(s => s.Role != StepRole.Info && s.Record is not ChecksumRecord).Select(s => s.Record).ToList();
+        int room = spgn.FindIndex(r => r is BoundaryRecord { Type: BoundaryType.RoomEnter, TotalFloor: 4 });
+        var floor4 = spgn.Skip(room + 1).TakeWhile(r => r is not ActionRecord).Select(r => r switch
+        {
+            AuxRecord a => "buy " + ReplayScript.BlitzEntryType(a),
+            ChoiceRecord => "choice",
+            RewardClaimRecord c => "claim " + c.Model,
+            _ => r.Describe(),
+        });
+        Assert.Equal(new[]
+        {
+            "buy BlitzMerchantUpgradedRareCardEntry",
+            "buy BlitzMerchantColorlessCardRewardEntry", "choice", "claim CARD.PRODUCTION",
+            "buy BlitzMerchantRelicEntry", "claim RELIC.ANCHOR",
+        }, floor4);
+        Assert.Equal(9, BlitzSpgn().Steps.Count(s => s.Role == StepRole.Input && ReplayScript.IsBlitzPurchase(s.Record)));
+
+        var codex = Live(BlitzCodex(), CodexOp.Unsupported, CodexOp.CardReward, CodexOp.ClaimReward)
+            .Where(r => r.Floor == 4).Select(r => r.Op.ToString()).ToList();
+        Assert.Equal(new[] { "Unsupported", "Unsupported", "CardReward", "Unsupported", "ClaimReward" }, codex);
+        Assert.Equal(9, Live(BlitzCodex(), CodexOp.Unsupported).Count);
+    }
+
     [CodexFact(Seed)]
     public void PlaysAndPotionsResolveToTheirTargets()
     {

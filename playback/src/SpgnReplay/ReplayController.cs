@@ -409,6 +409,8 @@ internal sealed class ReplayController
                 return await UiDriver.ChooseRestOptionAsync(this, step, aux.DataText ?? "");
             case AuxRecord { AuxType: AuxRecord.CrystalSphereClick } aux:
                 return await UiDriver.CrystalSphereClickAsync(this, step, aux);
+            case AuxRecord aux when ReplayScript.IsBlitzPurchase(aux):
+                return await UiDriver.BuyBlitzAsync(this, step, ReplayScript.BlitzEntryType(aux)!);
             case RewardClaimRecord claim:
                 return await UiDriver.ClaimRewardAsync(this, step, claim);
             case ShopBuyRecord buy:

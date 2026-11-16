@@ -417,6 +417,32 @@ internal static class UiDriver
         return true;
     }
 
+    /// <summary>
+    /// Buys the first available Blitz merchant entry of the recorded type (for example
+    /// <c>BlitzMerchantColorlessCardRewardEntry</c>). The card reward, relic claims or deck selection it opens are
+    /// the records that follow.
+    /// </summary>
+    public static async Task<bool> BuyBlitzAsync(ReplayController c, ReplayStep step, string entryType)
+    {
+        c.SetWaiting($"Waiting for the Blitz merchant ({entryType})");
+        MerchantInventory? inventory = null;
+        if (!await c.WaitUntilAsync(() => (inventory = TryInventory()) is { IsBlitzShop: true }, 15))
+        {
+            c.Diverge(step, "shop", inventory == null ? "the game is not in a shop" : "the shop is not a Blitz merchant");
+            return false;
+        }
+        if (!await c.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10)) { c.Diverge(step, "shop", "the game stayed busy"); return false; }
+        var entry = inventory!.BlitzEntries.FirstOrDefault(e => e.IsStocked && e.GetType().Name == entryType);
+        if (entry == null)
+        {
+            c.Diverge(step, "shop", $"no available {entryType} (offered: {string.Join(", ", inventory.BlitzEntries.Select(e => e.GetType().Name + (e.IsStocked ? "" : " (used)")))})");
+            return false;
+        }
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: Blitz merchant {entryType}");
+        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        return true;
+    }
+
     private static MerchantInventory? TryInventory()
     {
         try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? RunManager.Instance.MerchantSynchronizer.GetLocalInventory() : null; }

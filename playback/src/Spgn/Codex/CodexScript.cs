@@ -62,6 +62,7 @@ public static class CodexScript
         private int? _pendingDeckSelect;
         private int? _openRest;
         private bool _seenRoom;
+        private bool _actChanged;
         private int _acts;
         private readonly string _characterBare;
 
@@ -99,6 +100,32 @@ public static class CodexScript
                 }
                 Handle(i, line);
             }
+            MoveBuysBeforeTheirEffects();
+        }
+
+        /// <summary>
+        /// Like the .spgn tape, the journal writes a shop purchase after what it led to (the card reward pick, relic
+        /// claims or deck selection; seen at the Blitz merchants on 5N4GN1NF8L8Y). Move each purchase in front of the
+        /// choices and claims written since the previous purchase, so it happens first.
+        /// </summary>
+        private void MoveBuysBeforeTheirEffects()
+        {
+            int previous = -1;
+            for (int p = 0; p < Records.Count; p++)
+            {
+                if (Records[p] is not CodexRecord { Line.Type: "buy" } buy) continue;
+                int start = p;
+                while (start > 0 && Records[start - 1] is CodexRecord prev && prev.Index > previous
+                    && prev.Op is CodexOp.CardReward or CodexOp.ClaimReward or CodexOp.DeckSelect or CodexOp.CardsById or CodexOp.Note)
+                    start--;
+                previous = buy.Index;
+                if (start == p) continue;
+                var role = Roles[p];
+                Records.RemoveAt(p);
+                Roles.RemoveAt(p);
+                Records.Insert(start, buy);
+                Roles.Insert(start, role);
+            }
         }
 
         private void Handle(int i, CodexLine line)
@@ -121,20 +148,28 @@ public static class CodexScript
 
                 case "act":
                     if (_acts++ > 0)
+                    {
                         Add(line, CodexOp.NextAct, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Text = line.Str("name") });
+                        _actChanged = true;
+                    }
                     break;
 
                 case "map_room":
+                    // A standard act starts in the map room; the ancient's room then follows a map vote.
+                    _actChanged = false;
                     Add(line, CodexOp.RoomEnter, StepRole.Checkpoint, (n, l, o) => new CodexRecord(n, l, o) { Text = "MapRoom" });
                     break;
 
                 case "room":
                 {
                     var coord = ParseCoord(line.Str("coord"));
-                    // The run's first room (Neow) is entered at embark; every later room follows a map vote.
-                    if (_seenRoom && coord != null)
+                    // The run's first room (Neow) is entered at embark. In Blitz the next act starts in its ancient's
+                    // room with no map room and no vote (the .spgn tape of 5N4GN1NF8L8Y agrees). Every other room
+                    // follows a map vote.
+                    if (_seenRoom && !_actChanged && coord != null)
                         Add(line, CodexOp.MapVote, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Coord = coord });
                     _seenRoom = true;
+                    _actChanged = false;
                     string roomType = line.Str("room_type") ?? line.Str("kind") ?? "";
                     string? model = line.Str("id") is { Length: > 0 } id
                         ? CodexJournal.Prefixed(line.Str("kind") == "combat" ? "ENCOUNTER." : roomType == "event" ? "EVENT." : "", id)
@@ -245,9 +280,19 @@ public static class CodexScript
                 }
 
                 case "buy":
+                    // v8 names the item for normal shops by id when it has one; Blitz merchant entries are only
+                    // "kind": "other", with no entry type, so the replayer cannot tell which one was bought.
                     Add(line, CodexOp.Unsupported, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
                     {
-                        Text = "shop purchase " + (line.Str("id") ?? line.Str("kind") ?? "") + " (the importer does not drive shops yet)",
+                        Text = "shop purchase " + (line.Str("id") ?? line.Str("kind") ?? "") +
+                               (line.Str("kind") == "other" ? " (the journal does not say which entry; buy it by hand)" : " (the importer does not drive shops yet)"),
+                    });
+                    break;
+
+                case "potion_dropped":
+                    Add(line, CodexOp.DiscardPotion, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
+                    {
+                        Model = CodexJournal.Prefixed("POTION.", line.Str("id") ?? ""),
                     });
                     break;
 

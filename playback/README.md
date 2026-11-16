@@ -4,7 +4,7 @@ A Slay the Spire 2 mod that replays a [Spirebird](https://spirebird.com) `.spgn`
 You can step through it one recorded decision at a time or autoplay it at an adjustable speed. It reports the first
 point where the game diverges from the recording.
 
-Status: 0.4.0, built against the installed game (v0.113.1). Tapes recorded on another build (most current tapes are v0.111.0)
+Status: 0.4.1, built against the installed game (v0.113.1). Tapes recorded on another build (most current tapes are v0.111.0)
 are expected to diverge; the replayer shows where. Stepping backwards and loading old builds are planned in
 [docs/PLAN.md](docs/PLAN.md).
 
@@ -62,8 +62,15 @@ reward claims, card rewards and skips, deck selections, treasure picks and the a
   index, checked against the recorded card ID. A combat card choice (for example from a Skill Potion) is matched by
   card ID because the journal does not list its options.
 
-Not driven yet: shop purchases (the replay pauses on them; do them by hand and press **Skip**). In-combat hand
-selections and remove or transform selections follow the same path as the tested ones but have not been seen in a journal.
+Not driven: shop purchases. At a Blitz merchant the journal writes only `"kind": "other"` with no entry type, so the
+replayer cannot know what was bought; the replay pauses on each purchase, in the order they happened. Buy the same
+entry by hand and press **Skip**; the card pick or relic claim it opens is then replayed. In-combat hand selections
+and remove or transform selections follow the same path as the tested ones but have not been seen in a journal.
+
+**Blitz** (checked on 5N4GN1NF8L8Y): the next act starts in its ancient's room with no map vote, and a potion
+discarded to make room for a reward is replayed. A .spgn tape drives Blitz merchants too: it has no ShopBuy record
+there, but its shop_purchase record names the entry type (for example `BlitzMerchantColorlessCardRewardEntry`).
+Both recorders write a purchase after the reward it led to, so the scripts move each purchase in front of it.
 
 Known false divergence: the journal captures combat-start RNG at a slightly different moment from the game's
 combat set-up event. On YZG7Z1T6S8HN the floor-27 `monster_ai` counter reads one higher than the game's, even though

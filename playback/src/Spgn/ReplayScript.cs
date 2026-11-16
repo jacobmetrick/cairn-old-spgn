@@ -77,15 +77,57 @@ public sealed class ReplayScript
     {
         var roles = tape.Records.Select(Classify).ToArray();
         MarkSaveAndResume(tape.Records, roles);
+        var order = MovePurchasesBeforeTheirEffects(tape.Records, roles);
         var steps = new List<ReplayStep>(tape.Records.Count);
         int decision = 0;
-        for (int i = 0; i < roles.Length; i++)
+        foreach (int i in order)
         {
             int number = roles[i] is StepRole.Input or StepRole.Choice ? ++decision : decision;
             steps.Add(new ReplayStep(number, tape.Records[i], roles[i]));
         }
         return new ReplayScript(ReplaySource.FromTape(tape), tape, steps);
     }
+
+    /// <summary>A Blitz merchant purchase (v0.113): an aux shop_purchase naming the entry type, with no ShopBuy record.</summary>
+    public static bool IsBlitzPurchase(TapeRecord record) =>
+        BlitzEntryType(record) != null;
+
+    /// <summary>The Blitz merchant entry type a shop_purchase aux record names, or null.</summary>
+    public static string? BlitzEntryType(TapeRecord record) =>
+        record is AuxRecord { AuxType: AuxRecord.ShopPurchase } aux
+            ? new[] { aux.DataText, aux.Data2Text }.FirstOrDefault(t => t?.StartsWith("BlitzMerchant", StringComparison.Ordinal) == true)
+            : null;
+
+    /// <summary>
+    /// A Blitz purchase is written when it completes, after the card reward pick, relic claims or deck selection it
+    /// led to (seen on 5N4GN1NF8L8Y). The replayer has to buy first, so each purchase moves in front of the reward
+    /// claims, choices and checksums recorded just before it, back to the previous purchase or other input.
+    /// </summary>
+    public static List<int> MovePurchasesBeforeTheirEffects(IReadOnlyList<TapeRecord> records, StepRole[] roles)
+    {
+        var order = Enumerable.Range(0, records.Count).ToList();
+        int previous = -1;
+        for (int p = 0; p < order.Count; p++)
+        {
+            int original = order[p];
+            if (!IsBlitzPurchase(records[original])) continue;
+            // Only the records written after the previous purchase can belong to this one.
+            int start = p;
+            while (start > 0 && order[start - 1] > previous && IsPurchaseEffect(records[order[start - 1]])) start--;
+            previous = original;
+            if (start == p) continue;
+            order.RemoveAt(p);
+            order.Insert(start, original);
+        }
+        return order;
+    }
+
+    private static bool IsPurchaseEffect(TapeRecord r) => r switch
+    {
+        RewardClaimRecord or ChoiceRecord or ChecksumRecord or RestOptionRecord => true,
+        AuxRecord { AuxType: AuxRecord.CardSelect or AuxRecord.RewardObtained or AuxRecord.RewardSkipped or AuxRecord.HookAction } => true,
+        _ => false,
+    };
 
     /// <summary>Builds a script from records and roles produced by another importer (Spire Codex).</summary>
     public static ReplayScript FromRecords(ReplaySource source, IReadOnlyList<TapeRecord> records, IReadOnlyList<StepRole> roles)
@@ -136,6 +178,8 @@ public sealed class ReplayScript
         AuxRecord { AuxType: AuxRecord.HookAction } => StepRole.Info,
         // The generated Crystal Sphere board is ground truth to compare; each cell click is an input.
         AuxRecord { AuxType: AuxRecord.CrystalSphereBoard } => StepRole.Checkpoint,
+        // Blitz merchants have no ShopBuy record; the aux record names the entry bought, so it drives the purchase.
+        AuxRecord x when IsBlitzPurchase(x) => StepRole.Input,
         AuxRecord x when InfoAuxTypes.Contains(x.AuxType) => StepRole.Info,
         AuxRecord => StepRole.Input,
         // A rest option is recorded twice (aux rest_option and kind 10); the aux record drives it.

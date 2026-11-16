@@ -326,6 +326,29 @@ public class TapeRoundTripTests
     }
 
     [Fact]
+    public void SummaryReportsAMissingRunEndBoundary()
+    {
+        // Recorder 0.1.0 never wrote the run-end boundary; finalizing uses HasRunEnd to mark such tapes incomplete.
+        string dir = Path.Combine(Path.GetTempPath(), "spgn-recorder-tests", Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "run.journal");
+        try
+        {
+            // The run-end boundary is the last sample record.
+            var records = SampleRecords().SkipLast(1).Select(r => CborEncoder.Encode(r)).ToList();
+            using (var writer = new JournalWriter(path))
+            {
+                foreach (byte[] rec in records) Assert.True(writer.Append(rec));
+                Assert.True(writer.Drain(TimeSpan.FromSeconds(10)));
+            }
+            Assert.False(JournalSummary.Of(JournalReader.Read(path)).HasRunEnd);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public void JournalDropsATruncatedLastRecord()
     {
         var records = SampleRecords().Select(r => CborEncoder.Encode(r)).ToList();

@@ -229,8 +229,9 @@ internal sealed class RecordingSession
     public void End(bool isVictory, SerializableRunScore score)
     {
         if (_ended) return;
-        _ended = true;
+        // Write the boundary before marking the session ended: Guarded() skips everything once _ended is set.
         WriteBoundary(BoundaryType.RunEnd, includeRng: true);
+        _ended = true;
         Unsubscribe();
         if (Current == this) Current = null;
         var result = isVictory ? TapeResult.Victory : RunManager.Instance.IsAbandoned ? TapeResult.Abandoned : TapeResult.Defeat;
@@ -288,8 +289,12 @@ internal sealed class RecordingSession
             File.Delete(journalPath);
             return null;
         }
-        var (bytes, tape) = TapeBuilder.FromJournal(journal, summary => new FinalizeInfo
+        var (bytes, tape) = TapeBuilder.FromJournal(journal, summary =>
         {
+            bool missingRunEnd = endInfo != null && !summary.HasRunEnd;
+            if (missingRunEnd) ModEntry.LogError($"{Path.GetFileName(journalPath)} ended without a run-end boundary; the tape is marked incomplete.");
+            return new FinalizeInfo
+            {
             Result = endInfo?.Result ?? TapeResult.Abandoned,
             Floor = endInfo?.Floor ?? summary.LastFloor,
             Score = endInfo?.Score ?? 0,
@@ -298,7 +303,8 @@ internal sealed class RecordingSession
             Rollbacks = summary.Rollbacks,
             DiscardedDecisions = summary.DiscardedDecisions,
             Faults = summary.Faults,
-            Incomplete = endInfo == null || endInfo.Incomplete || summary.Faults > 0 || journal.DroppedTailBytes > 0,
+            Incomplete = endInfo == null || endInfo.Incomplete || missingRunEnd || summary.Faults > 0 || journal.DroppedTailBytes > 0,
+            };
         });
         Directory.CreateDirectory(RecorderPaths.Tapes);
         string name = TapeBuilder.FileName(tape.Header.Seed, DateTime.UtcNow, tape.Header.Result ?? TapeResult.Abandoned);

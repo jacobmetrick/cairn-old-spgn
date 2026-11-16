@@ -81,7 +81,7 @@ public static class Recorder
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
     /// Tapes from any other build get the "unaudited version" flag (preamble key 11, header 9.7).
     /// </summary>
-    public static readonly IReadOnlyList<string> AuditedGameVersions = new[] { "v0.111.0", "v0.113.0" };
+    public static readonly IReadOnlyList<string> AuditedGameVersions = new[] { "v0.111.0", "v0.113.0", "v0.113.1" };
 
     /// <summary>Exact match on the game's release version string, such as <c>v0.113.0</c>.</summary>
     public static bool IsAudited(string gameVersion) => AuditedGameVersions.Contains(gameVersion, StringComparer.Ordinal);

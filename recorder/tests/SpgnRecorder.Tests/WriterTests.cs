@@ -399,8 +399,9 @@ public class TapeRoundTripTests
     [Theory]
     [InlineData("v0.111.0", true)]
     [InlineData("v0.113.0", true)]
+    [InlineData("v0.113.1", true)]
     [InlineData("v0.112.0", false)]
-    [InlineData("v0.113.1", false)]
+    [InlineData("v0.113.2", false)]
     [InlineData("UNKNOWN", false)]
     public void OnlyBuiltVersionsAreAudited(string version, bool audited)
     {

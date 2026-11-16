@@ -48,7 +48,7 @@ Keys 1–7, 9, 100–103 always; 104–106 when present. Key 6 is `["spgn-record
 **Not written:** 107 (Autoslay).
 
 **Unaudited version** (header 9.7, preamble key 11): `false` for the game builds this recorder is built and checked
-against (`Recorder.AuditedGameVersions`: v0.111.0 and v0.113.0, exact match), `true` for any other build. Spirebird uses
+against (`Recorder.AuditedGameVersions`: v0.111.0, v0.113.0 and v0.113.1, exact match), `true` for any other build. Spirebird uses
 the same keys with its own list (v0.108.0 to v0.110.1), so the two recorders disagree on v0.111 and v0.113 tapes.
 
 Integrity (key 9):

@@ -19,6 +19,8 @@ public enum CodexOp
     EndTurn,
     UsePotion,
     DiscardPotion,
+    /// <summary>A shop purchase, matched by the price paid (the journal does not name the item).</summary>
+    ShopBuy,
     /// <summary>A recorded decision the importer cannot drive yet (for example a shop purchase).</summary>
     Unsupported,
     // Choices
@@ -76,6 +78,9 @@ public sealed class CodexRecord : TapeRecord
 
     public int? Upgrade { get; init; }
 
+    /// <summary>Price paid for a shop purchase.</summary>
+    public int? Price { get; init; }
+
     /// <summary>The played card's position in the deck at combat start, when it came from the deck.</summary>
     public int? DeckIndex { get; init; }
 
@@ -109,6 +114,7 @@ public sealed class CodexRecord : TapeRecord
             CodexOp.TreasurePick => $"index {OptionIndex} {Model}",
             CodexOp.PlayCard => $"{Model}{(Upgrade > 0 ? "+" : "")}" + (Target is { } t ? $" -> {t.ModelId}#{t.Ordinal}" : ""),
             CodexOp.DiscardPotion => Model ?? "",
+            CodexOp.ShopBuy => $"{Text} {Model} for {Price}".Trim(),
             CodexOp.UsePotion => Model + (Target is { } pt ? $" -> {pt.ModelId}#{pt.Ordinal}" : TargetsSelf ? " -> self" : ""),
             CodexOp.EndTurn => $"turn {Turn}",
             CodexOp.CardReward or CodexOp.DeckSelect => $"[{string.Join(",", Indexes ?? Array.Empty<int>())}] {string.Join(",", CardIds ?? Array.Empty<string>())}",

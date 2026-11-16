@@ -242,10 +242,51 @@ public class CodexTests
         }, floor4);
         Assert.Equal(9, BlitzSpgn().Steps.Count(s => s.Role == StepRole.Input && ReplayScript.IsBlitzPurchase(s.Record)));
 
-        var codex = Live(BlitzCodex(), CodexOp.Unsupported, CodexOp.CardReward, CodexOp.ClaimReward)
+        var codex = Live(BlitzCodex(), CodexOp.ShopBuy, CodexOp.CardReward, CodexOp.ClaimReward)
             .Where(r => r.Floor == 4).Select(r => r.Op.ToString()).ToList();
-        Assert.Equal(new[] { "Unsupported", "Unsupported", "CardReward", "Unsupported", "ClaimReward" }, codex);
-        Assert.Equal(9, Live(BlitzCodex(), CodexOp.Unsupported).Count);
+        Assert.Equal(new[] { "ShopBuy", "ShopBuy", "CardReward", "ShopBuy", "ClaimReward" }, codex);
+        // Every Blitz entry costs 0, so matching by price cannot tell them apart; the replay asks for a hand purchase.
+        Assert.All(Live(BlitzCodex(), CodexOp.ShopBuy), r => Assert.Equal(0, r.Price));
+        Assert.Equal(9, Live(BlitzCodex(), CodexOp.ShopBuy).Count);
+    }
+
+    // ---------------------------------------------------------------- 3MJEV8H4U1DM: standard, Sealed Deck, won after the Architect
+
+    private const string Win = "3MJEV8H4U1DM";
+
+    private static ReplayScript WinCodex() => CodexScript.Build(CodexJournal.Load(TestTapes.CodexPath(Win)));
+
+    private static ReplayScript WinSpgn() => ReplayScript.Build(SpgnTape.Load(TestTapes.Path(Win)));
+
+    [CodexFact(Win)]
+    public void WonRunInputsMatchTheSpgnTape()
+    {
+        var codex = WinCodex();
+        var spgn = WinSpgn();
+        Assert.Equal("victory", codex.Source.Result);
+        int Actions(string type) => LiveSpgn<ActionRecord>(spgn, a => a.TypeName == type).Count;
+        Assert.Equal(Actions("NetVoteForMapCoordAction"), Live(codex, CodexOp.MapVote).Count);
+        Assert.Equal(Actions("NetVoteToMoveToNextActAction"), Live(codex, CodexOp.NextAct).Count);
+        Assert.Equal(Actions("NetPlayCardAction"), Live(codex, CodexOp.PlayCard).Count);
+        Assert.Equal(Actions("NetEndPlayerTurnAction"), Live(codex, CodexOp.EndTurn).Count);
+        Assert.Equal(Actions("NetUsePotionAction"), Live(codex, CodexOp.UsePotion).Count);
+        Assert.Equal(Actions("NetDiscardPotionGameAction"), Live(codex, CodexOp.DiscardPotion).Count);
+        Assert.Equal(Actions("NetPickRelicAction"), Live(codex, CodexOp.TreasurePick).Count);
+        Assert.Empty(Live(codex, CodexOp.Unsupported));
+        // The final exit after the Architect is not a save and quit, so its dialogue choices are kept.
+        Assert.DoesNotContain(codex.Steps, s => s.Role == StepRole.Discarded);
+        Assert.Equal(
+            LiveSpgn<AuxRecord>(spgn, a => a.AuxType == AuxRecord.EventOption).Select(a => a.Data2Text!.Split('|')[0]),
+            Live(codex, CodexOp.EventOption).Select(r => r.Text));
+    }
+
+    /// <summary>The journal records only the price of a normal shop purchase; it matches the tape's ShopBuy prices.</summary>
+    [CodexFact(Win)]
+    public void ShopBuyPricesMatchTheSpgnTape()
+    {
+        var tape = LiveSpgn<ShopBuyRecord>(WinSpgn()).Select(b => b.Price).ToList();
+        Assert.Equal(new int?[] { 158, 154, 201, 127, 57 }, tape);
+        Assert.Equal(tape, Live(WinCodex(), CodexOp.ShopBuy).Select(r => r.Price));
     }
 
     [CodexFact(Seed)]

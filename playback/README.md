@@ -4,7 +4,7 @@ A Slay the Spire 2 mod that replays a [Spirebird](https://spirebird.com) `.spgn`
 You can step through it one recorded decision at a time or autoplay it at an adjustable speed. It reports the first
 point where the game diverges from the recording.
 
-Status: 0.4.1, built against the installed game (v0.113.1). Tapes recorded on another build (most current tapes are v0.111.0)
+Status: 0.4.2, built against the installed game (v0.113.1). Tapes recorded on another build (most current tapes are v0.111.0)
 are expected to diverge; the replayer shows where. Stepping backwards and loading old builds are planned in
 [docs/PLAN.md](docs/PLAN.md).
 
@@ -62,10 +62,15 @@ reward claims, card rewards and skips, deck selections, treasure picks and the a
   index, checked against the recorded card ID. A combat card choice (for example from a Skill Potion) is matched by
   card ID because the journal does not list its options.
 
-Not driven: shop purchases. At a Blitz merchant the journal writes only `"kind": "other"` with no entry type, so the
-replayer cannot know what was bought; the replay pauses on each purchase, in the order they happened. Buy the same
-entry by hand and press **Skip**; the card pick or relic claim it opens is then replayed. In-combat hand selections
+**Shop purchases** are written as `"kind": "other"` with only the price paid, at normal and Blitz merchants alike.
+The replayer buys the one stocked entry at that price (the five buys on 3MJEV8H4U1DM match the .spgn tape's prices).
+When several stocked entries share the price, as every Blitz entry does at 0, the replay pauses: buy the same entry
+by hand and press **Skip**, and the card pick or relic claim it opens is then replayed. In-combat hand selections
 and remove or transform selections follow the same path as the tested ones but have not been seen in a journal.
+
+**End of a won run:** after the last boss the game moves on with an act-change vote into the Architect's room; the
+journal writes no act line there, so the importer adds it. Leaving after the Architect is the run's final exit, not a
+save and quit, and a journal that reaches the Architect is reported as a victory (inferred; it has no victory marker).
 
 **Blitz** (checked on 5N4GN1NF8L8Y): the next act starts in its ancient's room with no map vote, and a potion
 discarded to make room for a reward is replayed. A .spgn tape drives Blitz merchants too: it has no ShopBuy record

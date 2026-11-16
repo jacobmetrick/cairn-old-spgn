@@ -30,7 +30,8 @@ public static class CodexScript
     /// <summary>
     /// Lines the game undid by save and quit. The game saves at room entry and when a combat ends; after a
     /// reload it continues from the latest save, so lines after that save point up to the <c>end</c> line with
-    /// terminal reason <c>left_run</c> never happened in the continued run.
+    /// terminal reason <c>left_run</c> never happened in the continued run. A <c>left_run</c> with no
+    /// <c>resume</c> after it is the final exit (for example after the Architect on 3MJEV8H4U1DM), not a save and quit.
     /// </summary>
     public static HashSet<int> DiscardedLines(CodexJournal journal)
     {
@@ -41,6 +42,7 @@ public static class CodexScript
         {
             if (lines[i].Type == "resume") floor = i + 1;
             if (lines[i].Type != "end" || lines[i].Str("terminal_reason") != "left_run") continue;
+            if (!lines.Skip(i + 1).Any(l => l.Type == "resume")) continue;
             int save = -1;
             for (int j = i - 1; j >= floor; j--)
                 if (lines[j].Type is "room" or "combat_end" or "map_room") { save = j; break; }
@@ -63,6 +65,8 @@ public static class CodexScript
         private int? _openRest;
         private bool _seenRoom;
         private bool _actChanged;
+        private string? _lastRoomType;
+        private bool _actLineSinceRoom;
         private int _acts;
         private readonly string _characterBare;
 
@@ -151,6 +155,7 @@ public static class CodexScript
                     {
                         Add(line, CodexOp.NextAct, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Text = line.Str("name") });
                         _actChanged = true;
+                        _actLineSinceRoom = true;
                     }
                     break;
 
@@ -166,11 +171,20 @@ public static class CodexScript
                     // The run's first room (Neow) is entered at embark. In Blitz the next act starts in its ancient's
                     // room with no map room and no vote (the .spgn tape of 5N4GN1NF8L8Y agrees). Every other room
                     // follows a map vote.
+                    string roomType = line.Str("room_type") ?? line.Str("kind") ?? "";
+                    // After the last act's boss the game moves on with an act-change vote into the Architect's event
+                    // room; the journal writes no act line there (the .spgn tape of 3MJEV8H4U1DM has the vote).
+                    if (_lastRoomType == "boss" && !_actLineSinceRoom && roomType == "event")
+                    {
+                        Add(line, CodexOp.NextAct, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Text = line.Str("id") });
+                        _actChanged = true;
+                    }
                     if (_seenRoom && !_actChanged && coord != null)
                         Add(line, CodexOp.MapVote, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Coord = coord });
                     _seenRoom = true;
                     _actChanged = false;
-                    string roomType = line.Str("room_type") ?? line.Str("kind") ?? "";
+                    _lastRoomType = roomType;
+                    _actLineSinceRoom = false;
                     string? model = line.Str("id") is { Length: > 0 } id
                         ? CodexJournal.Prefixed(line.Str("kind") == "combat" ? "ENCOUNTER." : roomType == "event" ? "EVENT." : "", id)
                         : null;
@@ -280,12 +294,14 @@ public static class CodexScript
                 }
 
                 case "buy":
-                    // v8 names the item for normal shops by id when it has one; Blitz merchant entries are only
-                    // "kind": "other", with no entry type, so the replayer cannot tell which one was bought.
-                    Add(line, CodexOp.Unsupported, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
+                    // v8 writes "kind": "other" for every purchase seen so far, with only the price paid. The
+                    // replayer buys the one stocked entry at that price, and asks for a hand purchase when the
+                    // price is shared (every Blitz entry costs 0).
+                    Add(line, CodexOp.ShopBuy, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
                     {
-                        Text = "shop purchase " + (line.Str("id") ?? line.Str("kind") ?? "") +
-                               (line.Str("kind") == "other" ? " (the journal does not say which entry; buy it by hand)" : " (the importer does not drive shops yet)"),
+                        Text = line.Str("kind"),
+                        Model = line.Str("id"),
+                        Price = line.Int("cost_current"),
                     });
                     break;
 

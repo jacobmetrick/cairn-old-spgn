@@ -129,6 +129,8 @@ internal static class CodexDriver
             }
             case CodexOp.UsePotion:
                 return await UsePotionAsync(c, step, r);
+            case CodexOp.ShopBuy:
+                return await UiDriver.BuyByPriceAsync(c, step, r.Price, r.Model);
             case CodexOp.DiscardPotion:
             {
                 bool inCombat = CombatManager.Instance.IsInProgress;

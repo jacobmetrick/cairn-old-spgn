@@ -3,7 +3,7 @@
   "name": "SPGN Replay",
   "author": "Jacob Metrick",
   "description": "Replays a Spirebird .spgn run tape (or, best effort, a Spire Codex replay journal) inside the game, step by step or on autoplay, and reports where the replay diverges from the recording.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "has_pck": false,
   "has_dll": true,
   "min_game_version": "0.113.0",

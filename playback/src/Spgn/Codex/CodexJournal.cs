@@ -100,8 +100,11 @@ public sealed class CodexJournal
         {
             var end = Lines.LastOrDefault(l => l.Type == "end");
             if (end == null) return null;
-            if (end.Str("terminal_reason") == "left_run") return "abandoned";
-            return end.Str("terminal_reason");
+            if (end.Str("terminal_reason") != "left_run") return end.Str("terminal_reason");
+            // Leaving after the Architect is how a won run ends; the journal has no victory marker (inferred
+            // from 3MJEV8H4U1DM, whose .spgn tape records Victory).
+            bool architect = Lines.Any(l => l.Type == "room" && l.Str("id") == "THE_ARCHITECT");
+            return architect ? "victory" : "abandoned";
         }
     }
 

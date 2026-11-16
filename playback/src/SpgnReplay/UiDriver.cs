@@ -443,6 +443,37 @@ internal static class UiDriver
         return true;
     }
 
+    /// <summary>
+    /// Buys the one stocked shop entry with this price (and model, when the journal names one). Spire Codex v8
+    /// records only the price paid, so a price shared by several stocked entries (every Blitz entry costs 0) pauses
+    /// the replay for a hand purchase.
+    /// </summary>
+    public static async Task<bool> BuyByPriceAsync(ReplayController c, ReplayStep step, int? price, string? model)
+    {
+        c.SetWaiting($"Waiting for the shop (purchase for {price} gold)");
+        MerchantInventory? inventory = null;
+        if (!await c.WaitUntilAsync(() => (inventory = TryInventory()) != null, 15))
+        {
+            c.Diverge(step, "shop", "the game is not in a shop");
+            return false;
+        }
+        if (!await c.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10)) { c.Diverge(step, "shop", "the game stayed busy"); return false; }
+        var stocked = inventory!.AllEntries.Where(e => e.IsStocked).ToList();
+        var matches = stocked.Where(e => price != null && e.Cost == price && (model == null || ModelOf(e) == model)).ToList();
+        if (matches.Count != 1)
+        {
+            string offered = string.Join(", ", stocked.Select(e => $"{ModelOf(e) ?? e.GetType().Name} {e.Cost}"));
+            c.Diverge(step, "shop", matches.Count == 0
+                ? $"nothing stocked costs {price} (stocked: {offered}); buy it by hand and press Skip"
+                : $"{matches.Count} stocked entries cost {price}, and the journal does not say which was bought; buy it by hand and press Skip");
+            return false;
+        }
+        var entry = matches[0];
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: buy {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} (matched by price)");
+        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        return true;
+    }
+
     private static MerchantInventory? TryInventory()
     {
         try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? RunManager.Instance.MerchantSynchronizer.GetLocalInventory() : null; }

@@ -28,6 +28,37 @@ public class GameDecodingTests
         }
     }
 
+    /// <summary>Tapes recorded on the installed build (v0.114.0, by SpgnRecorder) decode with no fallback.</summary>
+    [TapeFact("9LJM56441HVB", "N5WQALPVD6BR")]
+    public void CurrentBuildTapesDecode()
+    {
+        foreach (var seed in new[] { "9LJM56441HVB", "N5WQALPVD6BR" })
+        {
+            var tape = SpgnTape.Load(TestTapes.Path(seed));
+            Assert.Equal("v0.114.0", tape.Header.GameVersion);
+            var (actions, choices) = TapeDecoder.DecodeAll(tape);
+            Assert.All(actions, a => Assert.True(a.Ok && a.LeftoverBits < 8,
+                $"{seed} #{a.Record.Index} {a.Record.TypeName}: {a.Error} leftover {a.LeftoverBits}"));
+            Assert.All(choices, c => Assert.True(c.Ok, $"{seed} #{c.Record.Index}: {c.Error}"));
+        }
+    }
+
+    /// <summary>
+    /// v0.114 added a round index to NetPickRelicAction. A v0.111 tape's pick has only the relic index, which the
+    /// legacy layout reads; the round is filled in from the live treasure room at replay time.
+    /// </summary>
+    [TapeFact("V9MRG305JUHA")]
+    public void PreV0114RelicPicksDecodeWithTheLegacyLayout()
+    {
+        var tape = SpgnTape.Load(TestTapes.Path("V9MRG305JUHA"));
+        var (actions, _) = TapeDecoder.DecodeAll(tape);
+        var picks = actions.Where(a => a.Record.TypeName == nameof(NetPickRelicAction)).ToList();
+        Assert.Equal(4, picks.Count);
+        Assert.All(picks, p => Assert.True(p.Ok, p.Error));
+        Assert.All(picks, p => Assert.Equal(0, ((NetPickRelicAction)p.Action!).roundIndex));
+        Assert.All(picks, p => Assert.NotNull(((NetPickRelicAction)p.Action!).relicIndex));
+    }
+
     [TapeFact("V9MRG305JUHA")]
     public void PlayedCardModelIdsResolveThroughTheTapeTable()
     {

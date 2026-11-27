@@ -19,7 +19,10 @@ public enum CodexOp
     EndTurn,
     UsePotion,
     DiscardPotion,
-    /// <summary>A shop purchase, matched by the price paid (the journal does not name the item).</summary>
+    /// <summary>
+    /// A shop purchase. A v9 journal names the entry (<see cref="CodexRecord.EntryId"/>, kind, slot, model); a v8
+    /// journal gives only the price paid, so the replayer matches by price.
+    /// </summary>
     ShopBuy,
     /// <summary>A recorded decision the importer cannot drive yet (for example a shop purchase).</summary>
     Unsupported,
@@ -81,6 +84,21 @@ public sealed class CodexRecord : TapeRecord
     /// <summary>Price paid for a shop purchase.</summary>
     public int? Price { get; init; }
 
+    /// <summary>
+    /// v9: the entry's <c>MerchantEntry.Id</c>. The game numbers a shop's entries in <c>MerchantInventory.AllEntries</c>
+    /// order (character cards, colorless cards, relics, potions, Blitz entries, card removal).
+    /// </summary>
+    public uint? EntryId { get; init; }
+
+    /// <summary>v9: the entry's class, for example <c>MerchantRelicEntry</c> or <c>BlitzMerchantRelicEntry</c>.</summary>
+    public string? EntryClass { get; init; }
+
+    /// <summary>
+    /// v9: the entry's slot within its kind. Cards count character then colorless entries; Blitz entries count
+    /// <c>BlitzEntries</c>. A card removal has none.
+    /// </summary>
+    public int? Slot { get; init; }
+
     /// <summary>The played card's position in the deck at combat start, when it came from the deck.</summary>
     public int? DeckIndex { get; init; }
 
@@ -90,6 +108,13 @@ public sealed class CodexRecord : TapeRecord
     public bool TargetsSelf { get; init; }
 
     public int? Turn { get; init; }
+
+    /// <summary>
+    /// On a combat end: the combat was won during a player turn, after that turn's last input, with no end_turn row.
+    /// Either the last input won it, or the player ended the turn and end-of-turn effects won it (the journal writes
+    /// end_turn after those effects). The replayer ends the turn itself if the game stays on the player's turn.
+    /// </summary>
+    public bool InPlayerTurn { get; init; }
 
     /// <summary>RNG counters by Spire Codex name (snake case, for example <c>monster_ai</c>).</summary>
     public IReadOnlyDictionary<string, long>? Rng { get; init; }
@@ -114,7 +139,7 @@ public sealed class CodexRecord : TapeRecord
             CodexOp.TreasurePick => $"index {OptionIndex} {Model}",
             CodexOp.PlayCard => $"{Model}{(Upgrade > 0 ? "+" : "")}" + (Target is { } t ? $" -> {t.ModelId}#{t.Ordinal}" : ""),
             CodexOp.DiscardPotion => Model ?? "",
-            CodexOp.ShopBuy => $"{Text} {Model} for {Price}".Trim(),
+            CodexOp.ShopBuy => $"{Text} {Model ?? EntryClass}".Trim() + (Slot is { } slot ? $" slot {slot}" : "") + $" for {Price}",
             CodexOp.UsePotion => Model + (Target is { } pt ? $" -> {pt.ModelId}#{pt.Ordinal}" : TargetsSelf ? " -> self" : ""),
             CodexOp.EndTurn => $"turn {Turn}",
             CodexOp.CardReward or CodexOp.DeckSelect => $"[{string.Join(",", Indexes ?? Array.Empty<int>())}] {string.Join(",", CardIds ?? Array.Empty<string>())}",

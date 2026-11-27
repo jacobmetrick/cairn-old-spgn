@@ -47,6 +47,7 @@ internal static class CodexDriver
         };
         if (type == null) return true;
         string where = r.Describe();
+        if (r.Op == CodexOp.CombatEnd && r.InPlayerTurn) await EndTurnIfCombatGoesOnAsync(c, step, where);
         var (reached, snapshot) = await c.ReachBoundaryAsync(step, type.Value, where);
         if (!reached) return false;
         if (snapshot == null) return true;
@@ -62,6 +63,21 @@ internal static class CodexDriver
                 c.Diverge(step, where, $"deck checksum {snapshot.DeckCrc} ({snapshot.DeckCount} cards), recorded {crc} ({r.DeckCount} cards)", pause: false);
         }
         return true;
+    }
+
+    /// <summary>
+    /// The journal won this combat in a player turn with no end_turn row. If the last input did not end it, the
+    /// player ended the turn and end-of-turn effects won it (the end_turn row comes after those effects, so it was
+    /// never written). After 3 seconds on an idle player turn, end the turn.
+    /// </summary>
+    private static async Task EndTurnIfCombatGoesOnAsync(ReplayController c, ReplayStep step, string where)
+    {
+        c.SetWaiting($"Waiting for the game to reach {where}");
+        if (await c.WaitUntilAsync(() => c.HasObservedNext(BoundaryType.CombatEnd), 3)) return;
+        if (!ReplayController.PlayerCanAct() || ReplayController.Me is not { } me) return;
+        int turn = me.PlayerCombatState?.TurnNumber ?? 0;
+        c.Diverge(step, where, "the journal has no end turn before this combat end; ending the turn (inferred: end-of-turn effects won it)", pause: false);
+        await c.EnqueueAsync(step, new EndPlayerTurnAction(me, turn), nameof(NetEndPlayerTurnAction), $"end turn {turn} (inferred)");
     }
 
     /// <summary>
@@ -130,7 +146,9 @@ internal static class CodexDriver
             case CodexOp.UsePotion:
                 return await UsePotionAsync(c, step, r);
             case CodexOp.ShopBuy:
-                return await UiDriver.BuyByPriceAsync(c, step, r.Price, r.Model);
+                return r.EntryId != null || r.EntryClass != null
+                    ? await UiDriver.BuyEntryAsync(c, step, r.Line.Str("kind"), r.EntryId, r.EntryClass, r.Slot, r.Model, r.Price)
+                    : await UiDriver.BuyByPriceAsync(c, step, r.Price, r.Model);
             case CodexOp.DiscardPotion:
             {
                 bool inCombat = CombatManager.Instance.IsInProgress;
@@ -180,7 +198,7 @@ internal static class CodexDriver
                 if (byId >= 0) index = byId;
             }
         }
-        var action = new NetPickRelicAction { relicIndex = index }.ToGameAction(ReplayController.Me!);
+        var action = new NetPickRelicAction { relicIndex = index, roundIndex = TapeDecoder.TreasureRound() }.ToGameAction(ReplayController.Me!);
         return await c.EnqueueAsync(step, action, nameof(NetPickRelicAction), $"treasure relic {index} {r.Model}");
     }
 

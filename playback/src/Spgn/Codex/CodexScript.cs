@@ -16,6 +16,7 @@ public static class CodexScript
 
     public static ReplayScript Build(CodexJournal journal)
     {
+        journal.RequireSinglePlayer();
         var (records, roles) = BuildRecords(journal);
         return ReplayScript.FromRecords(journal.ToSource(), records, roles);
     }
@@ -32,18 +33,25 @@ public static class CodexScript
     /// reload it continues from the latest save, so lines after that save point up to the <c>end</c> line with
     /// terminal reason <c>left_run</c> never happened in the continued run. A <c>left_run</c> with no
     /// <c>resume</c> after it is the final exit (for example after the Architect on 3MJEV8H4U1DM), not a save and quit.
+    /// A <c>death</c> end followed by a resume is a Fairy in a Bottle revival (EJQXA03K2YT8, HGWQA098V9NV: the run
+    /// time goes on and the next row uses the potion): nothing is undone, and that resume is not a reload.
     /// </summary>
     public static HashSet<int> DiscardedLines(CodexJournal journal)
     {
         var lines = journal.Lines;
         var discarded = new HashSet<int>();
         int floor = 0;
+        bool reload = false;
         for (int i = 0; i < lines.Count; i++)
         {
-            if (lines[i].Type == "resume") floor = i + 1;
-            if (lines[i].Type != "end" || lines[i].Str("terminal_reason") != "left_run") continue;
+            if (lines[i].Type == "resume" && reload) floor = i + 1;
+            if (lines[i].Type != "end") continue;
+            reload = lines[i].Str("terminal_reason") == "left_run";
+            if (!reload) continue;
             if (!lines.Skip(i + 1).Any(l => l.Type == "resume")) continue;
-            int save = -1;
+            // With no save point since the latest reload, the game saved before it (the rows after that resume up
+            // to here are undone). Before this, the search fell back to line 0.
+            int save = floor - 1;
             for (int j = i - 1; j >= floor; j--)
                 if (lines[j].Type is "room" or "combat_end" or "map_room") { save = j; break; }
             for (int j = save + 1; j <= i; j++) discarded.Add(lines[j].Number);
@@ -78,13 +86,50 @@ public static class CodexScript
             _journal = journal;
             _discarded = DiscardedLines(journal);
             _characterBare = journal.Header.Str("character") ?? "";
+            foreach (var line in journal.Lines)
+                if (line.Type == "buy" && !_discarded.Contains(line.Number) && line.Long("purchase_id") is { } start)
+                    _buyByStart[start] = line;
         }
+
+        private bool _resumed;
+        private (int Col, int Row)? _lastRoomCoord;
+        private int? _lastRoomFloor;
+        /// <summary>The player turn in progress (its <c>n</c>), or null outside one.</summary>
+        private int? _playerTurn;
+        private bool _inputThisTurn;
+        private bool _orbPassiveSinceInput;
+
+        /// <summary>v9 buy rows by their purchase_id, the <c>s</c> of the buy_start row that began them.</summary>
+        private readonly Dictionary<long, CodexLine> _buyByStart = new();
+        /// <summary>Buy lines already turned into a step (or a note) at their buy_start.</summary>
+        private readonly HashSet<int> _placedBuys = new();
 
         private void Add(CodexLine line, CodexOp op, StepRole role, Func<int, CodexLine, CodexOp, CodexRecord>? make = null)
         {
             var record = make != null ? make(Records.Count, line, op) : new CodexRecord(Records.Count, line, op);
             Records.Add(record);
             Roles.Add(role);
+        }
+
+        /// <summary>
+        /// A shop purchase. v8 writes <c>"kind": "other"</c> with only the price paid: the replayer buys the one
+        /// stocked entry at that price and asks for a hand purchase when the price is shared (every Blitz entry
+        /// costs 0). v9 also names the entry (entry_id, entry_class, kind, slot, card, relic or potion ID).
+        /// </summary>
+        private void AddBuy(CodexLine buy, CodexLine? start)
+        {
+            string? kind = buy.Str("kind");
+            string? prefix = kind switch { "card" => "CARD.", "relic" => "RELIC.", "potion" => "POTION.", _ => null };
+            string? model = prefix != null && buy.Str("id") is { Length: > 0 } id ? CodexJournal.Prefixed(prefix, id) : null;
+            Add(buy, CodexOp.ShopBuy, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
+            {
+                Text = kind == "blitz" && buy.Str("blitz_entry") is { } be ? $"blitz {be}" : kind,
+                Model = model,
+                Price = start?.Int("price") ?? buy.Int("cost_current"),
+                EntryId = buy.Long("entry_id") is { } e and >= 0 and <= uint.MaxValue ? (uint)e : null,
+                EntryClass = buy.Str("entry_class"),
+                Slot = buy.Int("slot"),
+            });
         }
 
         private void Note(CodexLine line, string text, StepRole role = StepRole.Info) =>
@@ -117,7 +162,9 @@ public static class CodexScript
             int previous = -1;
             for (int p = 0; p < Records.Count; p++)
             {
-                if (Records[p] is not CodexRecord { Line.Type: "buy" } buy) continue;
+                if (Records[p] is not CodexRecord { Line.Type: "buy", Op: CodexOp.ShopBuy } buy) continue;
+                // A v9 buy placed at its buy_start is already in front of its effects.
+                if (_placedBuys.Contains(buy.Line.Number)) { previous = buy.Index; continue; }
                 int start = p;
                 while (start > 0 && Records[start - 1] is CodexRecord prev && prev.Index > previous
                     && prev.Op is CodexOp.CardReward or CodexOp.ClaimReward or CodexOp.DeckSelect or CodexOp.CardsById or CodexOp.Note)
@@ -179,7 +226,21 @@ public static class CodexScript
                         Add(line, CodexOp.NextAct, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Text = line.Str("id") });
                         _actChanged = true;
                     }
-                    if (_seenRoom && !_actChanged && coord != null)
+                    // Two rows need no vote: the saved room entered again after a reload (9LJM56441HVB floor 35, a save
+                    // and quit in combat), and an event that starts a combat on the same map point (Battleworn Dummy,
+                    // 9LJM56441HVB floor 45). The .spgn tape has no vote for either.
+                    bool samePoint = coord != null && coord == _lastRoomCoord && line.Int("floor") == _lastRoomFloor;
+                    bool resumed = _resumed && samePoint;
+                    _resumed = false;
+                    if (resumed)
+                    {
+                        // The replay does not reload, so the game enters the room once; the first room row checks it.
+                        Note(line, $"room entered again on reload: {line.Str("id") ?? roomType}", StepRole.ResumeEcho);
+                        break;
+                    }
+                    _lastRoomCoord = coord;
+                    _lastRoomFloor = line.Int("floor");
+                    if (_seenRoom && !_actChanged && coord != null && !samePoint)
                         Add(line, CodexOp.MapVote, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Coord = coord });
                     _seenRoom = true;
                     _actChanged = false;
@@ -211,18 +272,68 @@ public static class CodexScript
                     break;
 
                 case "turn":
+                    if (line.Str("side") == "player")
+                    {
+                        _playerTurn = line.Int("n");
+                        _inputThisTurn = false;
+                        _orbPassiveSinceInput = false;
+                    }
+                    else _playerTurn = null;
                     Add(line, CodexOp.TurnStart, StepRole.Checkpoint, (n, l, o) => new CodexRecord(n, l, o) { Text = line.Str("side"), Turn = line.Int("n") });
+                    break;
+
+                case "orb_passive":
+                    // Plasma triggers at the start of the turn; the others at its end, after the player ends it.
+                    if (line.Str("id") != "PLASMA_ORB") _orbPassiveSinceInput = true;
                     break;
 
                 case "combat_end":
                     // The game raises its combat-ended event for won combats only (the .spgn tape of the same run agrees).
                     if (line.Str("result") == "victory")
-                        Add(line, CodexOp.CombatEnd, StepRole.Checkpoint);
+                    {
+                        // The player's end_turn row is written after the end-of-turn effects. When those win the combat
+                        // (Lightning orbs on N5WQALPVD6BR floor 24, where the .spgn tape has the end turn) the journal has
+                        // no end_turn. Inferred from an end-of-turn orb passive after the turn's last play.
+                        bool inTurn = _playerTurn != null && _inputThisTurn;
+                        if (inTurn && _orbPassiveSinceInput)
+                        {
+                            Add(line, CodexOp.EndTurn, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Turn = _playerTurn, Text = "inferred: end-of-turn effects won the combat" });
+                            inTurn = false;
+                        }
+                        // Other end-of-turn effects leave no such marker (an Ironclad block gain with no card that
+                        // Juggernaut turns into the killing hit on 0QMW9DE588F4), so the replayer decides at run time.
+                        Add(line, CodexOp.CombatEnd, StepRole.Checkpoint, (n, l, o) => new CodexRecord(n, l, o) { InPlayerTurn = inTurn });
+                    }
+                    _playerTurn = null;
+                    break;
+
+                case "relic":
+                    // On v0.114 Spire Codex v1.4.1 writes no outcome row for a treasure pick (N5WQALPVD6BR,
+                    // 9LJM56441HVB); the relic row still names the treasure decision, so the pick is taken from it.
+                    if (line.Int("decision_id") is { } rdid && !_decisionAnswered.GetValueOrDefault(rdid)
+                        && _decisions.TryGetValue(rdid, out var treasure) && treasure.Str("decision_type") == "treasure")
+                    {
+                        _decisionAnswered[rdid] = true;
+                        string? relicId = line.Str("id");
+                        int index = treasure.Array("options").Select((o, k) => (o, k))
+                            .FirstOrDefault(p => Prop(p.o, "option_id") == relicId, (default, -1)).Item2;
+                        Add(line, CodexOp.TreasurePick, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
+                        {
+                            OptionIndex = index >= 0 ? index : 0,
+                            Model = CodexJournal.Prefixed("RELIC.", relicId ?? ""),
+                            Text = "from the relic row",
+                        });
+                    }
                     break;
 
                 case "play":
                 {
                     if (line.Bool("auto")) { Note(line, $"automatic play of {line.Str("id")}"); break; }
+                    // A card played again by an effect (play_count 2) writes a second row with play_index 1; the
+                    // player played it once (the .spgn tape of N5WQALPVD6BR has one action).
+                    if (line.Int("play_index") is > 0) { Note(line, $"repeat play of {line.Str("id")} ({line.Int("play_index") + 1} of {line.Int("play_count")})"); break; }
+                    _inputThisTurn = true;
+                    _orbPassiveSinceInput = false;
                     int? deckIndex = line.Int("deck_c") is { } deckC && _deckIds.IndexOf(deckC) is int at and >= 0 ? at : null;
                     Add(line, CodexOp.PlayCard, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
                     {
@@ -237,11 +348,21 @@ public static class CodexScript
                 }
 
                 case "end_turn":
+                    if (line.Str("side") == "player") _playerTurn = null;
                     if (line.Str("side") == "player")
                         Add(line, CodexOp.EndTurn, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o) { Turn = line.Int("n") });
                     break;
 
                 case "potion_start":
+                    // Fairy in a Bottle uses itself when the player dies: its potion_start comes just before the death
+                    // end row (EJQXA03K2YT8, HGWQA098V9NV, where the .spgn tape has no potion action).
+                    if (i + 1 < _journal.Lines.Count && _journal.Lines[i + 1] is { Type: "end" } next && next.Str("terminal_reason") == "death")
+                    {
+                        Note(line, $"used by itself at death: {line.Str("id")}");
+                        break;
+                    }
+                    _inputThisTurn = true;
+                    _orbPassiveSinceInput = false;
                     // potion_start comes before any choice the potion asks for; potion_used comes after it.
                     Add(line, CodexOp.UsePotion, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
                     {
@@ -293,19 +414,38 @@ public static class CodexScript
                     break;
                 }
 
-                case "buy":
-                    // v8 writes "kind": "other" for every purchase seen so far, with only the price paid. The
-                    // replayer buys the one stocked entry at that price, and asks for a hand purchase when the
-                    // price is shared (every Blitz entry costs 0).
-                    Add(line, CodexOp.ShopBuy, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
+                case "buy_start":
+                    // v9 writes buy_start when a purchase begins, before the card reward, relic claim or deck
+                    // selection it opens, and the buy row when it completes; the buy's purchase_id is the start's s.
+                    // The purchase step goes here, so it comes before what it caused.
+                    if (line.Long("s") is { } start && _buyByStart.TryGetValue(start, out var completed))
                     {
-                        Text = line.Str("kind"),
-                        Model = line.Str("id"),
-                        Price = line.Int("cost_current"),
-                    });
+                        _placedBuys.Add(completed.Number);
+                        if (line.Bool("ignore_cost"))
+                            // Only Lord's Parasol buys with ignoreCost (LordsParasol.PurchaseEverythingLocked, v0.114),
+                            // and it buys the whole shop by itself when the merchant opens: nothing to drive.
+                            Note(completed, $"bought by Lord's Parasol: {completed.Str("kind")} {completed.Str("id")}".TrimEnd());
+                        else
+                            AddBuy(completed, line);
+                    }
+                    break;
+
+                case "buy":
+                    if (_placedBuys.Contains(line.Number)) break;
+                    AddBuy(line, null);
                     break;
 
                 case "potion_dropped":
+                    // An event option that takes a potion (Stone of All Time's Drink and Lift, Ranwid's offer on
+                    // N5WQALPVD6BR) drops it right after the outcome row, within a few milliseconds; the option does
+                    // that, not the player. A discard to make room for an event's potion (Potion Courier on
+                    // 9LJM56441HVB) also follows the outcome, but seconds later. The 100 ms bound is inferred.
+                    if (i > 0 && _journal.Lines[i - 1] is { Type: "outcome" } prev && prev.Str("decision_type") == "event"
+                        && line.Long("ms") - prev.Long("ms") is >= 0 and <= 100)
+                    {
+                        Note(line, $"potion taken by the event option: {line.Str("id")}");
+                        break;
+                    }
                     Add(line, CodexOp.DiscardPotion, StepRole.Input, (n, l, o) => new CodexRecord(n, l, o)
                     {
                         Model = CodexJournal.Prefixed("POTION.", line.Str("id") ?? ""),
@@ -318,6 +458,7 @@ public static class CodexScript
                     break;
 
                 case "resume":
+                    _resumed = true;
                     Note(line, "game reloaded after save and quit; the replay continues without reloading");
                     break;
 

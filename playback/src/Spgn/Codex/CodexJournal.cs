@@ -46,12 +46,13 @@ public sealed class CodexLine
 }
 
 /// <summary>
-/// A Spire Codex replay journal (JSON lines, <c>replay_version</c> 8, written by the Spire Codex mod v1.4.0).
-/// Read from the file format only; nothing here is taken from the mod's code.
+/// A Spire Codex replay journal (JSON lines). <c>replay_version</c> 8 is written by the Spire Codex mod v1.4.0 and 9
+/// by v1.4.1, which adds the shop entry to <c>buy</c> rows, <c>buy_start</c> rows and Blitz offers on <c>shop</c>
+/// rows. Read from the file format only; nothing here is taken from the mod's code.
 /// </summary>
 public sealed class CodexJournal
 {
-    public const int SupportedVersion = 8;
+    public static readonly IReadOnlyList<int> SupportedVersions = new[] { 8, 9 };
 
     private CodexJournal(List<CodexLine> lines)
     {
@@ -123,9 +124,16 @@ public sealed class CodexJournal
             lines.Add(new CodexLine(number, doc.RootElement.Clone()));
         }
         var journal = new CodexJournal(lines);
-        if (journal.ReplayVersion != SupportedVersion)
-            throw new NotSupportedException($"Spire Codex journal version {journal.ReplayVersion} is not supported; this importer reads version {SupportedVersion}.");
+        if (!SupportedVersions.Contains(journal.ReplayVersion))
+            throw new NotSupportedException($"Spire Codex journal version {journal.ReplayVersion} is not supported; this importer reads versions {string.Join(" and ", SupportedVersions)}.");
         return journal;
+    }
+
+    /// <summary>Throws when the journal is a co-op run, which the importer cannot replay yet.</summary>
+    public void RequireSinglePlayer()
+    {
+        if (PlayerCount > 1)
+            throw new NotSupportedException($"This Spire Codex journal is a {PlayerCount}-player run; multiplayer journals are not supported yet.");
     }
 
     public ReplaySource ToSource() => new()

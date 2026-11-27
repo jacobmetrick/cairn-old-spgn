@@ -3,13 +3,23 @@ using Spgn;
 if (args.Length == 0)
 {
     Console.WriteLine("Usage: spgn-info <tape.spgn> [--idtable] [--records [--checksums]] [--summary]");
-    Console.WriteLine("       spgn-info <journal.jsonl> [--records]   (Spire Codex replay journal, version 8)");
+    Console.WriteLine("       spgn-info <journal.jsonl> [--records]   (Spire Codex replay journal, version 8 or 9)");
     return 1;
 }
 if (args[0].EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
 {
-    var journal = Spgn.Codex.CodexJournal.Load(args[0]);
-    var script = Spgn.Codex.CodexScript.Build(journal);
+    Spgn.Codex.CodexJournal journal;
+    ReplayScript script;
+    try
+    {
+        journal = Spgn.Codex.CodexJournal.Load(args[0]);
+        script = Spgn.Codex.CodexScript.Build(journal);
+    }
+    catch (NotSupportedException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
+    }
     var src = script.Source;
     Console.WriteLine($"Spire Codex journal v{journal.ReplayVersion}: seed {src.Seed}  {src.GameVersion} ({src.GitCommit})  {string.Join(",", src.Characters)} A{src.Ascension} {src.GameModeName}  result {src.Result}");
     Console.WriteLine($"Lines {journal.Lines.Count}, steps {script.Steps.Count}, decisions {script.DecisionCount}: " +

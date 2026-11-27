@@ -1,5 +1,6 @@
 using System.Reflection;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
@@ -157,8 +158,41 @@ internal static class TapeDecoder
         }
         catch (Exception ex)
         {
+            if (type == typeof(NetPickRelicAction) && DecodeLegacyPickRelic(record) is { } legacy) return legacy;
             return new DecodedAction { Record = record, Error = $"{ex.GetType().Name}: {ex.Message}" };
         }
+    }
+
+    /// <summary>
+    /// v0.114 added <c>roundIndex</c> (8 bits) after the optional relic index, for Blitz treasure rooms, which now
+    /// have two pick rounds. Tapes from earlier builds have only the index. The round is set to 0 here; the replayer
+    /// replaces it with the live round when it enqueues the pick (<see cref="TreasureRound"/>).
+    /// </summary>
+    private static DecodedAction? DecodeLegacyPickRelic(ActionRecord record)
+    {
+        try
+        {
+            var reader = new PacketReader();
+            reader.Reset(record.Payload);
+            int? index = reader.ReadBool() ? reader.ReadInt(8) : null;
+            int leftover = record.Payload.Length * 8 - reader.BitPosition;
+            if (leftover < 0 || leftover >= 8) return null;
+            return new DecodedAction { Record = record, Action = new NetPickRelicAction { relicIndex = index }, LeftoverBits = leftover };
+        }
+        catch { return null; }
+    }
+
+    private static readonly FieldInfo? CurrentRoundField =
+        typeof(MegaCrit.Sts2.Core.Multiplayer.Game.TreasureRoomRelicSynchronizer).GetField("_currentRound", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// The treasure room's current pick round (0, or 1 for a Blitz chest's second pick). The game discards a pick
+    /// cast for an earlier round and buffers one for a later round, so the replayer always picks for the live round.
+    /// </summary>
+    public static int TreasureRound()
+    {
+        try { return CurrentRoundField?.GetValue(MegaCrit.Sts2.Core.Runs.RunManager.Instance.TreasureRoomRelicSynchronizer) as int? ?? 0; }
+        catch { return 0; }
     }
 
     /// <summary>Decodes one choice. Call inside a <see cref="TapeIdScope"/>.</summary>

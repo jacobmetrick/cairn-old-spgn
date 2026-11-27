@@ -348,6 +348,10 @@ internal sealed class ReplayController
     /// Waits until the game has raised the next boundary of this type and returns the state captured inside that
     /// event (the run end is captured as it is now). Reports a divergence when the game does not get there.
     /// </summary>
+    /// <summary>True once the game has raised the next boundary of this type that a checkpoint has not consumed yet.</summary>
+    internal bool HasObservedNext(BoundaryType type) =>
+        _observedBoundaries.GetValueOrDefault(type) >= _consumedBoundaries.GetValueOrDefault(type) + 1;
+
     internal async Task<(bool Reached, StateSnapshot? Snapshot)> ReachBoundaryAsync(ReplayStep step, BoundaryType type, string description)
     {
         int wanted = _consumedBoundaries.GetValueOrDefault(type) + 1;
@@ -438,8 +442,10 @@ internal sealed class ReplayController
             case NetVoteForMapCoordAction:
                 await UiDriver.AdvanceToMapAsync(this);
                 break;
-            case NetPickRelicAction:
+            case NetPickRelicAction pick:
                 await UiDriver.OpenTreasureChestAsync(this);
+                pick.roundIndex = TapeDecoder.TreasureRound();
+                action = pick;
                 break;
             case NetVoteToMoveToNextActAction:
                 await UiDriver.AdvanceToMapAsync(this);

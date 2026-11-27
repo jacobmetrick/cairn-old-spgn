@@ -474,6 +474,56 @@ internal static class UiDriver
         return true;
     }
 
+    /// <summary>
+    /// Buys the shop entry a Spire Codex v9 buy row names. The game numbers entries in <c>AllEntries</c> order
+    /// (<see cref="MerchantInventory.Setup"/>), so <paramref name="entryId"/> is tried first, then the slot within
+    /// the entry's kind, then the first stocked entry of the same class and model. Each candidate must have the
+    /// recorded class and model and be in stock.
+    /// </summary>
+    public static async Task<bool> BuyEntryAsync(ReplayController c, ReplayStep step, string? kind, uint? entryId,
+        string? entryClass, int? slot, string? model, int? price)
+    {
+        string what = $"{kind} {model ?? entryClass}".Trim() + (slot is { } s ? $" slot {s}" : "");
+        c.SetWaiting($"Waiting for the shop ({what})");
+        MerchantInventory? inventory = null;
+        if (!await c.WaitUntilAsync(() => (inventory = TryInventory()) != null, 15))
+        {
+            c.Diverge(step, "shop", "the game is not in a shop");
+            return false;
+        }
+        if (!await c.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10)) { c.Diverge(step, "shop", "the game stayed busy"); return false; }
+        var inv = inventory!;
+        bool Fits(MerchantEntry e) => e.IsStocked
+            && (entryClass == null || e.GetType().Name == entryClass)
+            && (model == null || ModelOf(e) == model);
+        IReadOnlyList<MerchantEntry> ofKind = kind switch
+        {
+            "card" => inv.CardEntries.ToList(),
+            "relic" => inv.RelicEntries,
+            "potion" => inv.PotionEntries,
+            "blitz" => inv.BlitzEntries,
+            "removal_service" => inv.CardRemovalEntry is { } r ? new MerchantEntry[] { r } : Array.Empty<MerchantEntry>(),
+            _ => inv.AllEntries,
+        };
+        string how = "by entry id";
+        var entry = entryId is { } id ? inv.AllEntries.FirstOrDefault(e => e.Id == id && Fits(e)) : null;
+        if (entry == null && slot is { } sl && sl >= 0 && sl < ofKind.Count && Fits(ofKind[sl])) { entry = ofKind[sl]; how = "by slot"; }
+        if (entry == null && (model != null || entryClass != null)) { entry = ofKind.FirstOrDefault(Fits); how = "by model"; }
+        if (entry == null)
+        {
+            string offered = string.Join(", ", inv.AllEntries.Where(e => e.IsStocked).Select(e => $"{e.Id}:{ModelOf(e) ?? e.GetType().Name} {e.Cost}"));
+            c.Diverge(step, "shop", $"{what} (entry {entryId}) is not for sale (stocked: {offered}); buy it by hand and press Skip");
+            return false;
+        }
+        if (how != "by entry id")
+            c.Diverge(step, "shop", $"entry {entryId} is not {what}; buying entry {entry.Id} {how}", pause: false);
+        if (price is { } p && entry.Cost != p)
+            c.Diverge(step, "shop", $"{ModelOf(entry) ?? entry.GetType().Name} costs {entry.Cost}, recorded {p}", pause: false);
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: buy entry {entry.Id} {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} ({how})");
+        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        return true;
+    }
+
     private static MerchantInventory? TryInventory()
     {
         try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? RunManager.Instance.MerchantSynchronizer.GetLocalInventory() : null; }

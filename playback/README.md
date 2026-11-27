@@ -4,9 +4,14 @@ A Slay the Spire 2 mod that replays a [Spirebird](https://spirebird.com) `.spgn`
 You can step through it one recorded decision at a time or autoplay it at an adjustable speed. It reports the first
 point where the game diverges from the recording.
 
-Status: 0.4.2, built against the installed game (v0.113.1). Tapes recorded on another build (most current tapes are v0.111.0)
-are expected to diverge; the replayer shows where. Stepping backwards and loading old builds are planned in
-[docs/PLAN.md](docs/PLAN.md).
+Status: 0.5.0, built against the installed game (v0.114.0, commit `a7b9a9c0`); it needs v0.114.0 or later. Recordings from
+earlier builds (v0.111.0 Spirebird tapes, v0.113.1 tapes and journals) still load, and are expected to diverge; the
+replayer shows where. Stepping backwards and loading old builds are planned in [docs/PLAN.md](docs/PLAN.md).
+
+The mod is built against one `sts2.dll`, so it runs on one game build. v0.113.x is not kept: Steam installs only the
+current build, the mod could not be checked against v0.113 any more, and the v0.114 code it uses (the relic pick's round
+index) does not exist there. Per-build differences in *recordings* stay in the reader (for example the v0.113 relic pick
+layout below and the v0.111 game-mode numbering).
 
 ## Using it
 1. Install (below) and start the game.
@@ -40,6 +45,10 @@ records the replay as a new tape; the tape list warns about this.
 
 **Crystal Sphere:** the recorded board is compared with the generated one, and each divination switches to the recorded tool (Big or Small) and clicks the recorded cell.
 
+**Treasure rooms (v0.114):** `NetPickRelicAction` gained a round index, because a Blitz chest now has two pick rounds.
+A tape from an earlier build stores only the relic index; it is read with the old layout, and every pick, from a tape or
+a journal, is sent for the treasure room's live round.
+
 **Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
 Multiplayer tapes are not supported.
 
@@ -47,9 +56,11 @@ Multiplayer tapes are not supported.
 before the resume were undone in the real run, so the replay skips them and carries on without reloading.
 
 ## Spire Codex journals (best effort)
-The tape list also shows Spire Codex replay journals (`%APPDATA%\SpireCodex\replays\SEED-START.jsonl`,
-`replay_version` 8, Spire Codex mod v1.4.0). They are imported into the same replay script and run with the same
-Step, Play and Skip controls. The importer reads the file format only; no Spire Codex code is used.
+The tape list also shows Spire Codex replay journals (`%APPDATA%\SpireCodex\replays\SEED-START.jsonl`). The importer
+reads `replay_version` 8 (Spire Codex mod v1.4.0) and 9 (v1.4.1) and rejects other versions with a message saying so.
+Single-player only: a journal with `player_count` above 1 is rejected with a clear message (co-op and version 10 come
+later). Journals are imported into the same replay script and run with the same Step, Play and Skip controls. The
+importer reads the file format only; no Spire Codex code is used.
 
 A journal drives the same decisions as a tape: map votes, card plays, end turn, potions, event and rest options,
 reward claims, card rewards and skips, deck selections, treasure picks and the act change. It differs in two ways:
@@ -62,11 +73,40 @@ reward claims, card rewards and skips, deck selections, treasure picks and the a
   index, checked against the recorded card ID. A combat card choice (for example from a Skill Potion) is matched by
   card ID because the journal does not list its options.
 
-**Shop purchases** are written as `"kind": "other"` with only the price paid, at normal and Blitz merchants alike.
-The replayer buys the one stocked entry at that price (the five buys on 3MJEV8H4U1DM match the .spgn tape's prices).
-When several stocked entries share the price, as every Blitz entry does at 0, the replay pauses: buy the same entry
-by hand and press **Skip**, and the card pick or relic claim it opens is then replayed. In-combat hand selections
+**Shop purchases, version 9.** A `buy` row names the entry: `entry_id` (the game's `MerchantEntry.Id`), `entry_class`,
+kind, slot and card, relic or potion ID; a `buy_start` row is written when the purchase begins, before the card reward,
+relic claim or deck selection it opens. The replayer buys the entry with that ID, checking class and model, then falls
+back to kind and slot, then to model; a fallback is reported. Blitz offers (all priced 0) are told apart this way, so
+the replay no longer pauses at a Blitz merchant. The purchase step sits at its `buy_start`, so it comes first.
+Lord's Parasol buys a whole shop by itself (`ignore_cost` on `buy_start`, the only caller with that flag in v0.114);
+those rows are notes, not inputs. Checked on N5WQALPVD6BR (models, kinds, prices and relic slots match the .spgn
+tape), 9LJM56441HVB (22 Parasol buys, 5 player buys, in the tape's order) and G07J6XLRCB8N (9 Blitz buys, entry types
+match the tape).
+
+**Shop purchases, version 8** are written as `"kind": "other"` with only the price paid, at normal and Blitz merchants
+alike. The replayer buys the one stocked entry at that price (the five buys on 3MJEV8H4U1DM match the .spgn tape's
+prices). When several stocked entries share the price, as every Blitz entry does at 0, the replay pauses: buy the same
+entry by hand and press **Skip**, and the card pick or relic claim it opens is then replayed. In-combat hand selections
 and remove or transform selections follow the same path as the tested ones but have not been seen in a journal.
+
+**Rows that are not player inputs** (found by checking every paired v9 journal against its .spgn tape, 33 runs):
+- A card played again by an effect writes a second `play` row with `play_index` 1; it is a note.
+- An event option that takes a potion (Stone of All Time, Ranwid) writes `potion_dropped` within milliseconds of the
+  outcome; it is a note. A discard to make room for an event's potion comes seconds later and is replayed. The
+  100 ms bound is inferred.
+- Fairy in a Bottle writes `potion_start` just before an `end` row with reason `death`, then a header and a
+  `resume`, and the combat goes on. The potion is a note, and nothing is undone: only a `left_run` end followed by a
+  resume is a save and quit.
+- A reload writes the saved room's `room` row again, and an event that starts a combat (Battleworn Dummy) writes a
+  second `room` row for the same map point. Neither is a map vote.
+
+**Gaps in v1.4.1 journals on v0.114 that the importer fills (inferred):**
+- No `outcome` row for a treasure pick. The `relic` row names the treasure decision, so the pick comes from it.
+- The player's `end_turn` row comes after end-of-turn effects, so a combat they win has none. With a Lightning orb
+  passive after the turn's last play, the importer adds the end turn (N5WQALPVD6BR floor 24, matching the tape).
+  Other effects leave no marker (an Ironclad block gain that Juggernaut turns into the kill, 0QMW9DE588F4). At a combat
+  won in the player's turn with no end turn, the replayer waits 3 seconds; if the game is still on an idle player
+  turn, it ends the turn and reports it.
 
 **End of a won run:** after the last boss the game moves on with an act-change vote into the Architect's room; the
 journal writes no act line there, so the importer adds it. Leaving after the Architect is the run's final exit, not a
@@ -90,8 +130,10 @@ dotnet run --project tools/spgn-info -- <journal.jsonl> --records   # a Spire Co
 ```
 Tests read tapes from `tapes/` at the repository root (git-ignored). Copy tapes there; never point tests at
 Spirebird's outbox. Tests whose tape is missing are skipped. `RunEndDeckCrcMatchesRunHistory` also needs the
-matching run-history file copied as `tapes/<SEED>.run`. The Spire Codex tests need both recordings of
-YZG7Z1T6S8HN: the journal `tapes/YZG7Z1T6S8HN-1794780636.jsonl` and its `.spgn` tape.
+matching run-history file copied as `tapes/<SEED>.run`. The Spire Codex tests need both recordings of a run: the
+journal `tapes/SEED-START.jsonl` and its `.spgn` tape (v8: YZG7Z1T6S8HN, 5N4GN1NF8L8Y, 3MJEV8H4U1DM; v9: N5WQALPVD6BR,
+9LJM56441HVB, G07J6XLRCB8N). `EveryPairedV9JournalMatchesItsTape` checks input counts for every single-player v9
+journal in `tapes/` that has its tape beside it. The v0.114 decoding test needs the 9LJM56441HVB and N5WQALPVD6BR tapes.
 
 ## Layout
 - `src/Spgn`: standalone tape reader (no game dependency): container, CBOR, typed records, net-ID table, deck CRC, replay script.

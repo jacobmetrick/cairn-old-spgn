@@ -1,6 +1,6 @@
 # Plan: stepping backwards and old game builds
 
-Status on 2026-11-16: neither is built. Version 0.4.0 replays forwards only, on the installed build (v0.113.1).
+Status on 2026-11-27: neither is built. Version 0.5.0 replays forwards only, on the installed build (v0.114.0).
 This note records the design so the forward replayer does not close either door.
 **Confirmed** means checked against the game code (v0.113.0 decompile) or real tapes; **inferred** means reasoned but not tested.
 
@@ -30,7 +30,7 @@ The game has no undo, so going back means restoring an earlier state and replayi
 ## 2. Old game builds
 
 ### Why
-Every tape on disk is v0.111.0 (commit `41cef1ea`); the installed game is v0.113.0. Balance and content changes make a replay diverge. That is expected, and it is what the divergence report shows. A faithful replay needs the recording build.
+Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder tapes and Spire Codex journals are v0.113.1 or v0.114.0, and the installed game is v0.114.0. Balance and content changes make a replay diverge. That is expected, and it is what the divergence report shows. A faithful replay needs the recording build.
 
 ### What a tape gives us (confirmed)
 - Header `GameVersion` and `GitCommit` name the build exactly.

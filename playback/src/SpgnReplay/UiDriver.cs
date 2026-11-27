@@ -418,6 +418,51 @@ internal static class UiDriver
     }
 
     /// <summary>
+    /// A purchase the game makes by itself (Lord's Parasol buys the whole shop on entering it): waits until the
+    /// recorded entry is out of stock. If it stays stocked, the game did not buy it; the replay pauses for a hand
+    /// purchase.
+    /// </summary>
+    public static async Task<bool> WaitForAutomaticPurchaseAsync(ReplayController c, ReplayStep step, ShopBuyRecord buy)
+    {
+        c.SetWaiting($"Waiting for Lord's Parasol to buy {buy.EntryKind} {buy.Model}");
+        MerchantInventory? inventory = null;
+        if (!await c.WaitUntilAsync(() => (inventory = TryInventory()) != null, 15))
+        {
+            c.Diverge(step, "shop", "the game is not in a shop");
+            return false;
+        }
+        var entry = RecordedSlot(inventory!, buy);
+        if (entry == null)
+        {
+            c.Diverge(step, "shop", $"no {buy.EntryKind} in slot {buy.Slot}", pause: false);
+            return true;
+        }
+        if (!await c.WaitUntilAsync(() => !entry.IsStocked, 20))
+        {
+            c.Diverge(step, "shop", $"{buy.EntryKind} {ModelOf(entry) ?? buy.Model} was not bought by itself (recorded for 0 gold, as Lord's Parasol buys); buy it by hand and press Skip");
+            return false;
+        }
+        if (buy.Model is { Length: > 0 } model && ModelOf(entry) is { } actual && actual != model)
+            c.Diverge(step, "shop", $"slot {buy.Slot} held {actual}, recorded {model}", pause: false);
+        c.Log.Line($"#{buy.Index} step {step.Number}: bought by itself: {buy.EntryKind} {ModelOf(entry) ?? buy.Model}");
+        return true;
+    }
+
+    private static MerchantEntry? RecordedSlot(MerchantInventory inv, ShopBuyRecord buy)
+    {
+        IReadOnlyList<MerchantEntry> list = buy.EntryKind switch
+        {
+            ShopEntryKind.CharacterCard => inv.CharacterCardEntries,
+            ShopEntryKind.ColorlessCard => inv.ColorlessCardEntries,
+            ShopEntryKind.Relic => inv.RelicEntries,
+            ShopEntryKind.Potion => inv.PotionEntries,
+            _ => inv.CardRemovalEntry is { } r ? new MerchantEntry[] { r } : Array.Empty<MerchantEntry>(),
+        };
+        int slot = buy.EntryKind == ShopEntryKind.CardRemoval ? 0 : buy.Slot;
+        return slot >= 0 && slot < list.Count ? list[slot] : null;
+    }
+
+    /// <summary>
     /// Buys the first available Blitz merchant entry of the recorded type (for example
     /// <c>BlitzMerchantColorlessCardRewardEntry</c>). The card reward, relic claims or deck selection it opens are
     /// the records that follow.

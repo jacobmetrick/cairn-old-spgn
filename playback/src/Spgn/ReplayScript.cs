@@ -77,6 +77,7 @@ public sealed class ReplayScript
     {
         var roles = tape.Records.Select(Classify).ToArray();
         MarkSaveAndResume(tape.Records, roles);
+        MarkLordsParasolPurchases(tape.Records, roles);
         var order = MovePurchasesBeforeTheirEffects(tape.Records, roles);
         var steps = new List<ReplayStep>(tape.Records.Count);
         int decision = 0;
@@ -166,6 +167,29 @@ public sealed class ReplayScript
                 if (records[i] is BoundaryRecord { Type: BoundaryType.RunStart or BoundaryType.CombatStart or BoundaryType.RoomEnter or BoundaryType.ActEnter })
                     roles[i] = StepRole.ResumeEcho;
                 else break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lord's Parasol buys every stocked entry by itself, for 0 gold, when a merchant room is entered
+    /// (<c>LordsParasol.AfterRoomEntered</c>, v0.114.0). The tape records those as ordinary ShopBuy records at price 0
+    /// right after the room entry (9LJM56441HVB floors 37 and 46; the Spire Codex journal of the run marks them
+    /// <c>ignore_cost</c>). They are the game's doing, so they become <see cref="StepRole.Expected"/>: the replayer
+    /// waits for the entry to sell out instead of buying it. The run ends at the first player input or paid purchase.
+    /// The removal's deck selection (a choice) stays a choice.
+    /// </summary>
+    public static void MarkLordsParasolPurchases(IReadOnlyList<TapeRecord> records, StepRole[] roles)
+    {
+        for (int r = 0; r < records.Count; r++)
+        {
+            if (records[r] is not BoundaryRecord { Type: BoundaryType.RoomEnter } room || room.Room != "MerchantRoom") continue;
+            for (int i = r + 1; i < records.Count; i++)
+            {
+                if (roles[i] is StepRole.Discarded or StepRole.ResumeEcho) continue;
+                if (records[i] is ShopBuyRecord { Price: 0 }) { roles[i] = StepRole.Expected; continue; }
+                if (records[i] is ShopBuyRecord || records[i] is BoundaryRecord) break;
+                if (roles[i] == StepRole.Input) break;
             }
         }
     }

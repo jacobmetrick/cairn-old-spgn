@@ -49,6 +49,12 @@ records the replay as a new tape; the tape list warns about this.
 A tape from an earlier build stores only the relic index; it is read with the old layout, and every pick, from a tape or
 a journal, is sent for the treasure room's live round.
 
+**Lord's Parasol:** it buys every stocked entry by itself, for 0 gold, when a merchant room is entered
+(`LordsParasol.AfterRoomEntered`). A tape records those as ordinary ShopBuy records at price 0. The price-0 purchases
+right after a merchant room entry, up to the first player input or paid purchase, are left to the game: the replayer
+waits for each entry to sell out instead of buying it, and pauses for a hand purchase if one stays stocked. On every
+paired run these are exactly the purchases the Spire Codex journal marks `ignore_cost` (9LJM56441HVB: 22).
+
 **Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
 Multiplayer tapes are not supported.
 

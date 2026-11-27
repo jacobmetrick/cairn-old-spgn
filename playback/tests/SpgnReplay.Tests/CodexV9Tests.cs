@@ -91,6 +91,12 @@ public class CodexV9Tests
             Same("treasure", Actions("NetPickRelicAction"), Live(codex, CodexOp.TreasurePick).Count);
             Same("event options", LiveSpgn<AuxRecord>(spgn, a => a.AuxType == AuxRecord.EventOption).Count, Live(codex, CodexOp.EventOption).Count);
             Same("unsupported", 0, Live(codex, CodexOp.Unsupported).Count);
+            // The tape's Lord's Parasol purchases (price 0 after a merchant room entry) are the journal's ignore_cost buys.
+            Same("shop buys", LiveSpgn<ShopBuyRecord>(spgn, b => true).Count(b => spgn.Steps.Any(s => s.Record == b && s.Role == StepRole.Input)),
+                Live(codex, CodexOp.ShopBuy).Count(r => r.Text is not null && !r.Text.StartsWith("blitz")));
+            Same("Lord's Parasol buys",
+                spgn.Steps.Count(s => s.Role == StepRole.Expected && s.Record is ShopBuyRecord),
+                Live(codex, CodexOp.Note).Count(r => r.Text?.StartsWith("bought by Lord's Parasol") == true));
         }
         Assert.True(problems.Count == 0, $"{problems.Count} differences over {checkedPairs} pairs:\n" + string.Join("\n", problems));
     }
@@ -168,6 +174,24 @@ public class CodexV9Tests
         var models = buys.Select(r => r.Line.Str("id") is { } id ? id : "");
         Assert.Equal(tape.Select(b => (b.Model ?? "").Split('.').Last()), models);
         Assert.Equal(5, Live(script, CodexOp.ShopBuy).Count);
+    }
+
+    /// <summary>
+    /// The .spgn script makes the same 22 Parasol purchases game-driven (Expected) and keeps the player's 5 buys and
+    /// the Parasol card removals' deck selections.
+    /// </summary>
+    [CodexFact(Parasol)]
+    public void SpgnScriptLeavesLordsParasolBuysToTheGame()
+    {
+        var steps = Spgn(Parasol).Steps;
+        var buys = steps.Where(s => s.Record is ShopBuyRecord).ToList();
+        var auto = buys.Where(s => s.Role == StepRole.Expected).Select(s => (ShopBuyRecord)s.Record).ToList();
+        Assert.Equal(22, auto.Count);
+        Assert.All(auto, b => Assert.Equal(0, b.Price));
+        Assert.Equal(2, auto.Count(b => b.EntryKind == ShopEntryKind.CardRemoval));
+        Assert.Equal(new int?[] { 157, 245, 205, 50, 48 },
+            buys.Where(s => s.Role == StepRole.Input).Select(s => ((ShopBuyRecord)s.Record).Price));
+        Assert.Equal(StepRole.Choice, steps.First(s => s.Record.Index == 1630).Role);
     }
 
     /// <summary>

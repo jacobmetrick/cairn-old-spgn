@@ -386,6 +386,7 @@ internal sealed class ReplayController
 
     private async Task<bool> ExpectedAsync(ReplayStep step)
     {
+        if (step.Record is ShopBuyRecord buy) return await UiDriver.WaitForAutomaticPurchaseAsync(this, step, buy);
         if (step.Record is not ActionRecord record) return true;
         Waiting = $"Waiting for the game to issue {record.TypeName}";
         Changed?.Invoke();
@@ -600,6 +601,8 @@ internal sealed class ReplayController
                 return;
             }
             if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Choice or StepRole.Discarded) continue;
+            // A Lord's Parasol purchase (a card removal's deck selection) is the game's to start.
+            if (s.Role == StepRole.Expected && s.Record is ShopBuyRecord) return;
             bool started = s.Record switch
             {
                 AuxRecord { AuxType: AuxRecord.RestOption } aux => await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true),

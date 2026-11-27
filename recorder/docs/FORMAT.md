@@ -4,7 +4,15 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/SpgnRecorder.Tests`, 48 passing, built against v0.114.0 and v0.111.0)
+## Confirmed by tests (`tests/SpgnRecorder.Tests`, 50 passing, built against v0.114.0 and v0.111.0)
+- A two-player run recorded in the game on v0.114.0 (host with the recorder, teammate without mods; save and quit,
+  resume, abandon; tape copied into `tapes/`) carries both players' state at every boundary with a local anchor, an
+  owner from the run on every reward claim, purchase and rest option, and game action IDs on all 217 actions
+  (`RealCoopTapeTests.CoopTapesCarryBothPlayers`). Its 17 kind-13 records decode with the game's message types and
+  match, in order and field by field (set, reward, entry and option indices), the teammate messages that Spire
+  Codex's journal logged for the same run. The teammate's card rewards, skipped set, two purchases (slots, prices,
+  gold before and after) and rest option are on the tape as the teammate's records, and the host's stay the host's
+  (`RealCoopTapeTests.FirstCoopRunMatchesSpireCodexJournal`).
 - The co-op extensions (kind 13, owner keys, per-player state anchors, action IDs, `action_resumed`) read back
   through the reader, and a `RewardSelectedMessage` serialized by the game's `PacketWriter` (v0.114.0) and stored in a
   kind-13 record deserializes back into the game's message (`CoopTests`). Records written without the extensions
@@ -25,10 +33,12 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 `RunLocationTargetedMessageBuffer.CallHandlersOfType` and `RewardsSetSynchronizer.SelectRewardForPlayer(RewardsSetState, Reward)`.
 
 ## Not verified yet
-- **The co-op extensions have not been recorded in the game.** Hook timing and record order for a teammate's
-  decisions come from reading the v0.114.0 decompile, not from a played run.
-- This recorder has recorded real runs on v0.113, two of them co-op (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`);
-  v0.114.0 has not been played with the mod.
+- The co-op extensions have been recorded in one run only, from the host's machine. A tape recorded on the
+  joining player's machine, a teammate's card removal at a shop, and a teammate's deferred (held) message have not
+  been seen yet. Seen in that run, not yet known to hold in general: a teammate's reward claims can follow the host's room-exit boundary (the
+  floor 8 skip did), and the teammate's event options are only in kind-13 records (no `event_option` aux).
+- This recorder has recorded real runs on v0.113, two of them co-op before the co-op extensions
+  (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`), and one co-op run on v0.114.0.
 - No recorded tape has been loaded in the `spgn-replay` mod.
 
 ## Body records

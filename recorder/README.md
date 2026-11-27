@@ -5,7 +5,7 @@ A Slay the Spire 2 mod that records each run to a local `.spgn` tape, the format
 
 Status: 0.1.0, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
 In co-op, one player's tape also records the teammate's decisions, rewards, purchases and state (see "Co-op" in
-docs/FORMAT.md); the teammate needs no mod. **The co-op additions have not been recorded in the game yet.**
+docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checked on one recorded v0.114.0 run, from the host's side.
 
 ## Using it
 1. Install (below) and start the game. The game log shows `[SPGN Recorder] Loaded …`.

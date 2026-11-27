@@ -74,7 +74,8 @@ public class RealTapeTests
     /// <summary>
     /// The session count computed from the records equals what Spirebird wrote. Spirebird's rollback field is 0 on
     /// every tape: its scan reads key 3 of each record as an RNG map and stops at the first record where it is not,
-    /// which is the preamble (key 3 is the commit). This recorder counts rollbacks from all records instead.
+    /// which is the preamble (key 3 is the commit). This recorder counts rollbacks from all records instead, so its
+    /// own tapes must carry the count computed from their records.
     /// </summary>
     [Fact]
     public void SessionCountsMatchRecordedHeaders()
@@ -85,7 +86,10 @@ public class RealTapeTests
             var journal = JournalReader.Read(tape.Records.SelectMany(r => CborEncoder.Encode(r.Raw.Raw)).ToArray());
             var summary = JournalSummary.Of(journal);
             Assert.Equal(tape.Header.Sessions, summary.Sessions);
-            Assert.Equal(0, tape.Header.Rollbacks);
+            if (tape.Header.Raw.List(6)?.FirstOrDefault() as string == Recorder.Name)
+                Assert.Equal(summary.Rollbacks, tape.Header.Rollbacks); // this recorder's own tapes
+            else
+                Assert.Equal(0, tape.Header.Rollbacks);
             _out.WriteLine($"{Path.GetFileName(path)}: sessions {summary.Sessions}, rollbacks {summary.Rollbacks}, " +
                            $"discarded decisions {summary.DiscardedDecisions} (Spirebird wrote {tape.Header.Raw.Map(9)?.Int(3)}).");
         }

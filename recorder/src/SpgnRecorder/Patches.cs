@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Entities.Save;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -95,6 +96,74 @@ internal static class SelectRewardPatch
     private static void Prefix(Reward reward)
     {
         if (reward != null) RecordingSession.Current?.RecordRewardSelected(reward);
+    }
+}
+
+/// <summary>
+/// A teammate's reward pick, applied locally: <c>RewardsSetSynchronizer.SelectRewardForPlayer(RewardsSetState, Reward)</c>
+/// is private and runs for every player's selection (the local one through <c>SelectLocalReward</c>, which is
+/// recorded above). Skipped, not failed, if a game build lacks the method.
+/// </summary>
+[HarmonyPatch]
+internal static class RemoteRewardSelectedPatch
+{
+    private static MethodBase? Target() => AccessTools.GetDeclaredMethods(typeof(RewardsSetSynchronizer))
+        .FirstOrDefault(m => m.Name == "SelectRewardForPlayer" && m.GetParameters() is { Length: 2 } p && p[1].ParameterType == typeof(Reward));
+
+    private static bool Prepare()
+    {
+        if (Target() != null) return true;
+        ModEntry.LogError("RewardsSetSynchronizer.SelectRewardForPlayer(state, reward) not found; teammates' reward claims are not recorded.");
+        return false;
+    }
+
+    private static MethodBase TargetMethod() => Target()!;
+
+    private static void Prefix(Reward reward)
+    {
+        if (reward != null) RecordingSession.Current?.RecordRemoteRewardSelected(reward);
+    }
+}
+
+/// <summary>
+/// Every message from another player that targets a run location (reward picks and skips, shop purchases, event
+/// options and votes, rest-site skips, chest openings, …) reaches its handlers through the private
+/// <c>RunLocationTargetedMessageBuffer.CallHandlersOfType</c>, either at once or, when it was held for a location
+/// the player had not reached yet, from <c>OnLocationChanged</c>.
+/// </summary>
+[HarmonyPatch]
+internal static class NetMessagePatch
+{
+    // Above zero while OnLocationChanged releases held messages (game thread only).
+    [ThreadStatic] internal static int ReleasingHeld;
+
+    private static MethodBase? Target() =>
+        AccessTools.Method(typeof(RunLocationTargetedMessageBuffer), "CallHandlersOfType", new[] { typeof(Type), typeof(INetMessage), typeof(ulong) });
+
+    private static bool Prepare()
+    {
+        if (Target() != null) return true;
+        ModEntry.LogError("RunLocationTargetedMessageBuffer.CallHandlersOfType not found; teammates' messages are not recorded.");
+        return false;
+    }
+
+    private static MethodBase TargetMethod() => Target()!;
+
+    // A prefix, so the message is written before whatever its handlers record (a teammate's choice, claim, purchase).
+    private static void Prefix(INetMessage? message, ulong senderId)
+    {
+        if (message != null) RecordingSession.Current?.RecordNetMessage(message, senderId, ReleasingHeld > 0);
+    }
+}
+
+[HarmonyPatch(typeof(RunLocationTargetedMessageBuffer), nameof(RunLocationTargetedMessageBuffer.OnLocationChanged))]
+internal static class HeldMessagesReleasedPatch
+{
+    private static void Prefix() => NetMessagePatch.ReleasingHeld++;
+
+    private static void Finalizer()
+    {
+        if (NetMessagePatch.ReleasingHeld > 0) NetMessagePatch.ReleasingHeld--;
     }
 }
 

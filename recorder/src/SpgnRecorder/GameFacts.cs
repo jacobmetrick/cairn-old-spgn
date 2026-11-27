@@ -134,6 +134,18 @@ internal static class GameFacts
             includeRelics ? relics.Select(r => r.Id.ToString()).ToList() : null);
     }
 
+    /// <summary>
+    /// A state anchor for every player, keyed by net ID (boundary key 12). Null for single-player runs, whose
+    /// boundary key 9 already is the only player's anchor.
+    /// </summary>
+    public static Dictionary<ulong, CMap>? PlayerStates(RunState state, bool includeRelics)
+    {
+        if (state.Players.Count < 2) return null;
+        var map = new Dictionary<ulong, CMap>();
+        foreach (var player in state.Players) map[player.NetId] = StateAnchor(player, includeRelics);
+        return map;
+    }
+
     /// <summary>CRC-32C of the sorted deck lines <c>ID:upgrade:enchantment:amount</c> (see <see cref="DeckCrc"/>).</summary>
     public static uint DeckChecksum(Player player) => DeckCrc.Compute(player.Deck.Cards.Select(c =>
         new DeckCrc.DeckCard(c.Id.ToString(), c.CurrentUpgradeLevel, c.Enchantment?.Id.ToString(), c.Enchantment?.Amount ?? 0)));

@@ -51,13 +51,18 @@ internal sealed class RecordingSession
     private TreasureRoomRelicSynchronizer? _treasure;
     private ChecksumTracker? _checksums;
 
-    // Decision context gathered between records, cleared at room boundaries.
-    private readonly List<int> _deckIndices = new();
-    private CardReward? _pendingCardReward;
+    private ActionQueueSet? _queues;
+
+    // Decision context gathered between records, per player net ID (co-op teammates decide in parallel),
+    // cleared at room boundaries.
+    private readonly Dictionary<ulong, List<int>> _deckIndices = new();
+    private readonly Dictionary<ulong, CardReward> _pendingCardRewards = new();
     // A card removal or card upgrade reward waiting for its deck pick.
-    private Reward? _pendingRemovalReward;
-    private PendingShopBuy? _pendingShop;
+    private readonly Dictionary<ulong, Reward> _pendingDeckRewards = new();
+    private readonly Dictionary<ulong, PendingShopBuy> _pendingShops = new();
     private readonly HashSet<Reward> _skippedRewards = new(ReferenceEqualityComparer.Instance);
+    // Owner of each game action seen starting, for action_resumed records.
+    private readonly Dictionary<uint, ulong> _actionOwners = new();
 
     private sealed record PendingShopBuy(MerchantEntry Entry, ShopEntryKind Kind, int Slot, string? Model, int Price, bool? Upgraded);
 
@@ -181,6 +186,8 @@ internal sealed class RecordingSession
         var rm = RunManager.Instance;
         _executor = rm.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
+        _queues = rm.ActionQueueSet;
+        if (_queues != null) _queues.ActionResumed += OnActionResumed;
         _choices = rm.PlayerChoiceSynchronizer;
         _choices.PlayerChoiceReceived += OnPlayerChoiceReceived;
         _restSite = rm.RestSiteSynchronizer;
@@ -207,6 +214,7 @@ internal sealed class RecordingSession
         {
             var rm = RunManager.Instance;
             if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
+            if (_queues != null) _queues.ActionResumed -= OnActionResumed;
             if (_choices != null) _choices.PlayerChoiceReceived -= OnPlayerChoiceReceived;
             if (_restSite != null) _restSite.AfterPlayerOptionChosen -= OnRestSiteOptionChosen;
             if (_treasure != null) _treasure.RelicsAwarded -= OnRelicsAwarded;
@@ -394,24 +402,60 @@ internal sealed class RecordingSession
     {
         var player = type == BoundaryType.TurnStart ? null : GameFacts.AnchorPlayer(_state);
         bool roomEnter = type == BoundaryType.RoomEnter;
+        bool runEnd = type == BoundaryType.RunEnd;
         Emit(TapeRecords.Boundary(
             NextAnchor(), type,
             includeRng ? GameFacts.RunRng(_state) : null,
             includeRng ? GameFacts.PlayerRng(_state) : null,
             _state.TotalFloor, _state.CurrentActIndex, GameFacts.RoomName(_state), data,
-            player == null ? null : GameFacts.StateAnchor(player, includeRelics: type == BoundaryType.RunEnd),
+            player == null ? null : GameFacts.StateAnchor(player, includeRelics: runEnd),
             roomEnter ? GameFacts.CurrentEventId(_state) : null,
-            roomEnter ? GameFacts.CurrentRestOptions(_state) : null));
+            roomEnter ? GameFacts.CurrentRestOptions(_state) : null,
+            player == null ? null : GameFacts.PlayerStates(_state, includeRelics: runEnd)));
         if (type is BoundaryType.RoomEnter or BoundaryType.RoomExit) ResetRoomContext();
     });
 
     private void ResetRoomContext()
     {
         _deckIndices.Clear();
-        _pendingCardReward = null;
-        _pendingRemovalReward = null;
-        _pendingShop = null;
+        _pendingCardRewards.Clear();
+        _pendingDeckRewards.Clear();
+        _pendingShops.Clear();
         _skippedRewards.Clear();
+        _actionOwners.Clear();
+    }
+
+    private List<int> DeckIndices(ulong owner)
+    {
+        if (!_deckIndices.TryGetValue(owner, out var list)) _deckIndices[owner] = list = new List<int>();
+        return list;
+    }
+
+    private static ulong? OwnerOf(Reward reward)
+    {
+        try { return reward.Player?.NetId; }
+        catch { return null; }
+    }
+
+    private ulong RewardOwner(Reward reward) => OwnerOf(reward) ?? GameFacts.LocalOwner(_state);
+
+#if STS2_V0111
+    // v0.111's MerchantEntry has no public Player property; the field is the same.
+    private static readonly FieldInfo? MerchantEntryPlayer = typeof(MerchantEntry).GetField("_player", BindingFlags.Instance | BindingFlags.NonPublic);
+#endif
+
+    private ulong EntryOwner(MerchantEntry entry)
+    {
+        try
+        {
+#if STS2_V0111
+            if (MerchantEntryPlayer?.GetValue(entry) is Player p) return p.NetId;
+#else
+            if (entry.Player is { } p) return p.NetId;
+#endif
+        }
+        catch { /* fall back to the local player */ }
+        return GameFacts.LocalOwner(_state);
     }
 
     private byte[] Serialize(IPacketSerializable value)
@@ -444,53 +488,67 @@ internal sealed class RecordingSession
     {
         // The executor also calls this when an action resumes after a player choice; record only the first start.
         if (action.State != GameActionState.WaitingForExecution) return;
+        if (action.Id is { } id) _actionOwners[id] = action.OwnerId;
         if (!action.RecordableToReplay)
         {
-            WriteAux(AuxRecord.HookAction, action.OwnerId);
+            Emit(TapeRecords.Aux(NextAnchor(), AuxRecord.HookAction, action.OwnerId, gameActionId: action.Id,
+                hookId: (action as GenericHookGameAction)?.HookId, actionType: action.ActionType.ToString()));
             return;
         }
         INetAction net = action.ToNetAction();
-        Emit(TapeRecords.Action(NextAnchor(), net.ToId(), action.OwnerId, Serialize(net), net.GetType().Name));
+        Emit(TapeRecords.Action(NextAnchor(), net.ToId(), action.OwnerId, Serialize(net), net.GetType().Name, action.Id));
+    });
+
+    /// <summary>A game action resumed after a player choice, as in the game's own combat replay events.</summary>
+    private void OnActionResumed(uint actionId) => Guarded("action resumed", () =>
+    {
+        ulong owner = _actionOwners.TryGetValue(actionId, out var o) ? o : GameFacts.LocalOwner(_state);
+        Emit(TapeRecords.Aux(NextAnchor(), AuxRecord.ActionResumed, owner, gameActionId: actionId));
     });
 
     private void OnPlayerChoiceReceived(Player player, uint choiceId, NetPlayerChoiceResult result) => Guarded("choice", () =>
     {
         Emit(TapeRecords.Choice(NextAnchor(), choiceId, player.NetId, Serialize(result), (int)result.type,
             GameFacts.CurrentEventPage(_state)));
-        ObserveChoice(result);
+        ObserveChoice(player.NetId, result);
     });
 
-    /// <summary>Uses a choice to complete a pending card reward or card removal, and remembers deck picks.</summary>
-    private void ObserveChoice(NetPlayerChoiceResult result)
+    /// <summary>
+    /// Uses a choice to complete the same player's pending card reward or card removal, and remembers deck picks.
+    /// In co-op both players' choices arrive here, so all pending state is per player.
+    /// </summary>
+    private void ObserveChoice(ulong owner, NetPlayerChoiceResult result)
     {
         if (result.type == PlayerChoiceType.DeckCard)
         {
-            _deckIndices.Clear();
+            var indices = DeckIndices(owner);
+            indices.Clear();
             if (result.deckCards != null)
-                foreach (var deckCard in result.deckCards) _deckIndices.Add((int)deckCard.DeckIndex);
+                foreach (var deckCard in result.deckCards) indices.Add((int)deckCard.DeckIndex);
             // Card removal and card upgrade rewards complete with the deck pick.
-            if (_pendingRemovalReward is { } deckReward && _deckIndices.Count > 0)
+            if (_pendingDeckRewards.TryGetValue(owner, out var deckReward) && indices.Count > 0)
             {
-                _pendingRemovalReward = null;
-                Emit(TapeRecords.RewardClaim(NextAnchor(), deckReward.RewardsSetIndex, DeckRewardType(deckReward), deckIndices: _deckIndices));
-                _deckIndices.Clear();
+                _pendingDeckRewards.Remove(owner);
+                Emit(TapeRecords.RewardClaim(NextAnchor(), deckReward.RewardsSetIndex, DeckRewardType(deckReward), deckIndices: indices, owner: owner));
+                indices.Clear();
             }
             return;
         }
-        if (result.type != PlayerChoiceType.Index || _pendingCardReward is not { } reward) return;
+        if (result.type != PlayerChoiceType.Index || !_pendingCardRewards.TryGetValue(owner, out var reward)) return;
         int index = result.indexes is { Count: > 0 } list ? list[0] : -1;
         if (CardRewardCards?.GetValue(reward) is not List<CardCreationResult> cards || index < 0 || index >= cards.Count) return;
-        _pendingCardReward = null;
+        _pendingCardRewards.Remove(owner);
         if (cards[index]?.Card is { } card)
-            Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, RewardType.Card, card.Id.ToString(), card.CurrentUpgradeLevel > 0));
+            Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, RewardType.Card, card.Id.ToString(), card.CurrentUpgradeLevel > 0, owner: owner));
     }
 
     private void OnRestSiteOptionChosen(RestSiteOption option, bool chosen, ulong playerId) => Guarded("rest option", () =>
     {
         if (option == null) return;
         if (chosen) WriteAux(AuxRecord.RestOption, playerId, option.OptionId);
-        Emit(TapeRecords.RestOption(NextAnchor(), option.OptionId ?? "", _deckIndices, chosen));
-        _deckIndices.Clear();
+        var indices = DeckIndices(playerId);
+        Emit(TapeRecords.RestOption(NextAnchor(), option.OptionId ?? "", indices, chosen, playerId));
+        indices.Clear();
     });
 
 #if STS2_V0111
@@ -562,39 +620,50 @@ internal sealed class RecordingSession
         WriteAux(obtained ? AuxRecord.RewardObtained : AuxRecord.RewardSkipped, GameFacts.LocalOwner(_state),
             string.IsNullOrEmpty(modelId) ? null : modelId, kind));
 
+    /// <summary>
+    /// A reward a teammate selected, applied locally from their <c>RewardSelectedMessage</c>. The local player's
+    /// selections are recorded from <c>SelectLocalReward</c> and ignored here.
+    /// </summary>
+    public void RecordRemoteRewardSelected(Reward reward)
+    {
+        if (OwnerOf(reward) is not { } owner || owner == GameFacts.LocalOwner(_state)) return;
+        RecordRewardSelected(reward);
+    }
+
     public void RecordRewardSelected(Reward reward) => Guarded("reward claim", () =>
     {
-        _pendingCardReward = null;
-        _pendingRemovalReward = null;
+        ulong owner = RewardOwner(reward);
+        _pendingCardRewards.Remove(owner);
+        _pendingDeckRewards.Remove(owner);
         switch (reward)
         {
             case GoldReward gold:
-                Emit(TapeRecords.RewardClaim(NextAnchor(), gold.RewardsSetIndex, RewardType.Gold, gold: gold.Amount));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), gold.RewardsSetIndex, RewardType.Gold, gold: gold.Amount, owner: owner));
                 break;
             case RelicReward relic when relic.Relic != null:
-                Emit(TapeRecords.RewardClaim(NextAnchor(), relic.RewardsSetIndex, RewardType.Relic, relic.Relic.Id.ToString()));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), relic.RewardsSetIndex, RewardType.Relic, relic.Relic.Id.ToString(), owner: owner));
                 break;
             case PotionReward potion when potion.Potion != null:
-                Emit(TapeRecords.RewardClaim(NextAnchor(), potion.RewardsSetIndex, RewardType.Potion, potion.Potion.Id.ToString()));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), potion.RewardsSetIndex, RewardType.Potion, potion.Potion.Id.ToString(), owner: owner));
                 break;
             case SpecialCardReward special:
                 var card = special.ToSerializable().SpecialCard;
                 if (card?.Id != null)
-                    Emit(TapeRecords.RewardClaim(NextAnchor(), special.RewardsSetIndex, RewardType.SpecialCard, card.Id.ToString(), card.CurrentUpgradeLevel > 0));
+                    Emit(TapeRecords.RewardClaim(NextAnchor(), special.RewardsSetIndex, RewardType.SpecialCard, card.Id.ToString(), card.CurrentUpgradeLevel > 0, owner: owner));
                 break;
             case CardRemovalReward removal:
                 // Written once the deck pick arrives as a choice.
-                _pendingRemovalReward = removal;
+                _pendingDeckRewards[owner] = removal;
                 break;
 #if !STS2_V0111
             case CardUpgradeReward upgrade:
                 // v0.113: also completes with a deck pick.
-                _pendingRemovalReward = upgrade;
+                _pendingDeckRewards[owner] = upgrade;
                 break;
 #endif
             case CardReward cards:
                 // Written once the pick arrives as an index choice.
-                _pendingCardReward = cards;
+                _pendingCardRewards[owner] = cards;
                 break;
         }
     });
@@ -603,8 +672,10 @@ internal sealed class RecordingSession
     {
         // Overrides of OnSkipped may call the base method; record each reward once.
         if (!_skippedRewards.Add(reward)) return;
-        if (ReferenceEquals(reward, _pendingCardReward)) _pendingCardReward = null;
-        if (ReferenceEquals(reward, _pendingRemovalReward)) _pendingRemovalReward = null;
+        // Teammates' skipped rewards arrive here too (RewardSetSkippedMessage), so the owner is the reward's player.
+        ulong owner = RewardOwner(reward);
+        if (_pendingCardRewards.TryGetValue(owner, out var pendingCards) && ReferenceEquals(reward, pendingCards)) _pendingCardRewards.Remove(owner);
+        if (_pendingDeckRewards.TryGetValue(owner, out var pendingDeck) && ReferenceEquals(reward, pendingDeck)) _pendingDeckRewards.Remove(owner);
         RewardType? type = reward switch
         {
             GoldReward => RewardType.Gold,
@@ -618,7 +689,7 @@ internal sealed class RecordingSession
             CardReward => RewardType.Card,
             _ => null,
         };
-        if (type is { } t) Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, t, skipped: true));
+        if (type is { } t) Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, t, skipped: true, owner: owner));
     });
 
     private static RewardType DeckRewardType(Reward reward) =>
@@ -630,12 +701,20 @@ internal sealed class RecordingSession
     /// <summary>Before a purchase: remembers which slot is being bought, while the entry still shows it.</summary>
     public void RecordShopAttempt(MerchantEntry entry, MerchantInventory? inventory, bool ignoreCost) => Guarded("shop attempt", () =>
     {
+        // Teammates' purchases run here too (MerchantEntryPurchasedMessage), on their own entries and inventory.
+        ulong owner = EntryOwner(entry);
         if (inventory == null && _state.CurrentRoom is MerchantRoom room)
         {
 #if STS2_V0111
-            try { inventory = room.GetLocalInventory(); }
+            try { inventory = room.Inventories.FirstOrDefault(i => i.Player?.NetId == owner) ?? room.GetLocalInventory(); }
 #else
-            try { inventory = RunManager.Instance.MerchantSynchronizer.GetLocalInventory(); }
+            try
+            {
+                var merchant = RunManager.Instance.MerchantSynchronizer;
+                inventory = _state.Players.FirstOrDefault(p => p.NetId == owner) is { } buyer
+                    ? merchant.GetInventoryFor(buyer)
+                    : merchant.GetLocalInventory();
+            }
 #endif
             catch { inventory = null; }
         }
@@ -656,7 +735,7 @@ internal sealed class RecordingSession
                 }
                 break;
             default:
-                _pendingShop = null;
+                _pendingShops.Remove(owner);
                 return;
         }
         int slot = 0;
@@ -668,7 +747,7 @@ internal sealed class RecordingSession
             else if ((i = IndexOf(inventory.RelicEntries, entry)) >= 0) { kind = ShopEntryKind.Relic; slot = i; }
             else if ((i = IndexOf(inventory.PotionEntries, entry)) >= 0) { kind = ShopEntryKind.Potion; slot = i; }
         }
-        _pendingShop = new PendingShopBuy(entry, kind, slot, model, ignoreCost ? 0 : entry.Cost, upgraded);
+        _pendingShops[owner] = new PendingShopBuy(entry, kind, slot, model, ignoreCost ? 0 : entry.Cost, upgraded);
     });
 
     private static int IndexOf<T>(IReadOnlyList<T>? list, MerchantEntry entry) where T : MerchantEntry
@@ -682,8 +761,9 @@ internal sealed class RecordingSession
     /// <summary>After a purchase succeeded: the aux summary and the ShopBuy record.</summary>
     public void RecordShopPurchase(MerchantEntry entry) => Guarded("shop purchase", () =>
     {
-        var pending = _pendingShop != null && ReferenceEquals(_pendingShop.Entry, entry) ? _pendingShop : null;
-        _pendingShop = null;
+        ulong owner = EntryOwner(entry);
+        var pending = _pendingShops.TryGetValue(owner, out var p) && ReferenceEquals(p.Entry, entry) ? p : null;
+        _pendingShops.Remove(owner);
         string kindName = entry switch
         {
             MerchantRelicEntry => "relic",
@@ -692,17 +772,18 @@ internal sealed class RecordingSession
             MerchantCardEntry => "card",
             _ => entry.GetType().Name,
         };
-        WriteAux(AuxRecord.ShopPurchase, GameFacts.LocalOwner(_state), pending?.Model, kindName, gold: pending?.Price ?? entry.Cost);
+        WriteAux(AuxRecord.ShopPurchase, owner, pending?.Model, kindName, gold: pending?.Price ?? entry.Cost);
         if (pending == null) return;
         if (pending.Kind == ShopEntryKind.CardRemoval)
         {
-            if (_deckIndices.Count == 0) return;
-            Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, null, pending.Price, null, _deckIndices));
-            _deckIndices.Clear();
+            var indices = DeckIndices(owner);
+            if (indices.Count == 0) return;
+            Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, null, pending.Price, null, indices, owner));
+            indices.Clear();
             return;
         }
         if (pending.Model == null) return;
-        Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, pending.Model, pending.Price, pending.Upgraded, null));
+        Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, pending.Model, pending.Price, pending.Upgraded, null, owner));
     });
 
     /// <summary>Cards removed from the deck at a rest site (deck indices for the rest-option record).</summary>
@@ -713,9 +794,43 @@ internal sealed class RecordingSession
         {
             var pile = card?.Pile?.Cards;
             if (pile == null) continue;
+            ulong owner;
+            try { owner = card!.Owner?.NetId ?? GameFacts.LocalOwner(_state); }
+            catch { owner = GameFacts.LocalOwner(_state); }
             for (int i = 0; i < pile.Count; i++)
-                if (ReferenceEquals(pile[i], card)) { _deckIndices.Add(i); break; }
+                if (ReferenceEquals(pile[i], card)) { DeckIndices(owner).Add(i); break; }
         }
+    });
+
+    /// <summary>
+    /// Message types that pass through the run-location buffer but are not recorded: cosmetic messages (hover
+    /// highlights, in the game's <c>Messages.Game.Flavor</c> namespace) and the combat action-queue messages, whose
+    /// effect is already recorded as Action, aux <c>hook_action</c>, <c>action_resumed</c> and Choice records.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> SkippedMessageTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "RequestEnqueueActionMessage",
+        "ActionEnqueuedMessage",
+        "RequestEnqueueHookActionMessage",
+        "HookActionEnqueuedMessage",
+        "RequestResumeActionAfterPlayerChoiceMessage",
+        "ResumeActionAfterPlayerChoiceMessage",
+    };
+
+    internal static bool IsRecordedMessage(Type type) =>
+        !SkippedMessageTypes.Contains(type.Name) && type.Namespace?.EndsWith(".Flavor", StringComparison.Ordinal) != true;
+
+    /// <summary>
+    /// A message from another player as the game hands it to its handlers. The game never routes the local
+    /// player's own messages here (the host sends to peers only and rebroadcasts a client's message to the other
+    /// clients, not back to the sender), so every record is a teammate's. <paramref name="deferred"/> is true when
+    /// the game held the message until this player reached the message's location.
+    /// </summary>
+    public void RecordNetMessage(INetMessage message, ulong senderId, bool deferred) => Guarded("net message", () =>
+    {
+        var type = message.GetType();
+        if (!IsRecordedMessage(type)) return;
+        Emit(TapeRecords.NetMessage(NextAnchor(), senderId, type.Name, Serialize(message), message.ToId(), deferred));
     });
 
     /// <summary>

@@ -81,7 +81,7 @@ public static class Recorder
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
     /// Tapes from any other build get the "unaudited version" flag (preamble key 11, header 9.7).
     /// </summary>
-    public static readonly IReadOnlyList<string> AuditedGameVersions = new[] { "v0.111.0", "v0.113.0", "v0.113.1" };
+    public static readonly IReadOnlyList<string> AuditedGameVersions = new[] { "v0.111.0", "v0.113.0", "v0.113.1", "v0.114.0" };
 
     /// <summary>Exact match on the game's release version string, such as <c>v0.113.0</c>.</summary>
     public static bool IsAudited(string gameVersion) => AuditedGameVersions.Contains(gameVersion, StringComparer.Ordinal);
@@ -142,10 +142,18 @@ public static class TapeRecords
 
     public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };
 
-    public static CMap Action(long anchor, int typeId, ulong owner, byte[] payload, string typeName) => new()
+    /// <summary>
+    /// An action. <paramref name="gameActionId"/> (key 6, an extension) is the game's <c>GameAction.Id</c>, the ID
+    /// that <c>action_resumed</c> aux records and the game's own combat replay events refer to.
+    /// </summary>
+    public static CMap Action(long anchor, int typeId, ulong owner, byte[] payload, string typeName, uint? gameActionId = null)
     {
-        { 0, (int)RecordKind.Action }, { 1, anchor }, { 2, typeId }, { 3, owner }, { 4, payload }, { 5, typeName },
-    };
+        var map = new CMap
+        {
+            { 0, (int)RecordKind.Action }, { 1, anchor }, { 2, typeId }, { 3, owner }, { 4, payload }, { 5, typeName },
+        };
+        return map.AddIf(6, gameActionId);
+    }
 
     public static CMap Choice(long anchor, uint choiceId, ulong owner, byte[] payload, int choiceType, string? eventPage)
     {
@@ -160,7 +168,8 @@ public static class TapeRecords
     /// <summary>A boundary. RNG maps are null for boundaries recorded without RNG (room exit, turn start).</summary>
     public static CMap Boundary(long anchor, BoundaryType type, IReadOnlyDictionary<int, long>? runRng,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>>? playerRng, int totalFloor, int actIndex, string room,
-        string? data = null, CMap? state = null, string? eventId = null, IReadOnlyList<string>? restOptions = null)
+        string? data = null, CMap? state = null, string? eventId = null, IReadOnlyList<string>? restOptions = null,
+        IReadOnlyDictionary<ulong, CMap>? playerStates = null)
     {
         var map = Start(RecordKind.Boundary, anchor);
         map.Add(2, (int)type);
@@ -173,6 +182,8 @@ public static class TapeRecords
         map.AddIf(9, state);
         map.AddIf(10, eventId);
         if (restOptions != null) map.Add(11, restOptions.ToList());
+        // Key 12, an extension: a state anchor per player, keyed by net ID (multiplayer runs only).
+        if (playerStates is { Count: > 0 }) map.Add(12, PlayerMap(playerStates));
         return map;
     }
 
@@ -194,7 +205,12 @@ public static class TapeRecords
         { 0, (int)RecordKind.Session }, { 1, anchor }, { 2, resumedAtUnix }, { 3, RngMap(runRng) }, { 4, PlayerRngMap(playerRng) },
     };
 
-    public static CMap Aux(long anchor, string auxType, ulong owner, string? data = null, string? data2 = null, int? index = null, int? gold = null)
+    /// <summary>
+    /// An aux record. Keys 8–10 are extensions: the game action ID (<c>hook_action</c>, <c>action_resumed</c>), the
+    /// hook ID and the game action type name (<c>hook_action</c>).
+    /// </summary>
+    public static CMap Aux(long anchor, string auxType, ulong owner, string? data = null, string? data2 = null, int? index = null, int? gold = null,
+        uint? gameActionId = null, uint? hookId = null, string? actionType = null)
     {
         var map = Start(RecordKind.Aux, anchor);
         map.Add(2, auxType);
@@ -202,7 +218,27 @@ public static class TapeRecords
         map.AddIf(4, data);
         map.AddIf(6, data2);
         map.AddIf(5, index);
-        return map.AddIf(7, gold);
+        map.AddIf(7, gold);
+        map.AddIf(8, gameActionId);
+        map.AddIf(9, hookId);
+        return map.AddIf(10, actionType);
+    }
+
+    /// <summary>
+    /// Kind 13, an extension: a network message from another player, written when the game hands it to its
+    /// handlers. <paramref name="payload"/> is the message's own <c>PacketWriter</c> serialization (without the
+    /// message bus header); <paramref name="typeId"/> is the recording build's message type ID.
+    /// <paramref name="deferred"/> is true when the game had held the message until the player reached its location.
+    /// </summary>
+    public static CMap NetMessage(long anchor, ulong sender, string typeName, byte[] payload, int typeId, bool deferred)
+    {
+        var map = Start(RecordKind.NetMessage, anchor);
+        map.Add(2, sender);
+        map.Add(3, typeName);
+        map.Add(4, payload);
+        map.Add(5, typeId);
+        if (deferred) map.Add(6, true);
+        return map;
     }
 
     public static CMap Fault(long anchor, string message) => new() { { 0, (int)RecordKind.Fault }, { 1, anchor }, { 2, message } };
@@ -224,7 +260,7 @@ public static class TapeRecords
     public const RewardType CardUpgradeRewardType = (RewardType)7;
 
     public static CMap RewardClaim(long anchor, int setIndex, RewardType type, string? model = null, bool? upgraded = null,
-        bool skipped = false, int? gold = null, IReadOnlyList<int>? deckIndices = null)
+        bool skipped = false, int? gold = null, IReadOnlyList<int>? deckIndices = null, ulong? owner = null)
     {
         var map = Start(RecordKind.RewardClaim, anchor);
         map.Add(2, setIndex);
@@ -234,11 +270,13 @@ public static class TapeRecords
         if (skipped) map.Add(6, true);
         map.AddIf(7, gold);
         if (deckIndices is { Count: > 0 }) map.Add(8, deckIndices.ToList());
-        return map;
+        // Key 9, an extension: the reward owner's net ID.
+        return map.AddIf(9, owner);
     }
 
+    /// <summary>A shop purchase. Key 8 (<paramref name="owner"/>, an extension) is the buyer's net ID.</summary>
     public static CMap ShopBuy(long anchor, ShopEntryKind kind, int slot, string? model, int price, bool? upgraded,
-        IReadOnlyList<int>? deckIndices)
+        IReadOnlyList<int>? deckIndices, ulong? owner = null)
     {
         var map = Start(RecordKind.ShopBuy, anchor);
         map.Add(2, (int)kind);
@@ -247,22 +285,30 @@ public static class TapeRecords
         map.Add(5, price);
         map.AddIf(6, upgraded);
         if (deckIndices is { Count: > 0 }) map.Add(7, deckIndices.ToList());
-        return map;
+        return map.AddIf(8, owner);
     }
 
-    public static CMap RestOption(long anchor, string option, IReadOnlyList<int>? deckIndices, bool success)
+    /// <summary>A rest-site option. Key 5 (<paramref name="owner"/>, an extension) is the player's net ID.</summary>
+    public static CMap RestOption(long anchor, string option, IReadOnlyList<int>? deckIndices, bool success, ulong? owner = null)
     {
         var map = Start(RecordKind.RestOption, anchor);
         map.Add(2, option);
         if (success && deckIndices is { Count: > 0 }) map.Add(3, deckIndices.ToList());
         map.Add(4, success);
-        return map;
+        return map.AddIf(5, owner);
     }
 
     public static CMap PlayResolved(long anchor, int cardIndex, string model) => new()
     {
         { 0, (int)RecordKind.PlayResolved }, { 1, anchor }, { 2, cardIndex }, { 3, model },
     };
+
+    private static CMap PlayerMap(IReadOnlyDictionary<ulong, CMap> players)
+    {
+        var map = new CMap();
+        foreach (var (id, state) in players) map.Add(checked((long)id), state);
+        return map;
+    }
 
     private static Dictionary<long, long> RngMap(IReadOnlyDictionary<int, long> counters) =>
         counters.OrderBy(kv => kv.Key).ToDictionary(kv => (long)kv.Key, kv => kv.Value);

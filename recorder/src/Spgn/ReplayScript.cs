@@ -54,6 +54,8 @@ public sealed class ReplayScript
         AuxRecord.RewardObtained,
         AuxRecord.RewardSkipped,
         AuxRecord.CrystalSphereBoard,
+        // spgn-recorder extension: the resume follows from the choice record before it.
+        AuxRecord.ActionResumed,
     };
 
     private ReplayScript(SpgnTape tape, List<ReplayStep> steps)
@@ -125,6 +127,9 @@ public sealed class ReplayScript
         RewardClaimRecord => StepRole.Input,
         ShopBuyRecord => StepRole.Input,
         BoundaryRecord or ChecksumRecord => StepRole.Checkpoint,
+        // A teammate's message (spgn-recorder extension). A replayer that drives both players turns these into the
+        // teammate's inputs itself; for a one-player replay they are what the teammate did.
+        NetMessageRecord => StepRole.Info,
         _ => StepRole.Info,
     };
 }

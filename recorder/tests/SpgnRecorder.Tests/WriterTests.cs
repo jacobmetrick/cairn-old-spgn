@@ -400,6 +400,7 @@ public class TapeRoundTripTests
     [InlineData("v0.111.0", true)]
     [InlineData("v0.113.0", true)]
     [InlineData("v0.113.1", true)]
+    [InlineData("v0.114.0", true)]
     [InlineData("v0.112.0", false)]
     [InlineData("v0.113.2", false)]
     [InlineData("UNKNOWN", false)]

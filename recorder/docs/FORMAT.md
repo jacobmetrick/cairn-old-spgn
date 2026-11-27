@@ -4,7 +4,11 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/SpgnRecorder.Tests`, 35 passing, built against v0.113.0 and v0.111.0)
+## Confirmed by tests (`tests/SpgnRecorder.Tests`, 48 passing, built against v0.114.0 and v0.111.0)
+- The co-op extensions (kind 13, owner keys, per-player state anchors, action IDs, `action_resumed`) read back
+  through the reader, and a `RewardSelectedMessage` serialized by the game's `PacketWriter` (v0.114.0) and stored in a
+  kind-13 record deserializes back into the game's message (`CoopTests`). Records written without the extensions
+  keep Spirebird's key layout (`CoopTests.RecordsWithoutTheNewArgumentsKeepTheirOldKeys`).
 - Every record kind the recorder writes reads back through the reader library (`src/Spgn`, copied from `spgn-replay`)
   as its typed record, with a valid CRC (`TapeRoundTripTests`).
 - The CBOR encoder reproduces all four Spirebird tapes in `tapes/` **byte for byte**: 4,878 records plus the
@@ -16,9 +20,15 @@ This recorder was written from those descriptions and from the tapes themselves.
 - The session count computed from the records equals the value Spirebird wrote on all four tapes
   (`RealTapeTests.SessionCountsMatchRecordedHeaders`).
 
+Confirmed outside the game, not by the test suite: every Harmony patch class applies (Harmony's own class processor,
+run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, including the private targets
+`RunLocationTargetedMessageBuffer.CallHandlersOfType` and `RewardsSetSynchronizer.SelectRewardForPlayer(RewardsSetState, Reward)`.
+
 ## Not verified yet
-- **Nothing has been recorded in the game yet.** The game hooks compile against v0.113.0's `sts2.dll`, but no run
-  has been played with the mod, so hook timing, record order inside decisions, and the boundary snapshots are untested.
+- **The co-op extensions have not been recorded in the game.** Hook timing and record order for a teammate's
+  decisions come from reading the v0.114.0 decompile, not from a played run.
+- This recorder has recorded real runs on v0.113, two of them co-op (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`);
+  v0.114.0 has not been played with the mod.
 - No recorded tape has been loaded in the `spgn-replay` mod.
 
 ## Body records
@@ -27,20 +37,71 @@ This recorder was written from those descriptions and from the tapes themselves.
 |---|---|---|---|
 | 0 | Preamble | Yes. Keys 1–11 (seed, version, commit, mods, run params, recorder, model-ID hash, start time, resumed, multiplayer, unaudited version), 12–14 when non-empty (locked epochs, unseen encounters, first-run profile). | Run start |
 | 11 | NetIdTable | Yes, right after the preamble. Same text layout as the reader expects. | `ModelIdSerializationCache` |
-| 1 | Action | Yes: `action.ToNetAction()` serialized with the game's `PacketWriter`, type ID and type name. Only the first start of an action (state `WaitingForExecution`), not its resume after a choice. Also a `NetPlayCardAction` for cards auto-played from a blocking choice (see kind 12). | `ActionExecutor.BeforeActionExecuted`, `CardCmd.AutoPlay` |
+| 1 | Action | Yes: `action.ToNetAction()` serialized with the game's `PacketWriter`, type ID and type name. Only the first start of an action (state `WaitingForExecution`), not its resume after a choice. Also a `NetPlayCardAction` for cards auto-played from a blocking choice (see kind 12). **Extension: key 6** = the game's `GameAction.Id` (absent on auto-play records, which have no game action of their own). | `ActionExecutor.BeforeActionExecuted`, `CardCmd.AutoPlay` |
 | 2 | Choice | Yes: `NetPlayerChoiceResult` serialized with `PacketWriter`, choice ID, type, and event page key inside events. | `PlayerChoiceSynchronizer.PlayerChoiceReceived` |
-| 3 | Boundary | Yes, all eight: run start, room enter (with event ID and rest options), room exit, act enter, combat start (with encounter ID), combat end, turn start (both sides), run end (with relic IDs). RNG counters on all except room exit and turn start; state anchor (HP, max HP, gold, deck CRC-32C, potions, relic count) on all except turn start. | `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered`, `CombatManager.CombatSetUp/CombatEnded/TurnStarted`, `RunManager.OnEnded` |
+| 3 | Boundary | Yes, all eight: run start, room enter (with event ID and rest options), room exit, act enter, combat start (with encounter ID), combat end, turn start (both sides), run end (with relic IDs). RNG counters on all except room exit and turn start; state anchor (HP, max HP, gold, deck CRC-32C, potions, relic count) on all except turn start. **Extension: key 12** = a state anchor per player, keyed by net ID, same layout as key 9 (relic IDs at run end), on the same boundaries as key 9, in multiplayer runs only. Key 9 stays the local player's anchor. | `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered`, `CombatManager.CombatSetUp/CombatEnded/TurnStarted`, `RunManager.OnEnded` |
 | 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. | `RunStarted` on a resumed run with a journal |
-| 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
+| 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). **Extensions:** `hook_action` carries key 8 = `GameAction.Id`, key 9 = `GenericHookGameAction.HookId` (absent for other unrecordable actions) and key 10 = the `GameActionType` name; new type `action_resumed` (key 8 = the resumed action's ID, owner = that action's owner) for each `ActionQueueSet.ActionResumed`, which the game's own `CombatReplayEvent` stream also records. Key 3 of `shop_purchase` is now the buyer (it was always the local player). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked`, `ActionQueueSet.ActionResumed` |
+| 13 | NetMessage | **Extension.** A message from another player, written when the game hands it to its handlers. Key 2 = sender net ID, 3 = message class name, 4 = the message's own `PacketWriter` serialization (no message-bus header), 5 = the build's message type ID (`MessageTypes.ToId`; prefer the name), 6 = `true` when the game had held the message until the local player reached its location (absent otherwise). See "Co-op" below. | `RunLocationTargetedMessageBuffer.CallHandlersOfType` (private), `OnLocationChanged` | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
 | 6 | Fault | Yes. A handler exception writes one fault and stops recording for that session; the tape is marked incomplete. Also written when a run resumes without a journal and when a truncated journal tail is cut on resume. | |
 | 7 | Checksum | Checksum values: yes, when the game's `ChecksumTracker` is enabled (`record_checksums`, on by default). Full `NetFullCombatState` dumps: **off by default** (`dump_combat_states`), because they make tapes many times larger. | `ChecksumTracker.ChecksumGenerated` |
-| 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. Key 2 is the game's own `Reward.RewardsSetIndex`, a fixed sort order per reward type (gold 1, potion 2, relic 3, special card 4, card 5, card removal 7; v0.113 adds card upgrade 8). Key 3 is the format's reward type (1 card, 2 gold, 3 potion, 4 relic, 5 card removal, 6 special card), mapped from the reward's class. **Extension: type 7 = card upgrade** (v0.113's `CardUpgradeReward`, v0.113 build only), written once the deck pick arrives, with its deck indices, like card removal; skips are written too. | `RewardsSetSynchronizer.SelectLocalReward`, `Reward.OnSkipped` |
-| 9 | ShopBuy | Yes: kind, slot, model, price, upgraded; deck indices for card removal. | `MerchantEntry.OnTryPurchaseUnsynchronized`, `MerchantEntry.InvokePurchaseCompleted` |
-| 10 | RestOption | Yes, with deck indices and success. | `RestSiteSynchronizer.AfterPlayerOptionChosen`, `CardPileCmd.RemoveFromDeck` |
+| 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. Key 2 is the game's own `Reward.RewardsSetIndex`, a fixed sort order per reward type (gold 1, potion 2, relic 3, special card 4, card 5, card removal 7; v0.113 adds card upgrade 8). Key 3 is the format's reward type (1 card, 2 gold, 3 potion, 4 relic, 5 card removal, 6 special card), mapped from the reward's class. **Extension: type 7 = card upgrade** (v0.113's `CardUpgradeReward`, v0.113 build only), written once the deck pick arrives, with its deck indices, like card removal; skips are written too. **Extension: key 9** = the reward owner's net ID. In co-op, teammates' claims are written too (see "Co-op"). | `RewardsSetSynchronizer.SelectLocalReward`, `RewardsSetSynchronizer.SelectRewardForPlayer` (teammates), `Reward.OnSkipped` |
+| 9 | ShopBuy | Yes: kind, slot, model, price, upgraded; deck indices for card removal. **Extension: key 8** = the buyer's net ID. | `MerchantEntry.OnTryPurchaseUnsynchronized`, `MerchantEntry.InvokePurchaseCompleted` |
+| 10 | RestOption | Yes, with deck indices and success. **Extension: key 5** = the player's net ID. | `RestSiteSynchronizer.AfterPlayerOptionChosen`, `CardPileCmd.RemoveFromDeck` |
 | 12 | PlayResolved | Yes, after an auto-played card resolves. | `CardCmd.AutoPlay` |
 
 Other Harmony hooks: `EventSynchronizer.ChooseLocalOption` (event option), `CardSelectCmd.FromChooseACardScreen`
 (card select), `RewardSynchronizer.SyncLocalObtained/SkippedRelic/Potion` (reward aux), `RunManager.CleanUp` (close for resume).
+The hooks on private methods (`CallHandlersOfType`, `SelectRewardForPlayer`) are skipped with a log line, not a
+failure, on a build that lacks them.
+
+## Co-op (extensions to the Spirebird format)
+
+Goal: a tape recorded on one player's machine holds enough to drive every player in a replay. The teammate needs no mod.
+
+**How a teammate's decisions reach the local game** (from the v0.114.0 decompile, same in v0.111.0):
+- In combat and for map votes, the teammate's actions run through the local `ActionExecutor` and their choice results
+  through `PlayerChoiceSynchronizer`, so Action and Choice records already carry both players, with owner net IDs.
+- Out of combat, every teammate decision arrives as a network message that targets a run location (`IRunLocationTargetedMessage`).
+  `RunLocationTargetedMessageBuffer` passes it to the synchronizers' handlers through the private `CallHandlersOfType`,
+  either at once or, if the local player has not reached that location yet, later from `OnLocationChanged`. Kind 13
+  records it there, before the handlers run, so the message comes before whatever its handlers record.
+- **The local player's own messages never reach `CallHandlersOfType`.** The local client sends its message and
+  applies the decision directly. The host sends to peers only (`NetHostGameService.SendMessage`), and when it
+  rebroadcasts a client's message it skips the sender (`BroadcastMessage(…, excludePeerId)`). So every kind-13 record
+  is a teammate's; the recorder does not filter by sender.
+
+**Messages recorded** (everything that passes through the buffer except the skip list): `RewardSelectedMessage`,
+`RewardSetSkippedMessage`, `MerchantEntryPurchasedMessage`, `OptionIndexChosenMessage` (events and rest sites),
+`VotedForSharedEventOptionMessage`, `SharedEventOptionChosenMessage`, `RestSiteSkippedMessage`, `RewardObtainedMessage`,
+`GoldLostMessage`, `CardRemovedMessage`, `TreasureChestOpenedMessage`, `CrystalSphereRewardsMessage`, and any message
+type a later build adds. **Not recorded:** messages in the game's `Messages.Game.Flavor` namespace
+(`RestSiteOptionHoveredMessage`: hover highlights), and the six action-queue messages (`RequestEnqueueActionMessage`,
+`ActionEnqueuedMessage`, `RequestEnqueueHookActionMessage`, `HookActionEnqueuedMessage`,
+`RequestResumeActionAfterPlayerChoiceMessage`, `ResumeActionAfterPlayerChoiceMessage`), whose effect is already
+recorded as Action, `hook_action`, `action_resumed` and Choice records. Map votes and pings do not use this buffer.
+
+**Other records that now name the teammate:**
+- RewardClaim for the teammate's claims (from `SelectRewardForPlayer`, which applies their `RewardSelectedMessage`)
+  and skips (`Reward.OnSkipped` also runs for their skipped sets), with key 9 = owner. Card rewards and card removal
+  complete with that same player's Choice record. Before this change, teammates' skips were already on co-op tapes, without an owner.
+- ShopBuy and aux `shop_purchase` for the teammate's purchases: the game runs the purchase on the teammate's own
+  merchant entries, so these were on co-op tapes before, labeled with the local player. Key 8 (ShopBuy) and key 3
+  (aux) are now the buyer.
+- RestOption key 5: the game reports both players' rest-site options; the deck indices are now kept per player.
+- Boundary key 12: every player's HP, max HP, gold, deck CRC-32C, potions and relic count (relic IDs at run end).
+
+Pending decision context (deck indices, card rewards waiting for a pick, shop purchases in progress) is kept per
+player, so a teammate's choice no longer completes the local player's pending claim.
+
+**Inferred, not yet seen in a played run:** a `RewardSelectedMessage` can arrive before the teammate's reward set
+exists; `RewardsSetSynchronizer` then buffers it itself and applies it when the set begins, so its kind-13 record can
+come well before the matching RewardClaim. Messages released from the location buffer (key 6) come right after the
+location change, near the room-enter boundary.
+
+The replay script in `src/Spgn` classifies kind 13 and `action_resumed` as information, so neither changes the
+decision count or the discarded-decision integrity count. Teammate RewardClaim and ShopBuy records are inputs there,
+as teammate ShopBuy records already were; a replayer that drives one player must filter by the owner key.
 
 ## Header
 
@@ -48,7 +109,7 @@ Keys 1–7, 9, 100–103 always; 104–106 when present. Key 6 is `["spgn-record
 **Not written:** 107 (Autoslay).
 
 **Unaudited version** (header 9.7, preamble key 11): `false` for the game builds this recorder is built and checked
-against (`Recorder.AuditedGameVersions`: v0.111.0, v0.113.0 and v0.113.1, exact match), `true` for any other build. Spirebird uses
+against (`Recorder.AuditedGameVersions`: v0.111.0, v0.113.0, v0.113.1 and v0.114.0, exact match), `true` for any other build. Spirebird uses
 the same keys with its own list (v0.108.0 to v0.110.1), so the two recorders disagree on v0.111 and v0.113 tapes.
 
 Integrity (key 9):
@@ -74,6 +135,10 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 - Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
 - Runs that do not save (for example replays started by SPGN Replay) are not recorded unless `record_unsaved_runs` is on.
 - Combat-state dumps are off by default.
+- The co-op extensions ("Co-op" above): kind 13, owner keys on RewardClaim (9), ShopBuy (8) and RestOption (5),
+  boundary key 12, Action key 6, aux keys 8–10 and `action_resumed`, teammates' reward claims, and the buyer as
+  owner of `shop_purchase`. Readers that do not know them ignore unknown kinds and keys. Single-player tapes differ
+  from before only by Action key 6, the `hook_action` keys, `action_resumed` records and the owner keys.
 
 ## Files
 `%APPDATA%\SlayTheSpire2\spgn-recorder\` (Godot's user data folder):
@@ -94,6 +159,11 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 The mod builds for two game versions from the same source (`build.ps1 -GameTarget v0113|v0111`; v0111 defines
 `STS2_V0111`). Both builds hook the same events; where v0.111 names a member differently, the v0.111 equivalent is used.
 Confirmed from a decompile of each version's `sts2.dll`; not yet exercised in either game.
+
+The `v0113` target compiles against the installed game, which is now v0.114.0. v0.114.0 needs no target of its
+own: the same source compiles against it unchanged, every hook target and parameter name used by the patches exists
+in it (checked in the v0.114.0 decompile, and by applying all patches against its `sts2.dll`), and the events the
+recorder subscribes to have the same signatures. The package's `min_game_version` stays 0.113.0.
 
 | What | v0.113 | v0.111 |
 |---|---|---|

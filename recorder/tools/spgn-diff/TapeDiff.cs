@@ -57,6 +57,14 @@ public static class ExpectedRules
         [(4, "2")] = "resume time: each recorder reads its own clock",
         [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in SPGN Recorder",
         [(7, "6")] = "combat-state dump (text): on by default in Spirebird, off by default in SPGN Recorder",
+        [(1, "6")] = "game action ID: an SPGN Recorder extension",
+        [(3, "12")] = "per-player state anchors: an SPGN Recorder extension (multiplayer runs)",
+        [(5, "8")] = "game action ID: an SPGN Recorder extension",
+        [(5, "9")] = "hook ID: an SPGN Recorder extension",
+        [(5, "10")] = "game action type: an SPGN Recorder extension",
+        [(8, "9")] = "reward owner: an SPGN Recorder extension",
+        [(9, "8")] = "buyer: an SPGN Recorder extension",
+        [(10, "5")] = "rest-site player: an SPGN Recorder extension",
     };
 
     /// <summary>A rule covers its own path and everything inside it (<c>6</c> covers <c>6[0]</c> and <c>6.1</c>).</summary>
@@ -91,6 +99,10 @@ public static class ExpectedRules
             (f.Message.StartsWith("resumed a saved run with no journal", StringComparison.Ordinal) ||
              f.Message.StartsWith("journal truncated:", StringComparison.Ordinal)))
             return "SPGN Recorder writes a fault for a resume without a journal or a cut journal tail";
+        if (onRight && record is NetMessageRecord)
+            return "teammate network messages (kind 13): an SPGN Recorder extension";
+        if (onRight && record is AuxRecord { AuxType: AuxRecord.ActionResumed })
+            return "action resumes: an SPGN Recorder extension";
         return null;
     }
 

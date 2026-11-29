@@ -21,6 +21,19 @@ local only). Copies: `C:\Users\jacob\Development\coop-test-captures-20261127\run
 | A9AG619MXV6L | 2, joiner side (Silent, slot 1) | no finished tape: saved and quit, so only SpgnRecorder's in-progress `.journal` | yes, before 9555e48 only | the only joiner-side recording; also has both sides' `latest.mcr` |
 | 38CBQLMJ31XH, MTL5GLDY9GEF | 2 | none | v9 (no teammate data) | not replayable |
 
+A9AG619MXV6L will not be resumed to finish its tape (decided 2026-11-29): resuming it safely means swapping the
+user's real co-op save in Steam's remote folder. New test runs replace it.
+
+**Recordings wanted.** Every player runs mods (SpgnRecorder and Spire Codex), so each run gives one tape and one journal
+per player, from the host's and the joiners' sides, of the same run. Cover, between them:
+- a 2-player and a 3-player run, at least one each to a finished end (win, death, or the host's Give Up);
+- a joiner-side tape (none exists yet), checked against the host's tape of the same run;
+- a save and quit with a resume, in combat and out of it;
+- a teammate's card removal and purchases at a shop, a contested treasure pick, a shared event vote, rest sites;
+- a refused reward (full potion belt), a Fairy in a Bottle revival, and Lord's Parasol if it comes up;
+- a Blitz run (v0.114 treasure rooms have two pick rounds there);
+- turn uploads off in Spire Codex for test runs, and keep test saves away from the user's real co-op save.
+
 Tape quirks to handle (confirmed by the recorder session on these tapes):
 - A pick the game refuses (full potion belt) is still a claim; the player then discards and picks again. Seen 9
   times on ULVJWWA3VLAL, for the host too. Replaying in order reproduces the refusal.

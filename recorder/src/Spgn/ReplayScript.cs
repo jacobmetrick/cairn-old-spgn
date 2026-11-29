@@ -75,6 +75,7 @@ public sealed class ReplayScript
     {
         var roles = tape.Records.Select(Classify).ToArray();
         MarkSaveAndResume(tape.Records, roles);
+        MarkInProgressTail(tape, roles);
         var steps = new List<ReplayStep>(tape.Records.Count);
         int decision = 0;
         for (int i = 0; i < roles.Length; i++)
@@ -110,6 +111,22 @@ public sealed class ReplayScript
                 else break;
             }
         }
+    }
+
+    /// <summary>
+    /// An in-progress tape (spgn-recorder extension) ends where the run is now, which can be past its save point.
+    /// Resuming the run would restart the room from the resume anchor, so the records after it are discarded the same
+    /// way as before a session record. Without an anchor nothing is marked.
+    /// </summary>
+    private static void MarkInProgressTail(SpgnTape tape, StepRole[] roles)
+    {
+        if (tape.Header.Result != TapeResult.InProgress || tape.Header.ResumeAnchor is not { } anchor) return;
+        int resume = -1;
+        for (int i = tape.Records.Count - 1; i >= 0; i--)
+            if (tape.Records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter } b && b.Anchor == anchor) { resume = i; break; }
+        if (resume < 0) return;
+        for (int i = resume + 1; i < roles.Length; i++)
+            roles[i] = StepRole.Discarded;
     }
 
     public static StepRole Classify(TapeRecord record) => record switch

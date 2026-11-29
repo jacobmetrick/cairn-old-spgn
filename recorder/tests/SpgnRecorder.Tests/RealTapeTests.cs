@@ -24,6 +24,10 @@ internal static class TestTapes
 
     public static IEnumerable<string> All() =>
         Directory.Length == 0 ? Array.Empty<string>() : System.IO.Directory.GetFiles(Directory, "*.spgn").OrderBy(p => p);
+
+    /// <summary>Journals of runs still in progress, copied into <c>tapes/</c> like the tapes.</summary>
+    public static IEnumerable<string> Journals() =>
+        Directory.Length == 0 ? Array.Empty<string>() : System.IO.Directory.GetFiles(Directory, "*.journal").OrderBy(p => p);
 }
 
 public class RealTapeTests

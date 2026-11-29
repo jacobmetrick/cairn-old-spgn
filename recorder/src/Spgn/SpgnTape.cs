@@ -105,6 +105,7 @@ public sealed class TapeHeader
         Multiplayer = integrity?.Bool(4) ?? false;
         Faults = integrity?.Int(5) ?? 0;
         Incomplete = integrity?.Bool(6) ?? false;
+        ResumeAnchor = integrity?.Long(8);
         ModelIdHash = (uint)(raw.Long(100) ?? 0);
         GitCommit = raw.String(101) ?? "";
         LockedEpochs = raw.Strings(104);
@@ -125,6 +126,11 @@ public sealed class TapeHeader
     public bool Multiplayer { get; }
     public int Faults { get; }
     public bool Incomplete { get; }
+    /// <summary>
+    /// spgn-recorder extension (integrity key 8), on <see cref="TapeResult.InProgress"/> tapes: the anchor of the
+    /// room-entry boundary the game would resume the run from. Records after it would be undone by a resume.
+    /// </summary>
+    public long? ResumeAnchor { get; }
     public uint ModelIdHash { get; }
     public string GitCommit { get; }
     public IReadOnlyList<string> LockedEpochs { get; }
@@ -138,6 +144,11 @@ public enum TapeResult
     Victory = 0,
     Defeat = 1,
     Abandoned = 2,
+    /// <summary>
+    /// spgn-recorder extension: a snapshot of a run that has not ended. <see cref="TapeHeader.ResumeAnchor"/> marks
+    /// where the game would resume it; Spirebird never writes this value.
+    /// </summary>
+    InProgress = 3,
 }
 
 public sealed class RunParams

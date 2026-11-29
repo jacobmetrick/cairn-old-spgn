@@ -38,6 +38,12 @@ internal sealed class RecorderConfig
     /// </summary>
     [JsonPropertyName("stale_journal_days")] public int StaleJournalDays { get; set; } = 30;
 
+    /// <summary>
+    /// Keep a tape of the run in progress (<c>…_inprogress.spgn</c> in the tapes folder), rewritten after each room
+    /// entry and on save and quit, and removed when the run's final tape is written.
+    /// </summary>
+    [JsonPropertyName("write_in_progress_tapes")] public bool WriteInProgressTapes { get; set; } = true;
+
     public static void Load()
     {
         try

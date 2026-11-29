@@ -272,10 +272,14 @@ internal sealed class RecordingSession
         Unsubscribe();
         if (Current == this) Current = null;
         var journal = _journal;
+        bool incomplete = _disarmed || _startedIncomplete;
         Task.Run(() =>
         {
             journal.Drain(TimeSpan.FromSeconds(30));
+            bool degraded = journal.Degraded;
             journal.Dispose();
+            // The snapshot at save and quit keeps what happened in the room since its entry, as the final tape will.
+            if (RecorderConfig.Current.WriteInProgressTapes) WriteInProgressTape(journal.Path, incomplete || degraded);
         });
         ModEntry.Log($"Run closed without ending; {Path.GetFileName(journal.Path)} is kept for resume.");
     }
@@ -290,6 +294,17 @@ internal sealed class RecordingSession
     /// are written as abandoned and incomplete.
     /// </summary>
     internal static string? FinalizeJournalFile(string journalPath, RunEndInfo? endInfo)
+    {
+        lock (TapeFilesLock)
+        {
+            string? tape = FinalizeJournalFileLocked(journalPath, endInfo);
+            // The final tape (or nothing, for an empty journal) replaces the run's in-progress snapshot.
+            if (!File.Exists(journalPath)) DeleteInProgressTape(journalPath);
+            return tape;
+        }
+    }
+
+    private static string? FinalizeJournalFileLocked(string journalPath, RunEndInfo? endInfo)
     {
         var journal = JournalReader.Read(journalPath);
         if (journal.Maps.Count == 0)
@@ -413,7 +428,69 @@ internal sealed class RecordingSession
             roomEnter ? GameFacts.CurrentRestOptions(_state) : null,
             player == null ? null : GameFacts.PlayerStates(_state, includeRelics: runEnd)));
         if (type is BoundaryType.RoomEnter or BoundaryType.RoomExit) ResetRoomContext();
+        if (roomEnter) ScheduleInProgressTape();
     });
+
+    // ------------------------------------------------------------------ in-progress tape
+
+    /// <summary>Serializes in-progress tape writes with each other and with finalizing, which removes the file.</summary>
+    private static readonly object TapeFilesLock = new();
+
+    private static string InProgressPath(string journalPath) =>
+        Path.Combine(RecorderPaths.Tapes, TapeBuilder.InProgressFileName(journalPath));
+
+    /// <summary>
+    /// Rewrites the in-progress tape off the game thread once the journal has caught up. Each write reads the whole
+    /// journal as it is then, so a write that runs late is never older than one that ran before it.
+    /// </summary>
+    private void ScheduleInProgressTape()
+    {
+        if (!RecorderConfig.Current.WriteInProgressTapes) return;
+        var journal = _journal;
+        bool incomplete = _disarmed || _startedIncomplete;
+        Task.Run(() =>
+        {
+            journal.Drain(TimeSpan.FromSeconds(10));
+            WriteInProgressTape(journal.Path, incomplete || journal.Degraded);
+        });
+    }
+
+    private static void WriteInProgressTape(string journalPath, bool incomplete)
+    {
+        lock (TapeFilesLock)
+        {
+            try
+            {
+                // Gone when the run was finalized meanwhile; its final tape replaces the snapshot.
+                if (!File.Exists(journalPath)) return;
+                var journal = JournalReader.Read(journalPath);
+                if (journal.Maps.Count == 0) return;
+                var (bytes, _) = TapeBuilder.InProgressFromJournal(journal, incomplete);
+                Directory.CreateDirectory(RecorderPaths.Tapes);
+                string target = InProgressPath(journalPath);
+                string temp = target + ".partial";
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, target, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                ModEntry.LogError($"Could not write the in-progress tape (the journal and the run are unaffected): {ex.Message}");
+            }
+        }
+    }
+
+    private static void DeleteInProgressTape(string journalPath)
+    {
+        try
+        {
+            string path = InProgressPath(journalPath);
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ModEntry.LogError($"Could not remove the in-progress tape: {ex.Message}");
+        }
+    }
 
     private void ResetRoomContext()
     {

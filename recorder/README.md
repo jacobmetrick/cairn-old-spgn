@@ -11,7 +11,9 @@ docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checke
 1. Install (below) and start the game. The game log shows `[SPGN Recorder] Loaded …`.
 2. Play. Each run is journaled to `%APPDATA%\SlayTheSpire2\spgn-recorder\journals` as you go, and turned into a tape in
    `%APPDATA%\SlayTheSpire2\spgn-recorder\tapes` when the run ends (victory, defeat or abandon).
-   Save and quit keeps the journal; resuming continues it.
+   Save and quit keeps the journal; resuming continues it. While a run is going, `tapes` also holds
+   `<seed>_<character>_…_inprogress.spgn`, the run so far with its resume point marked (result "in progress"); it is
+   rewritten at each room entry and on save and quit, and removed when the final tape is written.
 3. To replay a tape with SPGN Replay, copy it to `%APPDATA%\SlayTheSpire2\spgn-replay\tapes` (SPGN Replay 0.1.0 lists
    that folder and Spirebird's outbox, not this mod's folder).
 

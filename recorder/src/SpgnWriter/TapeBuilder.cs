@@ -21,6 +21,8 @@ public sealed class FinalizeInfo
     public int Faults { get; init; }
     public bool Incomplete { get; init; }
     public bool? Autoslay { get; init; }
+    /// <summary>In-progress tapes only (integrity key 8): the anchor of the room entry the game would resume from.</summary>
+    public long? ResumeAnchor { get; init; }
 }
 
 /// <summary>Assembles a finished tape (format 0.2 container) from a preamble and journal records.</summary>
@@ -32,6 +34,17 @@ public static class TapeBuilder
     /// <summary>The header map. Keys follow the format description; see docs/FORMAT.md.</summary>
     public static CMap Header(PreambleInfo p, FinalizeInfo f)
     {
+        var integrity = new CMap
+        {
+            { 1, f.Sessions },
+            { 2, f.Rollbacks },
+            { 3, f.DiscardedDecisions },
+            { 4, p.Multiplayer || p.RunParams.PlayerCount > 1 },
+            { 5, f.Faults },
+            { 6, f.Incomplete },
+            { 7, p.UnauditedVersion },
+        };
+        integrity.AddIf(8, f.ResumeAnchor);
         var map = new CMap
         {
             { 1, p.Seed },
@@ -41,17 +54,7 @@ public static class TapeBuilder
             { 5, p.RunParams.ToCbor() },
             { 6, new object[] { p.RecorderName, p.RecorderVersion } },
             { 7, new CMap { { 1, (int)f.Result }, { 2, f.Floor }, { 3, f.Score }, { 4, f.Act } } },
-            { 9, new CMap
-                {
-                    { 1, f.Sessions },
-                    { 2, f.Rollbacks },
-                    { 3, f.DiscardedDecisions },
-                    { 4, p.Multiplayer || p.RunParams.PlayerCount > 1 },
-                    { 5, f.Faults },
-                    { 6, f.Incomplete },
-                    { 7, p.UnauditedVersion },
-                }
-            },
+            { 9, integrity },
             { 100, p.ModelIdHash },
             { 101, p.GitCommit },
             { 102, 0 },
@@ -98,6 +101,33 @@ public static class TapeBuilder
     }
 
     /// <summary>
+    /// In-progress tape file name: the journal's file name with <c>_inprogress.spgn</c> in place of <c>.journal</c>,
+    /// for example <c>SEED_CHARACTER_Standard_0_v0_114_0_inprogress.spgn</c>. It stays the same for the whole run.
+    /// </summary>
+    public static string InProgressFileName(string journalPath) =>
+        Path.GetFileNameWithoutExtension(journalPath) + "_inprogress.spgn";
+
+    /// <summary>
+    /// Builds a snapshot of a run that has not ended: every record so far, result <see cref="TapeResult.InProgress"/>,
+    /// and the resume anchor (integrity key 8) at the last room-entry boundary, the game's save point. Floor and act
+    /// are those of that room entry. A half-written last record (the journal is still being written) is left out
+    /// without marking the tape incomplete.
+    /// </summary>
+    public static (byte[] Bytes, SpgnTape Tape) InProgressFromJournal(JournalReader.Result journal, bool incomplete) =>
+        FromJournal(journal, summary => new FinalizeInfo
+        {
+            Result = TapeResult.InProgress,
+            Floor = summary.ResumeFloor ?? summary.LastFloor,
+            Act = summary.ResumeAct ?? summary.LastAct,
+            Sessions = summary.Sessions,
+            Rollbacks = summary.Rollbacks,
+            DiscardedDecisions = summary.DiscardedDecisions,
+            Faults = summary.Faults,
+            Incomplete = incomplete || summary.Faults > 0,
+            ResumeAnchor = summary.ResumeAnchor,
+        });
+
+    /// <summary>
     /// Turns a journal into a tape. The journal's first record must be the preamble; finalize info that the
     /// journal itself can tell (sessions, last floor and act, faults) fills in values the caller leaves unset.
     /// The result is parsed back with <see cref="SpgnTape.Parse"/> before it is returned.
@@ -129,6 +159,11 @@ public sealed class JournalSummary
     public bool HasRunEnd { get; init; }
     public int DroppedTailBytes { get; init; }
 
+    /// <summary>The anchor of the last room-entry boundary: where the game would resume the run.</summary>
+    public long? ResumeAnchor { get; init; }
+    public int? ResumeFloor { get; init; }
+    public int? ResumeAct { get; init; }
+
     /// <summary>
     /// Resumes that went back in time, counted the way Spirebird tapes count them: keep the highest run RNG counter
     /// seen per stream at boundaries; a session record with any counter below that is a rollback. The game reloads a
@@ -147,6 +182,8 @@ public sealed class JournalSummary
     {
         int sessions = 1, faults = 0, floor = 0, act = 0, rollbacks = 0;
         bool runEnd = false;
+        long? resumeAnchor = null;
+        int? resumeFloor = null, resumeAct = null;
         var highest = new Dictionary<int, long>();
         foreach (var map in journal.Maps)
         {
@@ -164,6 +201,8 @@ public sealed class JournalSummary
                     floor = map.Int(5) ?? floor;
                     act = map.Int(6) ?? act;
                     if (map.Int(2) == (int)BoundaryType.RunEnd) runEnd = true;
+                    if (map.Int(2) == (int)BoundaryType.RoomEnter)
+                        (resumeAnchor, resumeFloor, resumeAct) = (map.Long(1), map.Int(5), map.Int(6));
                     foreach (var (k, v) in map.LongMap(3))
                         if (!highest.TryGetValue(k, out long max) || v > max) highest[k] = v;
                     break;
@@ -178,6 +217,9 @@ public sealed class JournalSummary
             LastAct = act,
             HasRunEnd = runEnd,
             DroppedTailBytes = journal.DroppedTailBytes,
+            ResumeAnchor = resumeAnchor,
+            ResumeFloor = resumeFloor,
+            ResumeAct = resumeAct,
             Rollbacks = rollbacks,
             DiscardedDecisions = CountDiscardedDecisions(journal),
         };

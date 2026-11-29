@@ -4,7 +4,12 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/SpgnRecorder.Tests`, 50 passing, built against v0.114.0 and v0.111.0)
+## Confirmed by tests (`tests/SpgnRecorder.Tests`, 56 passing, built against v0.114.0 and v0.111.0)
+- In-progress tapes (result 3, resume anchor 9.8) parse with a valid CRC, keep every record, put the resume point at
+  the last room entry (the echoed one after a resume), and `ReplayScript` discards everything after it
+  (`InProgressTests`). The joiner's unfinished A9AG619MXV6L co-op journal and the records of every real tape in
+  `tapes/` make valid snapshots (`InProgressTests.RealJournalsAndTapesMakeValidSnapshots`). Writing and removing the
+  file in the game has not been exercised yet.
 - A two-player run recorded in the game on v0.114.0 (host with the recorder, teammate without mods; save and quit,
   resume, abandon; tape copied into `tapes/`) carries both players' state at every boundary with a local anchor, an
   owner from the run on every reward claim, purchase and rest option, and game action IDs on all 217 actions
@@ -133,6 +138,30 @@ Integrity (key 9):
 - 3 discarded decisions: inputs and choices recorded between the last room entry and a session record, which the
   reload undid. Counted with the replayer's own `ReplayScript` rules. Spirebird always writes 0.
 - 4 multiplayer, 5 faults, 6 incomplete, 7 unaudited version (above). A half-written journal tail cut on resume is a fault and marks the tape incomplete.
+- **Extension: 8 resume anchor**, only on in-progress tapes (below).
+
+## In-progress tapes (extension)
+While a run is going, the recorder also keeps a tape of it so far, so a replayer can replay up to where the run can
+be resumed.
+- **File:** `tapes/<journal name>_inprogress.spgn`, for example `A9AG619MXV6L_NECROBINDER_Standard_0_v0_114_0_inprogress.spgn`
+  (the journal key: seed, character of `Players[0]`, game mode, ascension, game version). The name stays the same
+  for the whole run, and each write replaces the file (written to `.partial`, then moved over it).
+- **Written:** after every room-entry boundary and on save and quit, off the game thread, once the journal has caught
+  up. Off with `write_in_progress_tapes: false`.
+- **Removed:** when the run's journal is finalized (run end, a new run with the same key, or the stale-journal sweep).
+  The final tape takes its place.
+- **Records:** every record in the journal at the time of writing, nothing cut. A record the writer was still
+  appending is left out, without marking the tape incomplete.
+- **Header:** result (7.1) = **3, in progress** (Spirebird defines only 0–2). Floor (7.2) and act (7.4) are those of the
+  resume point; score is 0. Integrity 9.8 = the anchor of the **last room-entry boundary**: the game saves on room
+  entry and a resume restarts that room (inferred from the game's save points, and consistent with every resume
+  on the test tapes), so everything after it would be undone by resuming (on a save and quit
+  snapshot it is kept as context, the same records the final tape will have before its session record). Anchors are
+  not unique on a tape (checksums, actions and other records share them), so a reader finds the resume point as the
+  last room-entry boundary with that anchor. After a resume that is the room entry the game echoes while reloading.
+  No room entry yet: no key 9.8. Sessions, rollbacks, discarded decisions, faults and incomplete are counted as for
+  final tapes.
+- **Replay script:** `ReplayScript` marks every record after the resume point `Discarded`.
 
 **Extension:** run params (header and preamble key 5) carry key 7 = the game's custom-run flag (`RunState.IsCustomGame`).
 v0.113 keeps that flag apart from `GameMode` (`None, Standard, Daily, Dread, Blitz`), so `GameMode` alone no longer says
@@ -145,6 +174,7 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 - Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
 - Runs that do not save (for example replays started by SPGN Replay) are not recorded unless `record_unsaved_runs` is on.
 - Combat-state dumps are off by default.
+- In-progress tapes (result 3, integrity key 9.8), which Spirebird does not write.
 - The co-op extensions ("Co-op" above): kind 13, owner keys on RewardClaim (9), ShopBuy (8) and RestOption (5),
   boundary key 12, Action key 6, aux keys 8–10 and `action_resumed`, teammates' reward claims, and the buyer as
   owner of `shop_purchase`. Readers that do not know them ignore unknown kinds and keys. Single-player tapes differ
@@ -154,15 +184,18 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 `%APPDATA%\SlayTheSpire2\spgn-recorder\` (Godot's user data folder):
 - `journals/<SEED>_<CHARACTER>_<GameMode>_<Ascension>_<game version>.journal`: live journal, concatenated CBOR records, flushed per record.
 - `tapes/<SEED>_<yyyyMMddTHHmmssZ>_<victory|defeat|abandoned>.spgn`: finished tapes. Each is parsed back before the journal is deleted.
+- `tapes/<journal name>_inprogress.spgn`: the tape of a run still in progress (above), removed when the run is finalized.
 - `failed/`: journals that could not be finalized (kept, never deleted).
-- `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30).
+- `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30), `write_in_progress_tapes` (true).
 
 ## Lifecycle
 - **New run:** preamble, ID table, run-start boundary. An existing journal with the same key belongs to a run that can no
   longer be resumed; it is finalized as abandoned and incomplete first.
-- **Save and quit:** `RunManager.CleanUp` closes the journal and keeps it.
+- **Room entry:** the in-progress tape is rewritten.
+- **Save and quit:** `RunManager.CleanUp` closes the journal and keeps it, and the in-progress tape is rewritten.
 - **Resume:** a session record, then the run-start boundary. A resumed run with no journal starts a new journal marked incomplete.
-- **Run end** (victory, defeat, abandon): run-end boundary, then the journal is turned into a tape off the game thread.
+- **Run end** (victory, defeat, abandon): run-end boundary, then the journal is turned into a tape off the game thread
+  and the in-progress tape is removed.
 - **Launch:** journals untouched for `stale_journal_days` are finalized as abandoned and incomplete.
 
 ## Game versions

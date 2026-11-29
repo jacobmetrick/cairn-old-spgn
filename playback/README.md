@@ -16,7 +16,9 @@ layout below and the v0.111 game-mode numbering).
 ## Using it
 1. Install (below) and start the game.
 2. On the main menu, choose **Replay tape…**. The list shows every tape in each profile's `spirebird/outbox`,
-   newest first, plus copies in the mod's own folder.
+   SPGN Recorder's `spgn-recorder/tapes` and Spire Codex journals, newest first, plus copies in the mod's own folder.
+   An SPGN Recorder in-progress tape (`..._inprogress.spgn`, a run that has not ended) is listed as "in progress"; its
+   replay stops at the room the run would resume from (see "In-progress tapes" below).
 3. Pick a tape and press **Replay**. The tape is copied to `%APPDATA%\SlayTheSpire2\spgn-replay\tapes` and read
    from there; originals are never written.
 4. A run starts with the tape's seed, character, ascension, game mode, modifiers and act order. The panel at the
@@ -57,6 +59,12 @@ paired run these are exactly the purchases the Spire Codex journal marks `ignore
 
 **Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
 Multiplayer tapes are not supported.
+
+**In-progress tapes:** SPGN Recorder (commit c617d78) keeps a tape of each ongoing run, rewritten at every room entry
+and on save and quit: result 3, and integrity key 8 = the anchor of the room entry the game would resume from. The
+replay runs up to that room entry and stops there with "Reached the resume point"; what was recorded after it
+(a room the player left by saving and quitting) is skipped, since a resume undoes it. Tested on finished tapes rewritten
+as in-progress ones; no in-progress tape from the game has been replayed yet.
 
 **Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and
 before the resume were undone in the real run, so the replay skips them and carries on without reloading.

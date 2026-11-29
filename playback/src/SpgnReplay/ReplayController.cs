@@ -261,6 +261,13 @@ internal sealed class ReplayController
         {
             Finished = true;
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
+            // An in-progress tape ends at the room the run would resume from; what was recorded after it is undone
+            // by a resume, so it was skipped.
+            if (Script.ResumePoint is BoundaryRecord resume)
+                Status = $"Reached the resume point (floor {resume.TotalFloor} {resume.Room}); the recorded run continues from here. "
+                    + (Divergences.Count == 0 ? "No divergence." : $"{Divergences.Count} divergence(s).");
+            else if (Script.Source.Result == nameof(TapeResult.InProgress))
+                Status = "End of an in-progress tape with no room entry yet. " + Status;
             Waiting = null;
             Log.Line(Status);
             Log.Flush();

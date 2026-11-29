@@ -125,7 +125,7 @@ check that the driver reproduces one combat, not a run recording.
     not unique, so the resume point is the last RoomEnter boundary with that anchor (after a resume, the echoed one);
   - nothing is cut: records after the resume point stay as context.
 
-  Replayer work (not done): `TapeResult.InProgress`, `TapeHeader.ResumeAnchor`, `ReplayScript.MarkInProgressTail`
+  Replayer work, done 2026-11-29 (tested on finished tapes rewritten as in-progress ones, not in the game): `TapeResult.InProgress`, `TapeHeader.ResumeAnchor`, `ReplayScript.MarkInProgressTail`
   (records after the resume point become Discarded), list `_inprogress.spgn` files in the tape browser marked in
   progress, and end the replay at the resume point with a message that the run continues from there. Works for
   single-player tapes as well as co-op ones.

@@ -75,10 +75,36 @@ public sealed class ReplayScript
 
     public int DecisionCount { get; }
 
+    /// <summary>
+    /// On an in-progress tape, the room-entry boundary the run would resume from: the replay ends there. Null on
+    /// finished tapes and on in-progress tapes without a resume anchor (none before the first room entry).
+    /// </summary>
+    public TapeRecord? ResumePoint { get; private init; }
+
+    /// <summary>
+    /// An in-progress tape (spgn-recorder extension, result 3) ends where the run is now, which can be past its save
+    /// point. Resuming would restart the room from the resume anchor (integrity key 8), so the records after the last
+    /// RoomEnter boundary with that anchor are discarded, as before a session record. Anchors are not unique on a tape
+    /// (checksums, actions and claims share their room entry's anchor), hence the RoomEnter match. Returns that
+    /// boundary's index, or -1. Logic from spgn-recorder c617d78, ported by hand.
+    /// </summary>
+    public static int MarkInProgressTail(SpgnTape tape, StepRole[] roles)
+    {
+        if (tape.Header.Result != TapeResult.InProgress || tape.Header.ResumeAnchor is not { } anchor) return -1;
+        int resume = -1;
+        for (int i = tape.Records.Count - 1; i >= 0; i--)
+            if (tape.Records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter } b && b.Anchor == anchor) { resume = i; break; }
+        if (resume < 0) return -1;
+        for (int i = resume + 1; i < roles.Length; i++)
+            roles[i] = StepRole.Discarded;
+        return resume;
+    }
+
     public static ReplayScript Build(SpgnTape tape)
     {
         var roles = tape.Records.Select(Classify).ToArray();
         MarkSaveAndResume(tape.Records, roles);
+        int resume = MarkInProgressTail(tape, roles);
         MarkLordsParasolPurchases(tape.Records, roles);
         var order = MovePurchasesBeforeTheirEffects(tape.Records, roles);
         var steps = new List<ReplayStep>(tape.Records.Count);
@@ -88,7 +114,7 @@ public sealed class ReplayScript
             int number = roles[i] is StepRole.Input or StepRole.Choice ? ++decision : decision;
             steps.Add(new ReplayStep(number, tape.Records[i], roles[i]));
         }
-        return new ReplayScript(ReplaySource.FromTape(tape), tape, steps);
+        return new ReplayScript(ReplaySource.FromTape(tape), tape, steps) { ResumePoint = resume >= 0 ? tape.Records[resume] : null };
     }
 
     /// <summary>A Blitz merchant purchase (v0.113): an aux shop_purchase naming the entry type, with no ShopBuy record.</summary>

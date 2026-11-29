@@ -4,6 +4,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
+using Spgn;
 
 namespace SpgnReplay;
 
@@ -50,6 +51,9 @@ internal static class TapeBrowser
         // Spire Codex keeps its journals beside the game folder, in %APPDATA%/SpireCodex/replays.
         string codex = Path.Combine(Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? root, "SpireCodex", "replays");
         if (Directory.Exists(codex)) dirs.Add((codex, "SpireCodex/replays (best effort)"));
+        // SPGN Recorder writes finished tapes, and an in-progress tape of each ongoing run, to spgn-recorder/tapes.
+        string recorder = Path.Combine(root, "spgn-recorder", "tapes");
+        if (Directory.Exists(recorder)) dirs.Add((recorder, "spgn-recorder/tapes"));
         string own = Path.Combine(WorkDir, "tapes");
         if (Directory.Exists(own)) dirs.Add((own, "spgn-replay/tapes (copies)"));
         foreach (var (dir, source) in dirs)
@@ -61,6 +65,11 @@ internal static class TapeBrowser
                     result.Add(CodexEntry(file, source));
                     continue;
                 }
+                if (file.EndsWith(InProgressSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(InProgressEntry(file, source));
+                    continue;
+                }
                 var m = TapeName.Match(Path.GetFileName(file));
                 string when = m.Success
                     ? DateTime.ParseExact(m.Groups["when"].Value, "yyyyMMdd'T'HHmmss'Z'", null).ToString("yyyy-MM-dd HH:mm")
@@ -70,6 +79,28 @@ internal static class TapeBrowser
             }
         }
         return result.OrderByDescending(t => t.When).ToList();
+    }
+
+    private const string InProgressSuffix = "_inprogress.spgn";
+
+    /// <summary>
+    /// An in-progress tape (SPGN Recorder, <c>&lt;journal name&gt;_inprogress.spgn</c>, rewritten as the run goes on). The
+    /// journal name starts with the seed, but daily seeds contain underscores, so the seed and the resume floor are
+    /// read from the tape's header.
+    /// </summary>
+    private static TapeEntry InProgressEntry(string file, string source)
+    {
+        string when = File.GetLastWriteTimeUtc(file).ToString("yyyy-MM-dd HH:mm");
+        string seed = Path.GetFileName(file)[..^InProgressSuffix.Length];
+        string result = "in progress";
+        try
+        {
+            var header = SpgnTape.Load(file).Header;
+            seed = header.Seed;
+            if (header.ClaimedFloor is { } floor) result = $"in progress, resumes at floor {floor}";
+        }
+        catch (Exception e) when (e is IOException or FormatException or InvalidDataException) { result = "in progress (unreadable)"; }
+        return new TapeEntry(file, seed, when, result, new FileInfo(file).Length, source);
     }
 
     private static readonly Regex CodexName = new(@"^(?<seed>[A-Z0-9]+)-(?<start>\d+)\.jsonl$", RegexOptions.Compiled);
@@ -197,7 +228,9 @@ internal static class TapeBrowser
         Directory.CreateDirectory(dir);
         string target = Path.Combine(dir, Path.GetFileName(source));
         if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return target;
-        if (!File.Exists(target) || new FileInfo(target).Length != new FileInfo(source).Length)
+        // An in-progress tape keeps its name while the run goes on, so an older copy of it is always replaced.
+        bool inProgress = source.EndsWith(InProgressSuffix, StringComparison.OrdinalIgnoreCase);
+        if (inProgress || !File.Exists(target) || new FileInfo(target).Length != new FileInfo(source).Length)
         {
             using var input = new FileStream(source, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite);
             using var output = new FileStream(target, FileMode.Create, System.IO.FileAccess.Write);

@@ -1,0 +1,98 @@
+# Plan: replaying co-op runs
+
+Status on 2026-11-29: nothing is built. SPGN Replay 0.5.0 refuses multiplayer tapes and journals. This note records
+what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
+**Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
+
+## Recordings
+
+The `.spgn` tape drives the replay. A Spire Codex v10 journal is for cross-checking: it records a teammate's combat
+inputs only as their effects (play, hit, draw rows tagged `mine:false`), and its `peer_msg` rows are in arrival order,
+so it cannot drive teammates (confirmed with the Codex session, 2026-11-29).
+
+All recorded on v0.114.0, host side, by SpgnRecorder co-op build 386346d (branch `claude/spgn-coop-capture-75c48f`,
+local only). Copies: `C:\Users\jacob\Development\coop-test-captures-20261127\run1..run4`.
+
+| Run | Players | Tape | Journal (v10) | Use |
+| --- | --- | --- | --- | --- |
+| XR89EH8MLT1J | 2 (Ironclad host, Silent) | abandoned f11, 1 save and quit, 17 kind-13 | yes, before 3c668e1 | first target: short, kind 13 matched field by field against the journal |
+| 4G3Q4R4AM4TA | 2 (Ironclad, Silent) | abandoned f11, 2 save and quits, 20 kind-13 | yes, before e569f5a | save and quit in co-op |
+| ULVJWWA3VLAL | 3 (Silent, Defect, Fool) | win f45, 216 kind-13 | yes, build e569f5a, before 6caf051 and 9eb3357 | full run, 3 players |
+| A9AG619MXV6L | 2, joiner side | none | yes, before 9555e48 only | journal only |
+| 38CBQLMJ31XH, MTL5GLDY9GEF | 2 | none | v9 (no teammate data) | not replayable |
+
+Tape quirks to handle (confirmed by the recorder session on these tapes):
+- A pick the game refuses (full potion belt) is still a claim; the player then discards and picks again. Seen 9
+  times on ULVJWWA3VLAL, for the host too. Replaying in order reproduces the refusal.
+- A teammate's event options and shared-event votes are only in kind-13 records.
+- A teammate's reward claims can come after the host's room-exit boundary.
+- Turn-start boundaries carry no per-player state.
+- Records after the last room entry before a resume are a discarded attempt (as in single player).
+- Not seen yet: a deferred kind-13 record (key 6), a teammate's card removal at a shop, a joiner-side tape.
+
+Journal defects to expect when cross-checking (from the Codex session): ULVJWWA3VLAL has 10 card-reward skips with
+`decision_id` 0, reads the win as three player deaths at 0 hp after The Architect, and has no `decision_id` on
+teammates' event acquires; XR89EH8MLT1J and 4G3Q4R4AM4TA predate fixes to reward linking and to `final_players`
+after save and quit.
+
+## What the game offers (confirmed, v0.114.0 decompile)
+
+The game has its own multiplayer combat replay, reachable from a debug scene (`NMultiplayerTest.RunReplay`):
+- `RunManager.SetUpReplay(RunState, CombatReplay, playerIdToLoad)` sets up a run with every player under a
+  `NetReplayGameService` (`NetGameType.Replay`) and shows the UI of `playerIdToLoad`. That service is always
+  connected, sends nothing, and ignores message-handler registration.
+- The replay loop builds each recorded action for its owner (`action.ToGameAction(runState.GetPlayer(id))`) and
+  enqueues it with `ActionQueueSet.EnqueueWithoutSynchronizing`. Before a combat action it waits while the enemy side
+  is acting; after an end turn it awaits `ActionExecutor.FinishedExecutingActions()`. Hook actions go through
+  `ActionQueueSynchronizer.GetHookActionForId`, resumes through `ActionQueueSet.ResumeActionWithoutSynchronizing`.
+- Player choices are handed over with `PlayerChoiceSynchronizer.ReceiveReplayChoice(player, choiceId, result)`. In
+  replay mode the game does not ask the local player for card selections either (`CardSelectCmd.ShouldSelectLocalCard`),
+  so every player's choices come from the recording, not from SPGN Replay's `CardSelectorStack` hook.
+- `CombatStateSynchronizer.IsDisabled = true` turns off state sync; `StateDiverged` returns early in replay mode.
+- `IsSingleplayerOrFakeMultiplayer` is false in replay mode, so ending a turn waits for every player's end turn.
+- Tape action records already carry their `Owner` (key 3).
+- Out of combat, teammates' inputs are network messages. The synchronizers register through
+  `RunLocationTargetedMessageBuffer` (events, rest sites, rewards, reward sets, merchant, treasure chest, Crystal
+  Sphere), which keeps its own handler list and buffers a message until the player reaches its room; its private
+  `HandleMessage<T>(message, senderId)` is the entry point. `NetReplayGameService` drops these messages, so the
+  replayer has to call that entry point with each kind-13 record, decoded by type name.
+- `SetUpTest(RunState, INetGameService, ...)` starts a brand-new run (`InitializeNewRun`) with any net service. It is
+  meant for the test project.
+
+Not answered by reading (inferred, to check in the game):
+- Whether a new run can be started from a seed under `NetReplayGameService` (through `SetUpTest`, or by building a
+  `RunState` with the recorded players and calling the same setup steps as `SetUpReplay`), and whether the map,
+  Neow and the first room load as in a hosted run.
+- Whether map votes, treasure picks and act changes resolve with every player's recorded vote action.
+- Whether calling `HandleMessage<T>` from outside the receive path keeps the ordering the live game had.
+
+## Steps
+
+1. **Reader.** Port the recorder branch's reader changes into `src/Spgn` by hand (the copies have diverged):
+   kind 13 `NetMessageRecord`, `BoundaryRecord.PlayerStates` (key 12), owners on RewardClaim, ShopBuy and
+   RestOption, `action_resumed` aux records. `spgn-info` shows owners and decodes kind 13. Tests on the three tapes:
+   every kind-13 record decodes with the game's type, every action and choice decodes, every owner is a player of the
+   run.
+2. **Script.** Steps carry their player. Single-player behaviour stays as it is; in co-op, teammates' records become
+   inputs of their owner instead of being skipped. Boundary checks compare each player's key-12 state. The Lord's
+   Parasol, Blitz and save-and-quit rules apply per player.
+3. **In-game spike (needs the user).** Start a 2-player replay-mode run from XR89EH8MLT1J's seed and characters.
+   Check that the map and Neow load. Enqueue one recorded action for each player. Hand one recorded
+   `RewardSelectedMessage` to the message buffer and watch the teammate's reward resolve. This decides whether the
+   approach works; stop and rethink if it does not.
+4. **Combat for every player.** Actions with `EnqueueWithoutSynchronizing` by owner, choices with
+   `ReceiveReplayChoice`, hook and resume records as the game's loop does. Check combat starts, turns and combat ends
+   against the tape.
+5. **Out of combat.** The local player keeps today's paths where replay mode allows them. Map votes and treasure
+   picks are each player's actions. Rewards, shops, rest sites, events, shared-event votes and Crystal Sphere for
+   teammates come from kind-13 records through the message buffer. Includes the refused-pick and late-claim quirks.
+6. **Save and quit, deaths, revivals** on 4G3Q4R4AM4TA and ULVJWWA3VLAL, then the full 3-player win.
+7. **UI.** Pick which player's view to show (the recording's local player by default); report divergences per player.
+8. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals
+   to cross-check tapes (decks, shops, final players). Driving a co-op replay from a journal alone is not planned.
+
+## Open dependencies
+- The recorder's co-op branch (`claude/spgn-coop-capture-75c48f`, commits 386346d and 51aa6ed) is local only. Its
+  format is not frozen; step 1 should follow its `docs/FORMAT.md` "Co-op" section.
+- Spire Codex v10 is PR #45, open at 9555e48. `docs/replay-journal-v10.md` there is the format until it merges.
+- A joiner-side tape would test that the replay works from a recording made by the joining player.

@@ -116,8 +116,19 @@ check that the driver reproduces one combat, not a run recording.
 ## Later formats (asked for on 2026-11-29)
 - **Spire Codex v10 journals** with the action stream (`action`, `hook_action`, action-resume and `choice` rows),
   once a journal with them exists: an importer that feeds the same co-op driver as a tape.
-- **In-progress `.spgn` tapes** (requested from spgn-recorder): replay up to the resume point and stop there. Format
-  (result value, file name, end marker) to be settled with the recorder session.
+- **In-progress `.spgn` tapes:** built in spgn-recorder c617d78 (local, not pushed; installed, not yet tried in the
+  game). Format, as the recorder session settled it:
+  - file `tapes\<journal name>_inprogress.spgn` (seed, character of slot 0, mode, ascension, version), one name for
+    the whole run, rewritten after every room entry and on save and quit, removed when the final tape is written;
+  - header result 7.1 = 3 `InProgress`; floor and act are the resume point's;
+  - integrity key 9.8 = the anchor of the last room-entry boundary (absent before the first room entry). Anchors are
+    not unique, so the resume point is the last RoomEnter boundary with that anchor (after a resume, the echoed one);
+  - nothing is cut: records after the resume point stay as context.
+
+  Replayer work (not done): `TapeResult.InProgress`, `TapeHeader.ResumeAnchor`, `ReplayScript.MarkInProgressTail`
+  (records after the resume point become Discarded), list `_inprogress.spgn` files in the tape browser marked in
+  progress, and end the replay at the resume point with a message that the run continues from there. Works for
+  single-player tapes as well as co-op ones.
 
 ## Open dependencies
 - The recorder's co-op branch (`claude/spgn-coop-capture-75c48f`, commits 386346d and 51aa6ed) is local only. Its

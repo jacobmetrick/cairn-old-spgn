@@ -18,7 +18,7 @@ local only). Copies: `C:\Users\jacob\Development\coop-test-captures-20261127\run
 | XR89EH8MLT1J | 2 (Ironclad host, Silent) | abandoned f11, 1 save and quit, 17 kind-13 | yes, before 3c668e1 | first target: short, kind 13 matched field by field against the journal |
 | 4G3Q4R4AM4TA | 2 (Ironclad, Silent) | abandoned f11, 2 save and quits, 20 kind-13 | yes, before e569f5a | save and quit in co-op |
 | ULVJWWA3VLAL | 3 (Silent, Defect, Fool) | win f45, 216 kind-13 | yes, build e569f5a, before 6caf051 and 9eb3357 | full run, 3 players |
-| A9AG619MXV6L | 2, joiner side | none | yes, before 9555e48 only | journal only |
+| A9AG619MXV6L | 2, joiner side (Silent, slot 1) | no finished tape: saved and quit, so only SpgnRecorder's in-progress `.journal` | yes, before 9555e48 only | the only joiner-side recording; also has both sides' `latest.mcr` |
 | 38CBQLMJ31XH, MTL5GLDY9GEF | 2 | none | v9 (no teammate data) | not replayable |
 
 Tape quirks to handle (confirmed by the recorder session on these tapes):
@@ -89,7 +89,14 @@ Not answered by reading (inferred, to check in the game):
 6. **Save and quit, deaths, revivals** on 4G3Q4R4AM4TA and ULVJWWA3VLAL, then the full 3-player win.
 7. **UI.** Pick which player's view to show (the recording's local player by default); report divergences per player.
 8. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals
-   to cross-check tapes (decks, shops, final players). Driving a co-op replay from a journal alone is not planned.
+   to cross-check tapes (decks, shops, final players). On 2026-11-29 the Codex session started adding an action stream
+   to v10 before the PR merges: `action`, `hook_action`, action-resume and `choice` rows for every player, for the
+   whole run, with the game's IDs, mirroring the game's own `CombatReplayEvent`s. Once a journal with them exists, a
+   journal can drive a co-op replay through the same driver as a tape (steps 4 and 5).
+
+The game's `latest.mcr` (a `CombatReplay`, written by `RunManager`) holds only the latest combat: `RecordInitialState`
+clears its events at every room entry and events are recorded only during combat (confirmed). It is a reference, and a
+check that the driver reproduces one combat, not a run recording.
 
 ## Open dependencies
 - The recorder's co-op branch (`claude/spgn-coop-capture-75c48f`, commits 386346d and 51aa6ed) is local only. Its

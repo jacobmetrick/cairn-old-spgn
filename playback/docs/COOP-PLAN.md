@@ -1,6 +1,7 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-29: nothing is built. SPGN Replay 0.5.0 refuses multiplayer tapes and journals. This note records
+Status on 2026-11-29: step 1 (the co-op tape reader) is done; replay is not built. SPGN Replay still refuses multiplayer
+tapes and journals at replay start. This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
 
@@ -81,11 +82,12 @@ Not answered by reading (inferred, to check in the game):
 
 ## Steps
 
-1. **Reader.** Port the recorder branch's reader changes into `src/Spgn` by hand (the copies have diverged):
+1. **Reader (done 2026-11-29).** Port the recorder branch's reader changes into `src/Spgn` by hand (the copies have diverged):
    kind 13 `NetMessageRecord`, `BoundaryRecord.PlayerStates` (key 12), owners on RewardClaim, ShopBuy and
    RestOption, `action_resumed` aux records. `spgn-info` shows owners and decodes kind 13. Tests on the three tapes:
    every kind-13 record decodes with the game's type, every action and choice decodes, every owner is a player of the
-   run.
+   run. Done: `SpgnTape.PlayerIds` and `LocalPlayerId`, `TapeDecoder.DecodeMessages`, `spgn-info` player list and
+   `[pN]` owner tags, `CoopTapeTests` (all 253 messages decode on v0.114.0). See `docs/FORMAT.md`, "Co-op tapes".
 2. **Script.** Steps carry their player. Single-player behaviour stays as it is; in co-op, teammates' records become
    inputs of their owner instead of being skipped. Boundary checks compare each player's key-12 state. The Lord's
    Parasol, Blitz and save-and-quit rules apply per player.
@@ -110,6 +112,12 @@ Not answered by reading (inferred, to check in the game):
 The game's `latest.mcr` (a `CombatReplay`, written by `RunManager`) holds only the latest combat: `RecordInitialState`
 clears its events at every room entry and events are recorded only during combat (confirmed). It is a reference, and a
 check that the driver reproduces one combat, not a run recording.
+
+## Later formats (asked for on 2026-11-29)
+- **Spire Codex v10 journals** with the action stream (`action`, `hook_action`, action-resume and `choice` rows),
+  once a journal with them exists: an importer that feeds the same co-op driver as a tape.
+- **In-progress `.spgn` tapes** (requested from spgn-recorder): replay up to the resume point and stop there. Format
+  (result value, file name, end marker) to be settled with the recorder session.
 
 ## Open dependencies
 - The recorder's co-op branch (`claude/spgn-coop-capture-75c48f`, commits 386346d and 51aa6ed) is local only. Its

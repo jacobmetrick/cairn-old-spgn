@@ -21,3 +21,24 @@ records, then a trailing CRC-32C of all preceding bytes. `SpgnTape.Parse` checks
 - **Game mode numbering changed.** v0.111 tapes record standard runs as 1 and the Sealed Deck custom runs as 3. v0.113 has `None, Standard, Daily, Dread, Blitz` plus a separate custom flag. Reading 3 as "custom" on v0.111 is inferred from these tapes.
 - **No act order on tapes.** The replayer reads it from the matching run-history `.run` file (read-only) and otherwise falls back to the game's own embark generation.
 - **Boundary events.** Spirebird writes boundaries from `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered` and `CombatManager.CombatSetUp/CombatEnded/TurnStarted`. The replayer snapshots state inside the same events.
+
+## Co-op tapes (spgn-recorder extensions)
+spgn-recorder's co-op build (386346d, branch `claude/spgn-coop-capture-75c48f` of spgn-recorder, documented in its
+`docs/FORMAT.md`, "Co-op") adds to the format. The reader here was ported from that commit by hand:
+- **Kind 13, `NetMessageRecord`:** a teammate's network message: sender net ID (key 2), message class name (3), the
+  message's own `PacketWriter` payload (4), the build's type ID (5, prefer the name), deferred flag (6).
+- **Boundary key 12, `PlayerStates`:** a state anchor per player, keyed by net ID. Key 9 stays the local player's.
+- **Owner keys:** RewardClaim key 9, ShopBuy key 8, RestOption key 5 (null on tapes without them).
+- **Aux `action_resumed`** and aux keys 8–10 (game action ID, hook ID, action type).
+
+Confirmed on XR89EH8MLT1J, 4G3Q4R4AM4TA and ULVJWWA3VLAL (tests in `CoopTapeTests`):
+- Every action, choice, claim, purchase and rest option has an owner that is a player of the run.
+- Every kind-13 record comes from a teammate, never from the local player. All 253 decode with the installed
+  v0.114.0 game's own message types (`TapeDecoder.DecodeMessages`), by type name, with under 8 bits left over.
+- Every boundary with a local anchor has a key-12 state for every player, and the local entry equals key 9.
+  Turn starts have none.
+- `SpgnTape.PlayerIds` takes the players in the order the first boundary lists them; on all three tapes that order
+  matches the header's character list, so it is taken as the slot order (inferred). `LocalPlayerId` is the player
+  whose key-12 state equals key 9 at every anchored boundary; on all three it is slot 0, the host.
+- The replay script classifies kind 13 and `action_resumed` as information. A multiplayer tape is still refused at
+  replay start; replaying co-op is planned in `docs/COOP-PLAN.md`.

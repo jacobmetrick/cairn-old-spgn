@@ -93,6 +93,17 @@ internal sealed class DecodedAction
     public bool Ok => Action != null && Error == null;
 }
 
+/// <summary>A teammate's network message (kind 13) decoded into the running game's <see cref="INetMessage"/> type.</summary>
+internal sealed class DecodedMessage
+{
+    public required NetMessageRecord Record { get; init; }
+    public INetMessage? Message { get; init; }
+    public string? Error { get; init; }
+    /// <summary>Unread bits after decoding; 8 or more suggests the payload layout changed between builds.</summary>
+    public int LeftoverBits { get; init; }
+    public bool Ok => Message != null && Error == null;
+}
+
 internal sealed class DecodedChoice
 {
     public required ChoiceRecord Record { get; init; }
@@ -134,6 +145,60 @@ internal static class TapeDecoder
             }
         }
         return (actions, choices);
+    }
+
+    private static Dictionary<string, Type>? _messageTypesByName;
+
+    /// <summary>Net message types by name (the game's and loaded mods'). Message type IDs shift between builds, names do not.</summary>
+    public static IReadOnlyDictionary<string, Type> MessageTypesByName =>
+        _messageTypesByName ??= typeof(INetMessage).Assembly.GetTypes()
+            .Concat(SafeModMessageTypes())
+            .Where(t => !t.IsAbstract && !t.IsInterface && typeof(INetMessage).IsAssignableFrom(t))
+            .GroupBy(t => t.Name)
+            .ToDictionary(g => g.Key, g => g.First());
+
+    private static IEnumerable<Type> SafeModMessageTypes()
+    {
+        try { return ReflectionHelper.GetSubtypesInMods<INetMessage>(); }
+        catch { return Array.Empty<Type>(); }
+    }
+
+    /// <summary>Decodes every teammate message (kind 13) on a co-op tape with the game's own message types.</summary>
+    public static List<DecodedMessage> DecodeMessages(SpgnTape tape)
+    {
+        var messages = new List<DecodedMessage>();
+        if (tape.NetIds == null)
+            throw new InvalidDataException("The tape has no net-ID table (record kind 11), so its payloads cannot be decoded.");
+        using (new TapeIdScope(tape.NetIds))
+            foreach (var record in tape.Records.OfType<NetMessageRecord>())
+                messages.Add(DecodeMessage(record));
+        return messages;
+    }
+
+    /// <summary>Decodes one message. Call inside a <see cref="TapeIdScope"/>.</summary>
+    public static DecodedMessage DecodeMessage(NetMessageRecord record)
+    {
+        if (!MessageTypesByName.TryGetValue(record.TypeName, out var type))
+            return new DecodedMessage { Record = record, Error = $"This game build has no message type {record.TypeName}." };
+        try
+        {
+            var message = (INetMessage)Activator.CreateInstance(type)!;
+            var reader = new PacketReader();
+            reader.Reset(record.Payload);
+            message.Deserialize(reader);
+            int leftover = record.Payload.Length * 8 - reader.BitPosition;
+            return new DecodedMessage
+            {
+                Record = record,
+                Message = message,
+                LeftoverBits = leftover,
+                Error = leftover < 0 ? $"Read {-leftover} bits past the end of the payload." : null,
+            };
+        }
+        catch (Exception ex)
+        {
+            return new DecodedMessage { Record = record, Error = $"{ex.GetType().Name}: {ex.Message}" };
+        }
     }
 
     /// <summary>Decodes one action. Call inside a <see cref="TapeIdScope"/>.</summary>

@@ -146,10 +146,10 @@ journal in `tapes/` that has its tape beside it. The v0.114 decoding test needs 
   `src/Spgn/Codex`: Spire Codex journal reader and script builder.
 - `src/SpgnReplay`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, Spire Codex
   driver (`CodexDriver.cs`), overlay, tape browser.
-- `tests/SpgnReplay.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, and
-  decoding tests against the installed `sts2.dll`.
+- `tests/SpgnReplay.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, co-op tape
+  tests (`CoopTapeTests`: XR89EH8MLT1J, 4G3Q4R4AM4TA, ULVJWWA3VLAL), and decoding tests against the installed `sts2.dll`.
 - `tools/spgn-info`: command-line tape and journal inspector.
-- `docs/`: format notes and the step-back and old-build plan.
+- `docs/`: format notes, the step-back and old-build plan, and the co-op replay plan (`COOP-PLAN.md`).
 
 ## Credits
 The format description comes from studying Spirebird Stats tapes (no Spirebird code is included; Spirebird has no license).

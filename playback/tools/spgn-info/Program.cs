@@ -44,11 +44,30 @@ if (args.Contains("--summary"))
     foreach (var g in tape.Records.OfType<ActionRecord>().GroupBy(a => a.TypeName)) Console.WriteLine($"  action {g.Key}: {g.Count()}");
     foreach (var g in tape.Records.OfType<AuxRecord>().GroupBy(a => a.AuxType)) Console.WriteLine($"  aux {g.Key}: {g.Count()}");
     foreach (var g in tape.Records.OfType<ChoiceRecord>().GroupBy(a => a.ChoiceType)) Console.WriteLine($"  choice type {g.Key}: {g.Count()}");
+    foreach (var g in tape.Records.OfType<NetMessageRecord>().GroupBy(m => m.TypeName)) Console.WriteLine($"  message {g.Key}: {g.Count()}");
 }
+bool coop = tape.PlayerIds.Count > 1;
+if (coop)
+    for (int i = 0; i < tape.PlayerIds.Count; i++)
+        Console.WriteLine($"Player p{i}: {tape.PlayerIds[i]} {h.RunParams.Characters.ElementAtOrDefault(i)}" + (tape.PlayerIds[i] == tape.LocalPlayerId ? " (local, recorded this tape)" : ""));
 if (args.Contains("--records"))
 {
     bool checksums = args.Contains("--checksums");
     foreach (var r in tape.Records)
-        if (checksums || r is not ChecksumRecord) Console.WriteLine(r);
+        if (checksums || r is not ChecksumRecord) Console.WriteLine(coop && OwnerOf(r) is { } o ? $"{r} [p{tape.SlotOf(o)}]" : r.ToString());
 }
 return 0;
+
+// The player a record belongs to, on co-op tapes: actions, choices and aux by key 3; claims, purchases and rest options
+// by their spgn-recorder owner keys; a teammate's message by its sender.
+static ulong? OwnerOf(TapeRecord r) => r switch
+{
+    ActionRecord a => a.Owner,
+    ChoiceRecord c => c.Owner,
+    AuxRecord x => x.Owner,
+    RewardClaimRecord rc => rc.Owner,
+    ShopBuyRecord sb => sb.Owner,
+    RestOptionRecord ro => ro.Owner,
+    NetMessageRecord m => m.Sender,
+    _ => null,
+};

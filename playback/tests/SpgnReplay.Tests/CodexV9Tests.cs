@@ -67,7 +67,9 @@ public class CodexV9Tests
         int checkedPairs = 0;
         foreach (string path in Directory.GetFiles(TestTapes.Directory, "*.jsonl"))
         {
-            var journal = CodexJournal.Load(path);
+            CodexJournal journal;
+            try { journal = CodexJournal.Load(path); }
+            catch (NotSupportedException) { continue; } // v10 co-op journals copied for other tests
             if (journal.ReplayVersion != 9 || journal.PlayerCount > 1 || TestTapes.Find(journal.Seed) is not { } tapePath) continue;
             checkedPairs++;
             var codex = CodexScript.Build(journal);

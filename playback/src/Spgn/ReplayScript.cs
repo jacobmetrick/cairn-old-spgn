@@ -53,6 +53,8 @@ public sealed class ReplayScript
         AuxRecord.CardSelect,
         AuxRecord.RewardObtained,
         AuxRecord.RewardSkipped,
+        // spgn-recorder extension: the resume follows from the choice record before it.
+        AuxRecord.ActionResumed,
     };
 
     private ReplayScript(ReplaySource source, SpgnTape? tape, List<ReplayStep> steps)
@@ -213,6 +215,9 @@ public sealed class ReplayScript
         RewardClaimRecord => StepRole.Input,
         ShopBuyRecord => StepRole.Input,
         BoundaryRecord or ChecksumRecord => StepRole.Checkpoint,
+        // A teammate's message (spgn-recorder co-op extension). A replayer that drives every player turns these into
+        // the teammate's inputs itself (docs/COOP-PLAN.md); in the script they are what the teammate did.
+        NetMessageRecord => StepRole.Info,
         _ => StepRole.Info,
     };
 }

@@ -16,7 +16,44 @@ public sealed class SpgnTape
         FormatMajor = formatMajor;
         FormatMinor = formatMinor;
         NetIds = records.OfType<NetIdTableRecord>().FirstOrDefault()?.Table;
+        (PlayerIds, LocalPlayerId) = FindPlayers(records);
     }
+
+    /// <summary>
+    /// The run's players by net ID, in the order the first boundary lists them: the per-player states (key 12, co-op
+    /// tapes from spgn-recorder) or else the per-player RNG counters (key 4). Empty when the tape has neither.
+    /// </summary>
+    public IReadOnlyList<ulong> PlayerIds { get; }
+
+    /// <summary>
+    /// The player whose machine recorded the tape: the one whose key-12 state equals the local anchor (key 9) at every
+    /// boundary that has both. On a single-player tape, the only player. Null when that cannot be told.
+    /// </summary>
+    public ulong? LocalPlayerId { get; }
+
+    /// <summary>The player's position in <see cref="PlayerIds"/> (its slot, inferred from the order), or -1.</summary>
+    public int SlotOf(ulong? netId) => netId is { } id ? PlayerIds.ToList().IndexOf(id) : -1;
+
+    private static (IReadOnlyList<ulong>, ulong?) FindPlayers(IReadOnlyList<TapeRecord> records)
+    {
+        var boundaries = records.OfType<BoundaryRecord>().ToList();
+        var ids = boundaries.FirstOrDefault(b => b.PlayerStates is { Count: > 0 })?.PlayerStates!.Keys.ToList()
+            ?? boundaries.FirstOrDefault(b => b.PlayerRng is { Count: > 0 })?.PlayerRng!.Keys.ToList()
+            ?? new List<ulong>();
+        if (ids.Count == 1) return (ids, ids[0]);
+        var candidates = new HashSet<ulong>(ids);
+        bool compared = false;
+        foreach (var b in boundaries)
+        {
+            if (b.State is not { } local || b.PlayerStates is not { Count: > 1 } states) continue;
+            compared = true;
+            candidates.RemoveWhere(id => !states.TryGetValue(id, out var s) || !SameAnchor(s, local));
+        }
+        return (ids, compared && candidates.Count == 1 ? candidates.First() : null);
+    }
+
+    private static bool SameAnchor(StateAnchor a, StateAnchor b) =>
+        a.Hp == b.Hp && a.MaxHp == b.MaxHp && a.Gold == b.Gold && a.DeckCrc == b.DeckCrc && a.RelicCount == b.RelicCount;
 
     public TapeHeader Header { get; }
 

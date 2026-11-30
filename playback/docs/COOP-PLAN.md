@@ -158,9 +158,12 @@ purchases labelled player 0) and Spire Codex co-op journals.
    own profile in the lobby; the run-wide `RunState.UnlockState` is their union). The Fool's Scroll Boxes bundle came
    out as Wah Touch, Ki Whip, Quiver in the replay and Wah Touch, Ki Hop, Quiver in the run: the Fool's pool depends
    on which of the Fool 2, 5 and 7 epochs that player had revealed. Neither the tape, the run history nor the Spire
-   Codex journal (one merged `unlock_state`) records each player's unlocks, so the replay gives every player the
+   Codex journal (one `unlock_state`, the local player's) recorded each player's unlocks, so the replay gave every player the
    current profile's. The fix is in the recorder: the host's lobby has every player's `unlockState` at run start.
-   Until tapes carry it, co-op replays match only when the players' unlocks agree with the replaying profile.
+   Since 0.7.8 the replay gives each player the unlocks the tape records for them (Cairn extension E9, Cairn Recorder
+   branch claude/player-unlocks, not yet in a recorded tape), and otherwise the merged unlocks of header keys 104-106
+   (exact in single player; the union in co-op). ULVJWWA3VLAL predates E9 and its union has every Fool epoch, so it
+   still diverges at Neow; it needs a re-recording.
    Not tried yet: a 3-player run past that point, deaths and revivals, a played run end (victory).
 5. **UI.** The view is the recording player's; the overlay tags each record with its player. Choosing another
    player's view is not built.

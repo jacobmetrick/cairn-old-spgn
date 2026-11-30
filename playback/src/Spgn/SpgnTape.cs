@@ -160,6 +160,8 @@ public sealed class TapeHeader
         GitCommit = raw.String(101) ?? "";
         LockedEpochs = raw.Strings(104);
         UnseenEncounters = raw.Strings(105);
+        FirstRunProfile = raw.Bool(106) ?? false;
+        PlayerUnlocks = ours ? TapePlayerUnlocks.ReadMap(raw.Map(120)) : new Dictionary<ulong, TapePlayerUnlocks>();
     }
 
     public CborMap Raw { get; }
@@ -194,8 +196,38 @@ public sealed class TapeHeader
     public long? ResumeAnchor { get; }
     public uint ModelIdHash { get; }
     public string GitCommit { get; }
+    /// <summary>
+    /// Key 104: epochs not in the run's merged unlock state (core 4.5). In single player that is the player's own
+    /// state; in co-op the union of every player's. Present only when non-empty.
+    /// </summary>
     public IReadOnlyList<string> LockedEpochs { get; }
+    /// <summary>Key 105: encounters not seen in the run's merged unlock state, as key 104.</summary>
     public IReadOnlyList<string> UnseenEncounters { get; }
+    /// <summary>Key 106: the merged unlock state's number of runs is 0.</summary>
+    public bool FirstRunProfile { get; }
+    /// <summary>
+    /// Cairn extension E9 (header key 120): each player's own unlocks, keyed by net ID. Empty on tapes without it.
+    /// Ported by hand from Cairn Recorder branch claude/player-unlocks.
+    /// </summary>
+    public IReadOnlyDictionary<ulong, TapePlayerUnlocks> PlayerUnlocks { get; }
+}
+
+/// <summary>A player's unlocks at the start of the run, in the shape of the game's <c>SerializableUnlockState</c>.</summary>
+public sealed record TapePlayerUnlocks(IReadOnlyList<string> UnlockedEpochs, IReadOnlyList<string> EncountersSeen, int NumberOfRuns)
+{
+    public static IReadOnlyDictionary<ulong, TapePlayerUnlocks> ReadMap(CborMap? raw)
+    {
+        var result = new Dictionary<ulong, TapePlayerUnlocks>();
+        if (raw == null) return result;
+        foreach (var (k, v) in raw.Raw)
+        {
+            ulong? id = k switch { long l when l >= 0 => (ulong)l, ulong u => u, _ => null };
+            if (id == null || v is not Dictionary<object, object?> d) continue;
+            var m = new CborMap(d);
+            result[id.Value] = new TapePlayerUnlocks(m.Strings(1), m.Strings(2), m.Int(3) ?? 0);
+        }
+        return result;
+    }
 }
 
 /// <summary>

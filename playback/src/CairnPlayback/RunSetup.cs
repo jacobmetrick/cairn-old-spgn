@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Unlocks;
 using Spgn;
 
 namespace CairnPlayback;
@@ -24,6 +25,8 @@ internal sealed class RunPlan
     /// <summary>Co-op: the recording player, whom the replay shows and drives through the UI.</summary>
     public ulong LocalPlayerId { get; init; } = RunSetup.SingleplayerNetId;
     public bool IsCoop => PlayerIds.Count > 1;
+    /// <summary>Each player's unlocks, in slot order (one entry in single player); see <see cref="RunUnlocks"/>.</summary>
+    public required List<MegaCrit.Sts2.Core.Unlocks.UnlockState> PlayerUnlocks { get; init; }
     public required int Ascension { get; init; }
     public required GameMode GameMode { get; init; }
     public required bool IsCustom { get; init; }
@@ -75,15 +78,15 @@ internal static class RunSetup
         if (SpirebirdResetPolicy.From(source.Mods) is { } resetPolicy)
             notes.Add(resetPolicy.Describe());
 
-        var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();
-        notes.Add("Unlock state comes from your current profile, not from the time of recording (the recording does not store it). Card, relic and event pools can differ if you unlocked content since."
-            + (multiplayer ? " In co-op every player gets your profile's unlocks; in the recorded run each player brought their own." : ""));
+        var playerIds = multiplayer ? script.PlayerIds : new[] { SingleplayerNetId };
+        var playerUnlocks = RunUnlocks.For(script, playerIds, notes);
 
         var acts = FindActsInRunHistory(source.Seed, notes);
         if (acts == null)
         {
+            // The lobby picks the acts from the union of every player's unlocks (StartRunLobby.GetUnlockState).
             var rng = new Rng(StringHelper.GetDeterministicHashCode(source.Seed), "act_selection");
-            acts = ActModel.GetRandomList(rng, unlocks, isMultiplayer: multiplayer).ToList();
+            acts = ActModel.GetRandomList(rng, new UnlockState(playerUnlocks), isMultiplayer: multiplayer).ToList();
             notes.Add("Act order: no run-history file found for this seed, so the acts were generated the way the game does at embark. This can differ from the recorded run.");
         }
 
@@ -94,6 +97,7 @@ internal static class RunSetup
             Characters = characters,
             PlayerIds = multiplayer ? script.PlayerIds : Array.Empty<ulong>(),
             LocalPlayerId = multiplayer ? script.LocalPlayerId!.Value : SingleplayerNetId,
+            PlayerUnlocks = playerUnlocks,
             Ascension = source.Ascension,
             GameMode = mode,
             IsCustom = isCustom,
@@ -210,9 +214,8 @@ internal static class RunSetup
     /// <summary>Starts the run without saving: no current-run save, run history, progress or achievements.</summary>
     public static Task<RunState> Start(RunPlan plan)
     {
-        var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();
-        if (plan.IsCoop) return StartCoop(plan, unlocks);
-        var player = Player.CreateForNewRun(plan.Character, unlocks, SingleplayerNetId);
+        if (plan.IsCoop) return StartCoop(plan);
+        var player = Player.CreateForNewRun(plan.Character, plan.PlayerUnlocks[0], SingleplayerNetId);
         return NGame.Instance!.StartNewSingleplayerRun(
             player, shouldSave: false, plan.Acts, plan.Modifiers, plan.Seed, plan.GameMode, plan.IsCustom, plan.Ascension);
     }
@@ -226,9 +229,9 @@ internal static class RunSetup
     /// <c>SetUpNewMultiplayer</c> (which needs a Steam lobby): the same set-up plus <c>GenerateRooms</c>, with combat
     /// state sync off (there are no peers to sync with).
     /// </summary>
-    private static async Task<RunState> StartCoop(RunPlan plan, MegaCrit.Sts2.Core.Unlocks.UnlockState unlocks)
+    private static async Task<RunState> StartCoop(RunPlan plan)
     {
-        var players = plan.PlayerIds.Select((id, slot) => Player.CreateForNewRun(plan.Characters[slot], unlocks, id)).ToList();
+        var players = plan.PlayerIds.Select((id, slot) => Player.CreateForNewRun(plan.Characters[slot], plan.PlayerUnlocks[slot], id)).ToList();
         var state = RunState.CreateForNewRun(players, plan.Acts.Select(a => a.ToMutable()).ToList(), plan.Modifiers,
             plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);
         var service = new ReplayHostService(plan.LocalPlayerId);

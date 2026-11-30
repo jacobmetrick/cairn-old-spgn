@@ -36,16 +36,16 @@ public class DiffToolTests
         var ours = Rebuild(tape,
             h =>
             {
-                h[6L] = new List<object?> { "spgn-recorder", "0.1.0" };
+                h[6L] = new List<object?> { Recorder.Name, Recorder.Version };
                 var integrity = new Dictionary<object, object?>((Dictionary<object, object?>)h[9L]!) { [7L] = false, [2L] = 1L };
                 h[9L] = integrity;
             },
             records =>
             {
-                records[0][6L] = new List<object?> { "spgn-recorder", "0.1.0" };
+                records[0][6L] = new List<object?> { Recorder.Name, Recorder.Version };
                 records[0][8L] = 123L;
                 string text = (string)records[1][2L]!;
-                records[1][2L] = "# spgn-recorder 0.1.0 net-id table" + text[text.IndexOf('\n')..];
+                records[1][2L] = $"# {Recorder.Name} {Recorder.Version} net-id table" + text[text.IndexOf('\n')..];
                 return records;
             });
         var result = TapeComparer.Compare(tape, ours);

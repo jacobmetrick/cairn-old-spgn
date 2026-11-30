@@ -74,7 +74,14 @@ public sealed class PreambleInfo
 /// <summary>Recorder identity written to the preamble and header key 6.</summary>
 public static class Recorder
 {
-    public const string Name = "spgn-recorder";
+    public const string Name = "cairn-recorder";
+
+    /// <summary>Names this recorder wrote in key 6 before: tapes written up to commit c617d78 say "spgn-recorder".</summary>
+    public static readonly IReadOnlyList<string> FormerNames = new[] { "spgn-recorder" };
+
+    /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
+    public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
+
     public const string Version = "0.1.0";
 
     /// <summary>

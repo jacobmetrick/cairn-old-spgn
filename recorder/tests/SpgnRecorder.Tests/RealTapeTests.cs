@@ -90,7 +90,7 @@ public class RealTapeTests
             var journal = JournalReader.Read(tape.Records.SelectMany(r => CborEncoder.Encode(r.Raw.Raw)).ToArray());
             var summary = JournalSummary.Of(journal);
             Assert.Equal(tape.Header.Sessions, summary.Sessions);
-            if (tape.Header.Raw.List(6)?.FirstOrDefault() as string == Recorder.Name)
+            if (Recorder.IsOwnName(tape.Header.Raw.List(6)?.FirstOrDefault() as string))
                 Assert.Equal(summary.Rollbacks, tape.Header.Rollbacks); // this recorder's own tapes
             else
                 Assert.Equal(0, tape.Header.Rollbacks);

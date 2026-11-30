@@ -17,7 +17,7 @@ public class RealCoopTapeTests
     private static IEnumerable<(string Name, SpgnTape Tape)> OwnCoopTapes() =>
         TestTapes.All()
             .Select(p => (Path.GetFileName(p), SpgnTape.Load(p)))
-            .Where(t => t.Item2.Header.Raw.List(6)?.FirstOrDefault() as string == SpgnWriter.Recorder.Name
+            .Where(t => SpgnWriter.Recorder.IsOwnName(t.Item2.Header.Raw.List(6)?.FirstOrDefault() as string)
                         && t.Item2.Header.RunParams.PlayerCount > 1);
 
     /// <summary>

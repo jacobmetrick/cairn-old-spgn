@@ -120,7 +120,12 @@ as teammate ShopBuy records already were; a replayer that drives one player must
 
 ## Header
 
-Keys 1–7, 9, 100–103 always; 104–106 when present. Key 6 is `["spgn-recorder", "0.1.0"]`.
+Keys 1–7, 9, 100–103 always; 104–106 when present. Key 6 (and preamble key 6) is `["cairn-recorder", "0.1.0"]`.
+Tapes written before the rename (up to commit c617d78, including the three co-op test tapes) say `["spgn-recorder", "0.1.0"]`;
+both names mean this recorder. Spirebird writes `["spirebird-recorder", <version>]`. The numbers this recorder adds
+(record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys) are its own
+extensions; readers should interpret them only when key 6 names this recorder, since another producer could use the
+same numbers for something else.
 **Not written:** 107 (Autoslay).
 
 **Unaudited version** (header 9.7, preamble key 11): `false` for the game builds this recorder is built and checked

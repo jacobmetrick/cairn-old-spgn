@@ -2,7 +2,7 @@ using MegaCrit.Sts2.Core.Entities.Models;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using Spgn;
-using SpgnReplay;
+using CairnPlayback;
 using Xunit;
 
 /// <summary>

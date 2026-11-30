@@ -1,6 +1,6 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-29: step 1 (the co-op tape reader) is done; replay is not built. SPGN Replay still refuses multiplayer
+Status on 2026-11-29: step 1 (the co-op tape reader) is done; replay is not built. Cairn Playback still refuses multiplayer
 tapes and journals at replay start. This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
@@ -61,7 +61,7 @@ The game has its own multiplayer combat replay, reachable from a debug scene (`N
   `ActionQueueSynchronizer.GetHookActionForId`, resumes through `ActionQueueSet.ResumeActionWithoutSynchronizing`.
 - Player choices are handed over with `PlayerChoiceSynchronizer.ReceiveReplayChoice(player, choiceId, result)`. In
   replay mode the game does not ask the local player for card selections either (`CardSelectCmd.ShouldSelectLocalCard`),
-  so every player's choices come from the recording, not from SPGN Replay's `CardSelectorStack` hook.
+  so every player's choices come from the recording, not from Cairn Playback's `CardSelectorStack` hook.
 - `CombatStateSynchronizer.IsDisabled = true` turns off state sync; `StateDiverged` returns early in replay mode.
 - `IsSingleplayerOrFakeMultiplayer` is false in replay mode, so ending a turn waits for every player's end turn.
 - Tape action records already carry their `Owner` (key 3).

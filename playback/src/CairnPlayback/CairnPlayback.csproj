@@ -3,8 +3,8 @@
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>SpgnReplay</AssemblyName>
-    <RootNamespace>SpgnReplay</RootNamespace>
+    <AssemblyName>CairnPlayback</AssemblyName>
+    <RootNamespace>CairnPlayback</RootNamespace>
     <Version>0.5.0</Version>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>

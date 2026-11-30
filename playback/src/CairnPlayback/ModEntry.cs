@@ -2,15 +2,15 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SpgnReplay.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CairnPlayback.Tests")]
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 [ModInitializer(nameof(Initialize))]
 public static class ModEntry
 {
-    public const string HarmonyId = "spgnreplay.SpgnReplay";
-    public const string LogPrefix = "[SPGN Replay]";
+    public const string HarmonyId = "cairnplayback.CairnPlayback";
+    public const string LogPrefix = "[Cairn Playback]";
 
     public static void Initialize()
     {

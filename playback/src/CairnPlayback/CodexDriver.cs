@@ -12,7 +12,7 @@ using Spgn;
 using Spgn.Codex;
 using RewardType = Spgn.RewardType;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>
 /// Performs and checks steps built from a Spire Codex journal. The journal names cards and creatures by its own

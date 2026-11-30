@@ -13,7 +13,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/SpgnReplay/SpgnReplay.csproj" />
+    <ProjectReference Include="../../src/CairnPlayback/CairnPlayback.csproj" />
     <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath></Reference>
     <Reference Include="GodotSharp"><HintPath>$(GameDataPath)/GodotSharp.dll</HintPath></Reference>
     <Reference Include="0Harmony"><HintPath>$(GameDataPath)/0Harmony.dll</HintPath></Reference>

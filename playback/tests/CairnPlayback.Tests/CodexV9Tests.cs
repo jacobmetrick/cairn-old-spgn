@@ -232,7 +232,7 @@ public class CodexV9Tests
 
     private static string WriteJournal(string header)
     {
-        string path = Path.Combine(Path.GetTempPath(), $"spgn-replay-test-{Guid.NewGuid():N}.jsonl");
+        string path = Path.Combine(Path.GetTempPath(), $"cairn-playback-test-{Guid.NewGuid():N}.jsonl");
         File.WriteAllText(path, header + "\n");
         return path;
     }

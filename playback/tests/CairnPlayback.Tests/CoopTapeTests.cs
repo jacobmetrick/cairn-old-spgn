@@ -1,6 +1,6 @@
 using MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync;
 using Spgn;
-using SpgnReplay;
+using CairnPlayback;
 using Xunit;
 
 /// <summary>

@@ -1,6 +1,6 @@
 using Godot;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>
 /// The replay control panel: step counter, current record, status, first divergence, and Step, Play/Pause,
@@ -21,7 +21,7 @@ internal static class ReplayOverlay
         _controller = controller;
         var tree = (SceneTree)Engine.GetMainLoop();
 
-        _layer = new CanvasLayer { Layer = 120, Name = "SpgnReplayOverlay" };
+        _layer = new CanvasLayer { Layer = 120, Name = "CairnPlaybackOverlay" };
         var panel = new PanelContainer
         {
             AnchorLeft = 1, AnchorRight = 1, AnchorTop = 0, AnchorBottom = 0,

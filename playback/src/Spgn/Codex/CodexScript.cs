@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Spgn.Codex;
 
 /// <summary>
-/// Turns a Spire Codex journal into the replay script SPGN Replay runs. Best effort: the journal has fewer
+/// Turns a Spire Codex journal into the replay script Cairn Playback runs. Best effort: the journal has fewer
 /// checkpoints than a .spgn tape (room entries, combat starts with RNG counters and the deck, turn starts and
 /// combat ends), and card and creature references are resolved against the live game at replay time.
 /// </summary>

@@ -1,10 +1,11 @@
-# SPGN Replay
+# Cairn Playback
 
-A Slay the Spire 2 mod that replays a [Spirebird](https://spirebird.com) `.spgn` run tape inside the game.
+A Slay the Spire 2 mod that replays a run inside the game from a `.spgn` tape, written by Cairn Recorder or by
+[Spirebird](https://spirebird.com), or (best effort) from a Spire Codex journal. It was called SPGN Replay before 0.6.0.
 You can step through it one recorded decision at a time or autoplay it at an adjustable speed. It reports the first
 point where the game diverges from the recording.
 
-Status: 0.5.0, built against the installed game (v0.114.0, commit `a7b9a9c0`); it needs v0.114.0 or later. Recordings from
+Status: 0.6.0, built against the installed game (v0.114.0, commit `a7b9a9c0`); it needs v0.114.0 or later. Recordings from
 earlier builds (v0.111.0 Spirebird tapes, v0.113.1 tapes and journals) still load, and are expected to diverge; the
 replayer shows where. Stepping backwards and loading old builds are planned in [docs/PLAN.md](docs/PLAN.md).
 
@@ -16,10 +17,12 @@ layout below and the v0.111 game-mode numbering).
 ## Using it
 1. Install (below) and start the game.
 2. On the main menu, choose **Replay tape…**. The list shows every tape in each profile's `spirebird/outbox`,
-   SPGN Recorder's `spgn-recorder/tapes` and Spire Codex journals, newest first, plus copies in the mod's own folder.
-   An SPGN Recorder in-progress tape (`..._inprogress.spgn`, a run that has not ended) is listed as "in progress"; its
+   Cairn Recorder's `cairn-recorder/tapes` (and `spgn-recorder/tapes`, from before its rename) and Spire Codex
+   journals, newest first, plus copies in the mod's own folder (and in `spgn-replay/tapes`, from before the rename).
+   A file found in two folders is listed once.
+   A Cairn Recorder in-progress tape (`..._inprogress.spgn`, a run that has not ended) is listed as "in progress"; its
    replay stops at the room the run would resume from (see "In-progress tapes" below).
-3. Pick a tape and press **Replay**. The tape is copied to `%APPDATA%\SlayTheSpire2\spgn-replay\tapes` and read
+3. Pick a tape and press **Replay**. The tape is copied to `%APPDATA%\SlayTheSpire2\cairn-playback\tapes` and read
    from there; originals are never written.
 4. A run starts with the tape's seed, character, ascension, game mode, modifiers and act order. The panel at the
    top right shows:
@@ -29,7 +32,7 @@ layout below and the v0.111 game-mode numbering).
      recorded boundary, or a decision the game did not offer.
    - **Step** performs the next decision. **Play/Pause** toggles autoplay. The slider sets 0.25–16 decisions per second.
    - **Skip** moves past a step the replayer is stuck on, after you do it by hand. **Stop** ends the replay and leaves the run open.
-5. Each replay writes a log to `%APPDATA%\SlayTheSpire2\spgn-replay\logs`. It records the setup, every decision and every divergence.
+5. Each replay writes a log to `%APPDATA%\SlayTheSpire2\cairn-playback\logs`. It records the setup, every decision and every divergence.
 
 The replay run is started with saving off: no current-run save, run history, progress or achievements.
 Achievement unlocks and "card seen" marks are also blocked while a replay runs. If Spirebird Stats is loaded, it
@@ -60,13 +63,13 @@ paired run these are exactly the purchases the Spire Codex journal marks `ignore
 **Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
 Multiplayer tapes are not supported.
 
-**In-progress tapes:** SPGN Recorder (commit c617d78) keeps a tape of each ongoing run, rewritten at every room entry
+**In-progress tapes:** Cairn Recorder (commit c617d78) keeps a tape of each ongoing run, rewritten at every room entry
 and on save and quit: result 3, and integrity key 8 = the anchor of the room entry the game would resume from. The
 replay runs up to that room entry and stops there with "Reached the resume point"; what was recorded after it
 (a room the player left by saving and quitting) is skipped, since a resume undoes it. Tested on finished tapes rewritten
 as in-progress ones; no in-progress tape from the game has been replayed yet.
 
-**Who wrote the tape:** the reader takes the recorder's name from header key 6 first. Numbers SPGN Recorder added to
+**Who wrote the tape:** the reader takes the recorder's name from header key 6 first. Numbers Cairn Recorder added to
 Spirebird's format (kind 13, result 3, owner keys and the rest; see `docs/FORMAT.md`, "Producers") are read only on
 tapes from `spgn-recorder` or `cairn-recorder` (its name from recorder commit 915dbc8 on). On a Spirebird tape, or one from an unknown recorder,
 they are left unread, so a number Spirebird later uses for something else is never taken for ours.
@@ -142,8 +145,8 @@ the .spgn tape of the same run (captured at set-up) matches the game.
 
 ## Building
 ```powershell
-.\build.ps1 -Install          # Release build, package in content/SpgnReplay, ZIP in artifacts, install into the game
-dotnet test tests/SpgnReplay.Tests
+.\build.ps1 -Install          # Release build, package in content/CairnPlayback, ZIP in artifacts, install into the game
+dotnet test tests/CairnPlayback.Tests
 dotnet run --project tools/spgn-info -- <tape.spgn> --summary --records
 dotnet run --project tools/spgn-info -- <journal.jsonl> --records   # a Spire Codex journal as a replay script
 ```
@@ -157,9 +160,9 @@ journal in `tapes/` that has its tape beside it. The v0.114 decoding test needs 
 ## Layout
 - `src/Spgn`: standalone tape reader (no game dependency): container, CBOR, typed records, net-ID table, deck CRC, replay script.
   `src/Spgn/Codex`: Spire Codex journal reader and script builder.
-- `src/SpgnReplay`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, Spire Codex
+- `src/CairnPlayback`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, Spire Codex
   driver (`CodexDriver.cs`), overlay, tape browser.
-- `tests/SpgnReplay.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, co-op tape
+- `tests/CairnPlayback.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, co-op tape
   tests (`CoopTapeTests`: XR89EH8MLT1J, 4G3Q4R4AM4TA, ULVJWWA3VLAL), producer tests (`ProducerTests`), and decoding tests against the installed `sts2.dll`.
 - `tools/spgn-info`: command-line tape and journal inspector.
 - `docs/`: format notes, the step-back and old-build plan, and the co-op replay plan (`COOP-PLAN.md`).

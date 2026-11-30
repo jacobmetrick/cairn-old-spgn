@@ -24,7 +24,7 @@ using RewardType = Spgn.RewardType;
 using MegaCrit.Sts2.Core.Entities.Models;
 using MegaCrit.Sts2.Core.Models;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>
 /// Performs out-of-combat decisions by clicking the game's own buttons (<c>ForceClick</c>, as the game's AutoSlay
@@ -302,7 +302,7 @@ internal static class UiDriver
 
     /// <summary>
     /// The board in the recording's notation: <c>Type[detail]@x,y+WxH</c> per item, joined by <c>;</c>; detail is
-    /// the card or potion rarity, or <c>big</c>/<c>small</c> for gold. Same notation as Spirebird and SPGN Recorder.
+    /// the card or potion rarity, or <c>big</c>/<c>small</c> for gold. Same notation as Spirebird and Cairn Recorder.
     /// </summary>
     public static string FormatBoard(CrystalSphereMinigame game) => string.Join(";", game.Items.Select(item =>
     {

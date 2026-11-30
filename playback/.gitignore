@@ -9,4 +9,4 @@ tapes/
 *.user
 
 # The built DLL is copied here by build.ps1; it is not source.
-content/SpgnReplay/*.dll
+content/CairnPlayback/*.dll

@@ -12,7 +12,7 @@ using Spgn.Codex;
 using MegaCrit.Sts2.Core.Entities.Models;
 using MegaCrit.Sts2.Core.Helpers;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 internal enum PlaybackMode
 {

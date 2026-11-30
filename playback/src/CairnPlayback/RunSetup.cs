@@ -9,7 +9,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using Spgn;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>Everything needed to start a run that matches a tape header, plus where each value came from.</summary>
 internal sealed class RunPlan
@@ -86,7 +86,7 @@ internal static class RunSetup
     /// <summary>Mods that only record or replay and do not change the run.</summary>
     private static readonly HashSet<string> RecordingOnlyMods = new(StringComparer.OrdinalIgnoreCase)
     {
-        "spirebird_stats", "STS2ModManager", "SpgnRecorder", "SpgnReplay", "SpireCodex", "BaseLib", "BaseLibCompatibilityHelper",
+        "spirebird_stats", "STS2ModManager", "SpgnRecorder", "CairnRecorder", "SpgnReplay", "CairnPlayback", "SpireCodex", "BaseLib", "BaseLibCompatibilityHelper",
     };
 
     /// <summary>

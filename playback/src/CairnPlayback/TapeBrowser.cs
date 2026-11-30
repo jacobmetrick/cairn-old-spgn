@@ -6,7 +6,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using Spgn;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>
 /// Adds a "Replay tape" button to the main menu and a list of tapes found in every profile's Spirebird outbox
@@ -19,7 +19,13 @@ internal static class TapeBrowser
     private static Control? _panel;
 
     /// <summary>The mod's working folder: copied tapes in <c>tapes/</c>, replay logs in <c>logs/</c>.</summary>
-    public static string WorkDir => Path.Combine(OS.GetUserDataDir(), "spgn-replay");
+    public static string WorkDir => Path.Combine(OS.GetUserDataDir(), WorkFolder);
+
+    private const string WorkFolder = "cairn-playback";
+    /// <summary>The working folder before the rename from SPGN Replay; its copies are still listed.</summary>
+    private const string OldWorkFolder = "spgn-replay";
+    /// <summary>Cairn Recorder's folder, then its folder from before the rename (SPGN Recorder).</summary>
+    private static readonly string[] RecorderFolders = { "cairn-recorder", "spgn-recorder" };
 
     [HarmonyPostfix]
     public static void Postfix(NMainMenu __instance)
@@ -28,10 +34,10 @@ internal static class TapeBrowser
         ReplayController.Active?.Stop("returned to the main menu");
         ReplayOverlay.Hide();
 
-        var button = ReplayOverlay.MakeButton("Replay tape…", "Replay a Spirebird .spgn tape", () => Open(__instance));
+        var button = ReplayOverlay.MakeButton("Replay tape…", "Replay a .spgn tape or a Spire Codex journal", () => Open(__instance));
         button.AnchorLeft = 0; button.AnchorTop = 1; button.AnchorRight = 0; button.AnchorBottom = 1;
         button.OffsetLeft = 24; button.OffsetTop = -64; button.OffsetRight = 204; button.OffsetBottom = -24;
-        button.Name = "SpgnReplayButton";
+        button.Name = "CairnPlaybackButton";
         __instance.AddChild(button);
     }
 
@@ -51,15 +57,26 @@ internal static class TapeBrowser
         // Spire Codex keeps its journals beside the game folder, in %APPDATA%/SpireCodex/replays.
         string codex = Path.Combine(Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? root, "SpireCodex", "replays");
         if (Directory.Exists(codex)) dirs.Add((codex, "SpireCodex/replays (best effort)"));
-        // SPGN Recorder writes finished tapes, and an in-progress tape of each ongoing run, to spgn-recorder/tapes.
-        string recorder = Path.Combine(root, "spgn-recorder", "tapes");
-        if (Directory.Exists(recorder)) dirs.Add((recorder, "spgn-recorder/tapes"));
-        string own = Path.Combine(WorkDir, "tapes");
-        if (Directory.Exists(own)) dirs.Add((own, "spgn-replay/tapes (copies)"));
+        // Cairn Recorder writes finished tapes, and an in-progress tape of each ongoing run, to cairn-recorder/tapes;
+        // before the rename (SPGN Recorder) it wrote them to spgn-recorder/tapes. Both are listed.
+        foreach (string name in RecorderFolders)
+        {
+            string recorder = Path.Combine(root, name, "tapes");
+            if (Directory.Exists(recorder)) dirs.Add((recorder, $"{name}/tapes"));
+        }
+        // Copies made by this mod, and those made before its rename (SPGN Replay, spgn-replay/tapes).
+        foreach (string name in new[] { WorkFolder, OldWorkFolder })
+        {
+            string own = Path.Combine(root, name, "tapes");
+            if (Directory.Exists(own)) dirs.Add((own, $"{name}/tapes (copies)"));
+        }
+        // The same file in two folders (a tape moved or copied between them) is listed once, from the first folder.
+        var seen = new HashSet<(string, long)>();
         foreach (var (dir, source) in dirs)
         {
             foreach (string file in Directory.EnumerateFiles(dir, "*.spgn").Concat(Directory.EnumerateFiles(dir, "*.jsonl")))
             {
+                if (!seen.Add((Path.GetFileName(file).ToLowerInvariant(), new FileInfo(file).Length))) continue;
                 if (file.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
                 {
                     result.Add(CodexEntry(file, source));
@@ -84,7 +101,7 @@ internal static class TapeBrowser
     private const string InProgressSuffix = "_inprogress.spgn";
 
     /// <summary>
-    /// An in-progress tape (SPGN Recorder, <c>&lt;journal name&gt;_inprogress.spgn</c>, rewritten as the run goes on). The
+    /// An in-progress tape (Cairn Recorder, <c>&lt;journal name&gt;_inprogress.spgn</c>, rewritten as the run goes on). The
     /// journal name starts with the seed, but daily seeds contain underscores, so the seed and the resume floor are
     /// read from the tape's header.
     /// </summary>

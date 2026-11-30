@@ -3,7 +3,7 @@ using MegaCrit.Sts2.Core.Entities.Rngs;
 using MegaCrit.Sts2.Core.Runs;
 using Spgn;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>One difference between the recording and the replayed game.</summary>
 internal sealed record Divergence(int RecordIndex, int Step, string Where, string What)

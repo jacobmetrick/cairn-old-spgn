@@ -9,7 +9,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>A choice the game is waiting for, raised by <see cref="ReplaySelector"/>.</summary>
 internal sealed class ChoiceRequest
@@ -96,7 +96,7 @@ internal sealed class ReplaySelector : ICardSelector
     {
         // This call is synchronous in the game, so it cannot wait for the cursor. Returning a skip would change the
         // run; the controller avoids this path by letting the reward screen open instead.
-        throw new InvalidOperationException("SPGN Replay: synchronous card reward selection is not supported.");
+        throw new InvalidOperationException("Cairn Playback: synchronous card reward selection is not supported.");
     }
 
     private (List<CardModel> Cards, string? Error) Resolve(NetPlayerChoiceResult recorded, List<CardModel> options)

@@ -6,7 +6,7 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using Spgn;
 
-namespace SpgnReplay;
+namespace CairnPlayback;
 
 /// <summary>
 /// Temporarily replaces the game's content-ID vocabulary (<see cref="ModelIdSerializationCache"/>) with a

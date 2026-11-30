@@ -51,8 +51,7 @@ internal static class ReplayOverlay
         buttons.AddChild(MakeButton("Step", "Perform the next recorded decision", () => _controller?.Step()));
         _playPause = MakeButton("Play", "Autoplay at the chosen speed", TogglePlay);
         buttons.AddChild(_playPause);
-        buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on (after doing it by hand)", () => _controller?.Skip()));
-        buttons.AddChild(MakeButton("Stop", "Stop replaying; the run stays open", () => _controller?.Stop("stopped by you")));
+        buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on. To take over the run instead, just play: the replay stops when you act yourself.", () => _controller?.Skip()));
         box.AddChild(buttons);
 
         var speedRow = new HBoxContainer();

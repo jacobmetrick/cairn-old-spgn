@@ -148,6 +148,41 @@ internal sealed class ReplayController
         Changed?.Invoke();
     }
 
+    // ---------------------------------------------------------------- taking over
+
+    /// <summary>
+    /// How long after a step the game may still act on the replay's own clicks (a screen handler that runs a little
+    /// later) without that counting as the player taking over.
+    /// </summary>
+    private const ulong TakeoverGraceMs = 1500;
+    private int _issuing;
+    private int _driving;
+    private ulong _drivenUntil;
+
+    /// <summary>True while the replay itself is queueing an action for the local player.</summary>
+    internal bool IsIssuing => _issuing > 0;
+
+    /// <summary>True while the replay performs a step, and shortly after (see <see cref="TakeoverGraceMs"/>).</summary>
+    internal bool IsDriving => _driving > 0 || Time.GetTicksMsec() < _drivenUntil;
+
+    /// <summary>Queues an action for the local player as the replay (not as the player taking over).</summary>
+    private void Issue(GameAction action)
+    {
+        _issuing++;
+        try { RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(action); }
+        finally { _issuing--; }
+    }
+
+    /// <summary>
+    /// The player acted in the run themselves (played a card, took a reward…) while the replay was running or paused:
+    /// the replay stops and leaves the run to them. Nothing happens once the replay has finished.
+    /// </summary>
+    internal void TakenOver(string what)
+    {
+        if (_stopped || Finished) return;
+        Stop($"you {what} yourself, so the replay left the run to you");
+    }
+
     public void Play() { Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
 
     public void Pause() { Mode = PlaybackMode.Paused; Changed?.Invoke(); }
@@ -290,7 +325,9 @@ internal sealed class ReplayController
             bool ok;
             try
             {
-                ok = await ExecuteAsync(step);
+                _driving++;
+                try { ok = await ExecuteAsync(step); }
+                finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; }
             }
             catch (Exception ex)
             {
@@ -487,7 +524,7 @@ internal sealed class ReplayController
         if (_actions.TryGetValue(record.Index, out var decoded) && decoded.Ok && Me is { } me)
         {
             Log.Line($"#{record.Index}: the game did not issue {record.TypeName} by itself; enqueuing the recorded one.");
-            RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(decoded.Action!.ToGameAction(me));
+            Issue(decoded.Action!.ToGameAction(me));
             if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;
         }
         Diverge(step, record.TypeName, "the game never executed this action");
@@ -575,7 +612,7 @@ internal sealed class ReplayController
             return false;
         }
         Log.Line($"#{record.Index} step {step.Number}: {action}");
-        RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(gameAction);
+        Issue(gameAction);
         return await WaitForObservedActionAsync(step, record.TypeName, 10);
     }
 
@@ -601,7 +638,7 @@ internal sealed class ReplayController
             return false;
         }
         Log.Line($"#{step.Record.Index} step {step.Number}: {description}");
-        RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(gameAction);
+        Issue(gameAction);
         if (await WaitForObservedActionAsync(step, netTypeName, 10)) return true;
         Diverge(step, description, "the game did not execute it");
         return false;

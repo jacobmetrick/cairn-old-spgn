@@ -265,6 +265,29 @@ public class CoopReplayTests
         Assert.All(claims, x => Assert.True(x.i > 0 && mine[x.i - 1] is ChoiceRecord, $"#{x.r.Index}: previous record of the player is {(x.i > 0 ? mine[x.i - 1].Describe() : "none")}"));
     }
 
+    /// <summary>
+    /// What player 1's game really sent in run D, from the joiner's tape. Watching the host's tape as player 2 in the
+    /// game (0.8.0, 2026-11-30, no divergence) the replay sent player 1's decisions as exactly these: Neow option 0,
+    /// rewards (set 0: 0 and 1; set 1: 0 and 1) and the card removal as shop entry 13.
+    /// </summary>
+    [CoopRunFact(RunD)]
+    public void TheHostsMessagesInRunDAreWhatWatchingAsPlayer2Sent()
+    {
+        var joiner = Load(RunD, "joiner");
+        ulong host = joiner.PlayerIds[0];
+        var sent = TapeDecoder.DecodeMessages(joiner).Where(m => m.Record.Sender == host).Select(m => m.Message switch
+        {
+            MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.OptionIndexChosenMessage o => $"option {o.type} {o.optionIndex}",
+            MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.RewardSelectedMessage r => $"reward set {r.setId} index {r.rewardIndex}",
+            MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.MerchantEntryPurchasedMessage p => $"entry {p.id}",
+            var other => other?.GetType().Name ?? "?",
+        }).ToList();
+        Assert.Equal(new[]
+        {
+            "option Event 0", "reward set 0 index 0", "reward set 0 index 1", "reward set 1 index 0", "reward set 1 index 1", "entry 13",
+        }, sent);
+    }
+
     /// <summary>Spirebird's co-op tapes lack teammates' decisions and are refused with a reason.</summary>
     [CoopRunTheory]
     [MemberData(nameof(CairnTapes))]

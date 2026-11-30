@@ -31,7 +31,7 @@ layout below and the v0.111 game-mode numbering).
    - The first divergence: RNG counters, HP, max HP, gold, deck checksum, potions or relic count that differ from a
      recorded boundary, or a decision the game did not offer.
    - **Step** performs the next decision. **Play/Pause** toggles autoplay. The slider sets 0.25–16 decisions per second.
-   - **Skip** moves past a step the replayer is stuck on, after you do it by hand. **Stop** ends the replay and leaves the run open.
+   - **Skip** moves past a step the replayer is stuck on. There is no Stop button: as soon as you act in the run yourself (play a card, use a potion, end the turn, take a reward, choose an option, buy something, open the chest), the replay stops and the run is yours. To leave a replay, abandon the run from the pause menu.
 5. Each replay writes a log to `%APPDATA%\SlayTheSpire2\cairn-playback\logs`. It records the setup, every decision and every divergence.
 
 The replay run is started with saving off: no current-run save, run history, progress or achievements.

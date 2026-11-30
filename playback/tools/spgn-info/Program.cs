@@ -36,6 +36,7 @@ if (args.Contains("--idtable"))
     return 0;
 }
 Console.WriteLine($"Seed {h.Seed}  {h.GameVersion} ({h.GitCommit})  result {h.Result}  floor {h.ClaimedFloor}  crc {(tape.CrcValid ? "ok" : "BAD")}" + (h.ResumeAnchor is { } ra ? $"  resume anchor {ra}" : ""));
+Console.WriteLine($"Recorder {h.RecorderName ?? "(none)"} {h.RecorderVersion}  read as {h.Producer}" + (h.Result == null && h.ResultValue is { } rv ? $"  (result value {rv} not defined for this producer)" : ""));
 Console.WriteLine($"Characters {string.Join(",", h.RunParams.Characters)}  A{h.RunParams.Ascension}  mode {h.RunParams.GameMode}  modifiers [{string.Join(",", h.RunParams.Modifiers)}]");
 Console.WriteLine($"Mods {string.Join(", ", h.Mods.Select(m => $"{m.Id} {m.Version}"))}  model hash {h.ModelIdHash}  sessions {h.Sessions}");
 Console.WriteLine($"Records {tape.Records.Count}: " + string.Join(", ", tape.Records.GroupBy(r => r.Kind?.ToString() ?? r.KindValue.ToString()).Select(g => $"{g.Key} {g.Count()}")));

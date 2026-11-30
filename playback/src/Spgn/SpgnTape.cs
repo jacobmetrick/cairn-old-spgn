@@ -105,16 +105,18 @@ public sealed class SpgnTape
         if (arrayMajor != 4)
             throw new FormatException("Tape body does not start with a CBOR array.");
 
+        // The producer comes first: it decides how the numbers in every record are read.
+        var header = new TapeHeader(new CborMap(headerMap));
         var records = new List<TapeRecord>((int)Math.Min(count, 1_000_000));
         for (int i = 0; i < count && reader.Position < bodyEnd; i++)
         {
             int offset = reader.Position;
             if (reader.Read() is not Dictionary<object, object?> map)
                 throw new FormatException($"Record {i} at offset {offset} is not a CBOR map.");
-            records.Add(TapeRecord.Create(i, offset, new CborMap(map)));
+            records.Add(TapeRecord.Create(i, offset, new CborMap(map), header.Producer));
         }
 
-        return new SpgnTape(new TapeHeader(new CborMap(headerMap)), records, crcValid, major, minor);
+        return new SpgnTape(header, records, crcValid, major, minor);
     }
 }
 
@@ -131,8 +133,19 @@ public sealed class TapeHeader
             .Select(m => new TapeMod(m.ElementAtOrDefault(0) as string ?? "", m.ElementAtOrDefault(1) as string ?? ""))
             .ToList();
         RunParams = new RunParams(raw.Map(5) ?? new CborMap(new Dictionary<object, object?>()));
+        var recorder = raw.List(6);
+        RecorderName = recorder?.ElementAtOrDefault(0) as string;
+        RecorderVersion = recorder?.ElementAtOrDefault(1) as string;
+        Producer = TapeProducers.FromName(RecorderName);
+        bool ours = Producer == TapeProducer.Ours;
         var claims = raw.Map(7);
-        Result = (TapeResult?)claims?.Int(1);
+        ResultValue = claims?.Int(1);
+        Result = ResultValue switch
+        {
+            0 or 1 or 2 => (TapeResult)ResultValue,
+            (int)TapeResult.InProgress when ours => TapeResult.InProgress,
+            _ => null,
+        };
         ClaimedFloor = claims?.Int(2);
         ClaimedScore = claims?.Int(3);
         ClaimedAct = claims?.Int(4);
@@ -142,7 +155,7 @@ public sealed class TapeHeader
         Multiplayer = integrity?.Bool(4) ?? false;
         Faults = integrity?.Int(5) ?? 0;
         Incomplete = integrity?.Bool(6) ?? false;
-        ResumeAnchor = integrity?.Long(8);
+        ResumeAnchor = ours ? integrity?.Long(8) : null;
         ModelIdHash = (uint)(raw.Long(100) ?? 0);
         GitCommit = raw.String(101) ?? "";
         LockedEpochs = raw.Strings(104);
@@ -154,6 +167,16 @@ public sealed class TapeHeader
     public string GameVersion { get; }
     public IReadOnlyList<TapeMod> Mods { get; }
     public RunParams RunParams { get; }
+    /// <summary>The recorder's name from header key 6 (<c>[name, version]</c>), e.g. <c>spgn-recorder</c>.</summary>
+    public string? RecorderName { get; }
+    public string? RecorderVersion { get; }
+    /// <summary>Whose format the tape's numbers follow, from <see cref="RecorderName"/>.</summary>
+    public TapeProducer Producer { get; }
+    /// <summary>The result as recorded (claims key 1).</summary>
+    public int? ResultValue { get; }
+    /// <summary>
+    /// The result, or null when <see cref="ResultValue"/> is absent or not defined for the producer (3 is ours only).
+    /// </summary>
     public TapeResult? Result { get; }
     public int? ClaimedFloor { get; }
     public int? ClaimedScore { get; }
@@ -176,6 +199,37 @@ public sealed class TapeHeader
 }
 
 public readonly record struct TapeMod(string Id, string Version);
+
+/// <summary>Who wrote a tape, which decides how the numbers it adds to Spirebird's format are read.</summary>
+public enum TapeProducer
+{
+    /// <summary>No or an unrecognised recorder name: only Spirebird's core format 0.2 is read.</summary>
+    Unknown = 0,
+    /// <summary>
+    /// Spirebird's recorder. Numbers beyond its format 0.2 are Spirebird's own, which this reader does not know, so they
+    /// read as unknown (never as ours).
+    /// </summary>
+    Spirebird = 1,
+    /// <summary>Our recorder (SpgnRecorder, being renamed Cairn Recorder): core format plus its extensions.</summary>
+    Ours = 2,
+}
+
+public static class TapeProducers
+{
+    public const string SpirebirdName = "spirebird-recorder";
+
+    /// <summary>
+    /// The names our recorder writes in header key 6: <c>spgn-recorder</c> today, <c>cairn-recorder</c> after the
+    /// rename to Cairn Recorder.
+    /// </summary>
+    public static readonly IReadOnlyList<string> OurNames = new[] { "spgn-recorder", "cairn-recorder" };
+
+    public static TapeProducer FromName(string? name) =>
+        name == null ? TapeProducer.Unknown
+        : OurNames.Contains(name, StringComparer.Ordinal) ? TapeProducer.Ours
+        : name == SpirebirdName ? TapeProducer.Spirebird
+        : TapeProducer.Unknown;
+}
 
 public enum TapeResult
 {

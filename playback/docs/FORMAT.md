@@ -10,6 +10,22 @@ This file records what the replayer relies on, and what was learned while buildi
 `SPGN`, version bytes, u32 header length, CBOR header map, body profile `V`, u32 body length, a CBOR array of
 records, then a trailing CRC-32C of all preceding bytes. `SpgnTape.Parse` checks the CRC (`CrcValid`).
 
+## Producers (header key 6)
+Header key 6 is `[recorder name, version]`. Confirmed on the test tapes: Spirebird writes `["spirebird-recorder",
+"0.8.0"]`, our recorder `["spgn-recorder", "0.1.0"]`. The reader takes the producer from it before reading any record
+(`TapeHeader.Producer`, `TapeProducers.FromName`, exact, case-sensitive match):
+- **Ours:** `spgn-recorder`, and `cairn-recorder` for the coming rename to Cairn Recorder. Every extension below is read.
+- **Spirebird** (`spirebird-recorder`) and **Unknown** (any other name, or no key 6): only Spirebird's format 0.2 is
+  read. A number our recorder added means nothing from these producers, since Spirebird may later use it for
+  something else: kind 13 is an unknown kind (a plain record, skipped by the script as information), result 3 reads as
+  no result (`ResultValue` keeps the number), and integrity key 8, boundary key 12, the owner keys, aux keys 8–10 and
+  action key 6 read as absent. Players still come from the per-player RNG counters (key 4).
+
+Our extensions, by number: record kind 13; claims result 3 (`InProgress`); integrity key 8 (resume anchor); boundary
+key 12; RewardClaim key 9, ShopBuy key 8, RestOption key 5 (owners); aux type `action_resumed` and aux keys 8–10;
+action key 6 (game action ID). Also written by our recorder but not read here: reward type 7 (card upgrade) and run
+params key 7 (custom-run flag). Tests: `ProducerTests`, on a co-op tape whose header name is rewritten.
+
 ## Facts confirmed while building the replayer (tests in `tests/SpgnReplay.Tests`)
 - **Payloads decode with the game's own serializers.** Action payloads (`NetPlayCardAction`, `NetVoteForMapCoordAction`…) and choice payloads (`NetPlayerChoiceResult`) decode with v0.113.0's `PacketReader` and net types when the game's ID vocabulary is temporarily swapped for the tape's net-ID table (`TapeIdScope`). Every action and choice on V9MRG305JUHA, FNLLXR25XG54 and REWZXLEPV5VT decodes, with fewer than 8 unread bits (byte padding) each. This works outside the game in unit tests.
 - **Action type IDs shift between builds.** For example, `NetPlayCardAction` is 6 on the tapes but 5 in v0.113.0's list. Type names are stable, so the replayer maps by name.

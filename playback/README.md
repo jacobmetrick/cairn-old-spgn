@@ -66,6 +66,11 @@ replay runs up to that room entry and stops there with "Reached the resume point
 (a room the player left by saving and quitting) is skipped, since a resume undoes it. Tested on finished tapes rewritten
 as in-progress ones; no in-progress tape from the game has been replayed yet.
 
+**Who wrote the tape:** the reader takes the recorder's name from header key 6 first. Numbers SPGN Recorder added to
+Spirebird's format (kind 13, result 3, owner keys and the rest; see `docs/FORMAT.md`, "Producers") are read only on
+tapes from `spgn-recorder` or `cairn-recorder` (its coming name). On a Spirebird tape, or one from an unknown recorder,
+they are left unread, so a number Spirebird later uses for something else is never taken for ours.
+
 **Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and
 before the resume were undone in the real run, so the replay skips them and carries on without reloading.
 
@@ -155,7 +160,7 @@ journal in `tapes/` that has its tape beside it. The v0.114 decoding test needs 
 - `src/SpgnReplay`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, Spire Codex
   driver (`CodexDriver.cs`), overlay, tape browser.
 - `tests/SpgnReplay.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, co-op tape
-  tests (`CoopTapeTests`: XR89EH8MLT1J, 4G3Q4R4AM4TA, ULVJWWA3VLAL), and decoding tests against the installed `sts2.dll`.
+  tests (`CoopTapeTests`: XR89EH8MLT1J, 4G3Q4R4AM4TA, ULVJWWA3VLAL), producer tests (`ProducerTests`), and decoding tests against the installed `sts2.dll`.
 - `tools/spgn-info`: command-line tape and journal inspector.
 - `docs/`: format notes, the step-back and old-build plan, and the co-op replay plan (`COOP-PLAN.md`).
 

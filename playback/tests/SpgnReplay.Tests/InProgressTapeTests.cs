@@ -14,26 +14,16 @@ public class InProgressTapeTests
     private const string Resumed = "4G3Q4R4AM4TA";
 
     /// <summary>The tape with its header changed to an in-progress one resuming at <paramref name="resume"/> (or with no anchor).</summary>
-    private static SpgnTape InProgress(string seed, BoundaryRecord? resume)
-    {
-        var bytes = File.ReadAllBytes(TestTapes.Path(seed));
-        int headerLength = (int)BitConverter.ToUInt32(bytes, 6);
-        var header = (Dictionary<object, object?>)new CborReader(bytes, 10).Read()!;
-        var claims = (Dictionary<object, object?>)header[7L]!;
-        claims[1L] = 3L;
-        if (resume?.TotalFloor is { } floor) claims[2L] = (long)floor;
-        var integrity = (Dictionary<object, object?>)header[9L]!;
-        if (resume != null) integrity[8L] = resume.Anchor;
-        var encoded = Cbor.Encode(header);
-        var rest = bytes.AsSpan(10 + headerLength, bytes.Length - 10 - headerLength - 4);
-        var output = new List<byte>(bytes.Length);
-        output.AddRange(bytes.AsSpan(0, 6).ToArray());
-        output.AddRange(BitConverter.GetBytes((uint)encoded.Length));
-        output.AddRange(encoded);
-        output.AddRange(rest.ToArray());
-        output.AddRange(BitConverter.GetBytes(Crc32C.Compute(output.ToArray())));
-        return SpgnTape.Parse(output.ToArray());
-    }
+    internal static SpgnTape InProgress(string seed, BoundaryRecord? resume, Action<Dictionary<object, object?>>? edit = null) =>
+        TapeRewrite.WithHeader(seed, header =>
+        {
+            var claims = (Dictionary<object, object?>)header[7L]!;
+            claims[1L] = 3L;
+            if (resume?.TotalFloor is { } floor) claims[2L] = (long)floor;
+            var integrity = (Dictionary<object, object?>)header[9L]!;
+            if (resume != null) integrity[8L] = resume.Anchor;
+            edit?.Invoke(header);
+        });
 
     private static BoundaryRecord RoomEnter(SpgnTape tape, int nth) =>
         tape.Records.OfType<BoundaryRecord>().Where(b => b.Type == BoundaryType.RoomEnter).ElementAt(nth);
@@ -94,6 +84,34 @@ public class InProgressTapeTests
         Assert.NotNull(shared);
         var script = ReplayScript.Build(InProgress(Resumed, shared!.First()));
         Assert.Equal(shared!.Last().Index, script.ResumePoint!.Index);
+    }
+}
+
+/// <summary>Test copies of tapes with an edited header (same body, CRC recomputed).</summary>
+internal static class TapeRewrite
+{
+    public static SpgnTape WithHeader(string seed, Action<Dictionary<object, object?>> edit)
+    {
+        var bytes = File.ReadAllBytes(TestTapes.Path(seed));
+        int headerLength = (int)BitConverter.ToUInt32(bytes, 6);
+        var header = (Dictionary<object, object?>)new CborReader(bytes, 10).Read()!;
+        edit(header);
+        var encoded = Cbor.Encode(header);
+        var rest = bytes.AsSpan(10 + headerLength, bytes.Length - 10 - headerLength - 4);
+        var output = new List<byte>(bytes.Length);
+        output.AddRange(bytes.AsSpan(0, 6).ToArray());
+        output.AddRange(BitConverter.GetBytes((uint)encoded.Length));
+        output.AddRange(encoded);
+        output.AddRange(rest.ToArray());
+        output.AddRange(BitConverter.GetBytes(Crc32C.Compute(output.ToArray())));
+        return SpgnTape.Parse(output.ToArray());
+    }
+
+    /// <summary>Sets header key 6 to <c>[name, version]</c>, or removes it when <paramref name="name"/> is null.</summary>
+    public static void SetRecorder(Dictionary<object, object?> header, string? name)
+    {
+        if (name == null) header.Remove(6L);
+        else header[6L] = new List<object?> { name, "9.9.9" };
     }
 }
 

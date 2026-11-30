@@ -707,10 +707,17 @@ internal sealed class ReplayController
         // site Smith, a shop card removal. Start that input now so the game asks.
         bool Asking() => _broker.HasPending || UiDriver.FindPendingCardReward() != null || UiDriver.FindPendingRelicSelection() != null
             || UiDriver.FindPendingBundleSelection() != null;
-        if (!Asking())
-            await StartInputThatAsksForChoiceAsync(step);
-
-        bool asked = await WaitUntilAsync(Asking, 10);
+        // The input's screen may not be up yet (Brain Leech's card reward appears after its damage), so keep trying until
+        // the game asks or one input has been started, within the same 10 seconds.
+        var deadline = Time.GetTicksMsec() + 10000;
+        bool started = false;
+        while (!_stopped && !Asking() && !started && Time.GetTicksMsec() < deadline)
+        {
+            started = await StartInputThatAsksForChoiceAsync(step);
+            if (!started && !Asking()) await SleepAsync(0.3);
+        }
+        double left = Math.Max(1, (deadline - (double)Time.GetTicksMsec()) / 1000);
+        bool asked = await WaitUntilAsync(Asking, left);
         if (!asked)
         {
             Diverge(step, "choice", $"the tape has a choice ({Summarize(recorded)}) but the game is not asking for one");
@@ -754,7 +761,8 @@ internal sealed class ReplayController
         _ => r.ToString(),
     };
 
-    private async Task StartInputThatAsksForChoiceAsync(ReplayStep choiceStep)
+    /// <summary>Starts the recorded input a choice belongs to, if its screen is up. True when something was started.</summary>
+    private async Task<bool> StartInputThatAsksForChoiceAsync(ReplayStep choiceStep)
     {
         for (int i = Cursor + 1; i < Script.Steps.Count && i <= Cursor + 12; i++)
         {
@@ -767,11 +775,11 @@ internal sealed class ReplayController
                 && await UiDriver.ChooseRestOptionAsync(this, s, opened.Option, quiet: true))
             {
                 Log.Line($"#{s.Record.Index}: opened rest option {opened.Option} for choice #{choiceStep.Record.Index} (cancelled in the recording).");
-                return;
+                return true;
             }
             if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Choice or StepRole.Discarded) continue;
             // A Lord's Parasol purchase (a card removal's deck selection) is the game's to start.
-            if (s.Role == StepRole.Expected && s.Record is ShopBuyRecord) return;
+            if (s.Role == StepRole.Expected && s.Record is ShopBuyRecord) return false;
             bool started = s.Record switch
             {
                 AuxRecord { AuxType: AuxRecord.RestOption } aux => await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true),
@@ -783,14 +791,15 @@ internal sealed class ReplayController
             {
                 _preExecuted.Add(s.Record.Index);
                 Log.Line($"#{s.Record.Index}: started early because choice #{choiceStep.Record.Index} belongs to it.");
-                return;
+                return true;
             }
             // A card reward may also be taken before a later skip or map vote; keep looking past actions.
-            if (s.Role == StepRole.Input && s.Record is not ActionRecord) return;
+            if (s.Role == StepRole.Input && s.Record is not ActionRecord) return false;
         }
         // Card rewards that the player skipped are recorded only after the map vote; open one if it is on screen.
-        if (await UiDriver.OpenCardRewardAsync(this))
-            Log.Line($"#{choiceStep.Record.Index}: opened the card reward on screen for this choice.");
+        if (!await UiDriver.OpenCardRewardAsync(this)) return false;
+        Log.Line($"#{choiceStep.Record.Index}: opened the card reward on screen for this choice.");
+        return true;
     }
 
     private Task<bool> ConfirmPreExecutedAsync(ReplayStep step) => Task.FromResult(true);

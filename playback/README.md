@@ -19,7 +19,7 @@ layout below and the v0.111 game-mode numbering).
 2. On the main menu, choose **Replay tape…**. The list shows every tape in each profile's `spirebird/outbox`,
    Cairn Recorder's `cairn-recorder/tapes` (and `spgn-recorder/tapes`, from before its rename) and Spire Codex
    journals, newest first, plus copies in the mod's own folder (and in `spgn-replay/tapes`, from before the rename).
-   A file found in two folders is listed once.
+   A file found in two folders is listed once; for an in-progress tape in both recorder folders, the `cairn-recorder` one.
    A Cairn Recorder in-progress tape (`..._inprogress.spgn`, a run that has not ended) is listed as "in progress"; its
    replay stops at the room the run would resume from (see "In-progress tapes" below).
 3. Pick a tape and press **Replay**. The tape is copied to `%APPDATA%\SlayTheSpire2\cairn-playback\tapes` and read

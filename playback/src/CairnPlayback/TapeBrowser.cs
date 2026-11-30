@@ -70,13 +70,17 @@ internal static class TapeBrowser
             string own = Path.Combine(root, name, "tapes");
             if (Directory.Exists(own)) dirs.Add((own, $"{name}/tapes (copies)"));
         }
-        // The same file in two folders (a tape moved or copied between them) is listed once, from the first folder.
+        // The same file in two folders (a tape moved or copied between them) is listed once, from the first folder. An
+        // in-progress tape keeps one name while its run goes on, so it is matched by name alone: a run saved before the
+        // rename and continued after it has one in each recorder folder, and the newer cairn-recorder one wins.
         var seen = new HashSet<(string, long)>();
         foreach (var (dir, source) in dirs)
         {
             foreach (string file in Directory.EnumerateFiles(dir, "*.spgn").Concat(Directory.EnumerateFiles(dir, "*.jsonl")))
             {
-                if (!seen.Add((Path.GetFileName(file).ToLowerInvariant(), new FileInfo(file).Length))) continue;
+                string key = Path.GetFileName(file).ToLowerInvariant();
+                long size = key.EndsWith(InProgressSuffix) ? -1 : new FileInfo(file).Length;
+                if (!seen.Add((key, size))) continue;
                 if (file.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
                 {
                     result.Add(CodexEntry(file, source));

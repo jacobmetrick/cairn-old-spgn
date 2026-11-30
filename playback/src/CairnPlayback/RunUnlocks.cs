@@ -61,7 +61,54 @@ internal static class RunUnlocks
                 + "A player who had fewer unlocks in the recorded run can be offered different cards (the tape predates Cairn Recorder's per-player unlocks).");
         else
             notes.Add($"Unlocks: each player's own from the tape, except player {string.Join(", ", missing)}, who get the run's merged unlocks (not recorded for them).");
+        ApplyAdjustments(script.Source.Seed, result, notes);
         return result;
+    }
+
+    /// <summary>The folder of hand-written unlock adjustments, one <c>SEED.json</c> per tape.</summary>
+    public static string AdjustmentsDir => Path.Combine(TapeBrowser.WorkDir, "unlocks");
+
+    /// <summary>
+    /// A tape recorded before each player's unlocks were recorded gives co-op players the union of everyone's. When a
+    /// player is known to have had fewer (a card offer drawn from a smaller pool), <c>unlocks/SEED.json</c> in the mod's
+    /// folder adjusts that player's epochs, by player number, never by net ID:
+    /// <code>{ "players": { "3": { "lock": ["FOOL2_EPOCH"], "unlock": [] } } }</code>
+    /// Every change is written to the replay log.
+    /// </summary>
+    private static void ApplyAdjustments(string seed, List<UnlockState> players, List<string> notes)
+    {
+        string path = Path.Combine(AdjustmentsDir, seed + ".json");
+        if (!File.Exists(path)) return;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (!doc.RootElement.TryGetProperty("players", out var byPlayer)) return;
+            foreach (var entry in byPlayer.EnumerateObject())
+            {
+                if (!int.TryParse(entry.Name, out int number) || number < 1 || number > players.Count)
+                {
+                    notes.Add($"Unlock adjustments ({Path.GetFileName(path)}): no player {entry.Name} in this run; ignored.");
+                    continue;
+                }
+                List<string> Read(string name) => entry.Value.TryGetProperty(name, out var list) && list.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? list.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToList() : new List<string>();
+                var locks = Read("lock");
+                var unlocks = Read("unlock");
+                var unknown = locks.Concat(unlocks).Where(e => !EpochModel.EpochIdsHashSet.Contains(e)).ToList();
+                var state = players[number - 1].ToSerializable();
+                var epochs = state.UnlockedEpochs.Except(locks, StringComparer.Ordinal).Union(unlocks.Where(e => EpochModel.EpochIdsHashSet.Contains(e)), StringComparer.Ordinal).ToList();
+                state.UnlockedEpochs = epochs;
+                players[number - 1] = UnlockState.FromSerializable(state);
+                notes.Add($"Unlock adjustments ({Path.GetFileName(path)}): player {number}"
+                    + (locks.Count > 0 ? $" without {string.Join(", ", locks)}" : "")
+                    + (unlocks.Count > 0 ? $" with {string.Join(", ", unlocks)}" : "")
+                    + (unknown.Count > 0 ? $" (unknown in this build: {string.Join(", ", unknown)})" : "") + ".");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            notes.Add($"Unlock adjustments: could not read {Path.GetFileName(path)} ({ex.Message}); none applied.");
+        }
     }
 
     private static UnlockState FromRecorded(TapePlayerUnlocks u) => UnlockState.FromSerializable(new SerializableUnlockState

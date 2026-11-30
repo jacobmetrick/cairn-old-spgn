@@ -14,6 +14,8 @@ internal static class ReplayOverlay
     private static Button? _playPause;
     private static ReplayController? _controller;
     private static ulong _lastRefresh;
+    /// <summary>True while <see cref="OnFrame"/> is connected; Godot logs an error when a missing connection is removed.</summary>
+    private static bool _frameConnected;
 
     public static void Show(ReplayController controller)
     {
@@ -79,13 +81,15 @@ internal static class ReplayOverlay
 
         controller.Changed += Refresh;
         tree.ProcessFrame += OnFrame;
+        _frameConnected = true;
         Refresh();
     }
 
     public static void Hide()
     {
         var tree = (SceneTree)Engine.GetMainLoop();
-        tree.ProcessFrame -= OnFrame;
+        if (_frameConnected) tree.ProcessFrame -= OnFrame;
+        _frameConnected = false;
         if (_controller != null) _controller.Changed -= Refresh;
         if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.QueueFree();
         _layer = null;

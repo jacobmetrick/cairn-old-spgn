@@ -48,11 +48,13 @@ public sealed class CodexLine
 /// <summary>
 /// A Spire Codex replay journal (JSON lines). <c>replay_version</c> 8 is written by the Spire Codex mod v1.4.0 and 9
 /// by v1.4.1, which adds the shop entry to <c>buy</c> rows, <c>buy_start</c> rows and Blitz offers on <c>shop</c>
-/// rows. Read from the file format only; nothing here is taken from the mod's code.
+/// rows. Version 10 records every co-op player (ownership on rows, and the game's action stream); a single-player
+/// v10 journal has the same row kinds as v9 (plus <c>cause: "run_abandoned"</c> on an abandon's death row), so it is
+/// read the same way. Co-op journals are refused until co-op replay exists. Read from the file format only.
 /// </summary>
 public sealed class CodexJournal
 {
-    public static readonly IReadOnlyList<int> SupportedVersions = new[] { 8, 9 };
+    public static readonly IReadOnlyList<int> SupportedVersions = new[] { 8, 9, 10 };
 
     private CodexJournal(List<CodexLine> lines)
     {
@@ -125,7 +127,7 @@ public sealed class CodexJournal
         }
         var journal = new CodexJournal(lines);
         if (!SupportedVersions.Contains(journal.ReplayVersion))
-            throw new NotSupportedException($"Spire Codex journal version {journal.ReplayVersion} is not supported; this importer reads versions {string.Join(" and ", SupportedVersions)}.");
+            throw new NotSupportedException($"Spire Codex journal version {journal.ReplayVersion} is not supported; this importer reads versions {string.Join(", ", SupportedVersions)}.");
         return journal;
     }
 

@@ -239,7 +239,7 @@ public class CodexV9Tests
 
     [Theory]
     [InlineData(7)]
-    [InlineData(10)]
+    [InlineData(11)]
     public void OtherVersionsAreRejected(int version)
     {
         string path = WriteJournal($$"""{"t":"header","s":0,"replay_version":{{version}},"seed":"TEST","player_count":1}""");
@@ -247,7 +247,28 @@ public class CodexV9Tests
         {
             var ex = Assert.Throws<NotSupportedException>(() => CodexJournal.Load(path));
             Assert.Contains($"version {version} is not supported", ex.Message);
-            Assert.Contains("8 and 9", ex.Message);
+            Assert.Contains("8, 9, 10", ex.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void SinglePlayerVersion10IsRead()
+    {
+        string path = WriteJournal("""{"t":"header","s":0,"replay_version":10,"seed":"TEST","player_count":1}""");
+        try { Assert.Equal(10, CodexJournal.Load(path).ReplayVersion); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void CoopVersion10IsRefusedUntilCoopReplayExists()
+    {
+        string path = WriteJournal("""{"t":"header","s":0,"replay_version":10,"seed":"TEST","player_count":2}""");
+        try
+        {
+            var journal = CodexJournal.Load(path);
+            var ex = Assert.Throws<NotSupportedException>(journal.RequireSinglePlayer);
+            Assert.Contains("2-player run", ex.Message);
         }
         finally { File.Delete(path); }
     }

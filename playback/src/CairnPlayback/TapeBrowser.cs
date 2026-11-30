@@ -54,8 +54,12 @@ internal static class TapeBrowser
             foreach (string outbox in Directory.EnumerateDirectories(root, "outbox", SearchOption.AllDirectories))
                 if (Path.GetFileName(Path.GetDirectoryName(outbox)) == "spirebird")
                     dirs.Add((outbox, Path.GetRelativePath(root, outbox)));
-        // Spire Codex keeps its journals beside the game folder, in %APPDATA%/SpireCodex/replays.
-        string codex = Path.Combine(Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? root, "SpireCodex", "replays");
+        // Spire Codex keeps its journals beside the game folder, in %APPDATA%/SpireCodex/replays, unless
+        // SPIRECODEX_DATA_DIR moves its data folder (a test copy of the game does this).
+        string codexData = System.Environment.GetEnvironmentVariable("SPIRECODEX_DATA_DIR") is { Length: > 0 } moved
+            ? moved
+            : Path.Combine(Path.GetDirectoryName(root.TrimEnd('/', '\\')) ?? root, "SpireCodex");
+        string codex = Path.Combine(codexData, "replays");
         if (Directory.Exists(codex)) dirs.Add((codex, "SpireCodex/replays (best effort)"));
         // Cairn Recorder writes finished tapes, and an in-progress tape of each ongoing run, to cairn-recorder/tapes;
         // before the rename (SPGN Recorder) it wrote them to spgn-recorder/tapes. Both are listed.

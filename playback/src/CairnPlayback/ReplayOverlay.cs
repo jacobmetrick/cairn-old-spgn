@@ -122,7 +122,8 @@ internal static class ReplayOverlay
         var step = c.Current;
         _record!.Text = step == null
             ? $"End of tape ({c.Script.Steps.Count} records)"
-            : $"Record #{step.Record.Index} of {c.Script.Steps.Count}: {Shorten(step.Record.Describe(), 90)}";
+            : $"Record #{step.Record.Index} of {c.Script.Steps.Count}: {Shorten(step.Record.Describe(), 90)}"
+                + (c.Script.IsCoop && Spgn.ReplayScript.OwnerOf(step.Record) is { } owner ? $" [{c.PlayerLabel(owner)}]" : "");
         _status!.Text = c.Waiting is { } w ? $"{c.Status}. {w}" : c.Status;
         _divergence!.Text = c.Divergences.Count == 0
             ? "No divergence so far"

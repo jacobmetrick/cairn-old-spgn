@@ -103,29 +103,31 @@ public class CoopTapeTests
         Assert.All(picks, p => Assert.True(p.setId >= 0));
     }
 
-    /// <summary>The script keeps single-player rules: messages and action resumes are information, not inputs.</summary>
+    /// <summary>
+    /// In co-op every player is replayed: teammates' messages and resumes are inputs, the recording player's resumes
+    /// stay information (the game resumes its own player's actions).
+    /// </summary>
     [CoopTapeTheory]
     [MemberData(nameof(Tapes))]
-    public void MessagesAndResumesAreInformationInTheScript(string seed, int _, int __)
+    public void TeammatesMessagesAndResumesAreInputs(string seed, int _, int __)
     {
-        var tape = Load(seed);
-        var script = ReplayScript.Build(tape);
-        // Records undone by a save and quit are Discarded instead, as in single player.
-        bool InfoOrUndone(StepRole r) => r is StepRole.Info or StepRole.Discarded;
-        Assert.All(script.Steps.Where(s => s.Record is NetMessageRecord), s => Assert.True(InfoOrUndone(s.Role), s.ToString()));
-        var resumes = script.Steps.Where(s => s.Record is AuxRecord { AuxType: AuxRecord.ActionResumed }).ToList();
+        var script = ReplayScript.Build(Load(seed));
+        Assert.True(script.IsCoop);
+        bool Undone(StepRole r) => r is StepRole.Discarded;
+        Assert.All(script.Steps.Where(s => s.Record is NetMessageRecord && !Undone(s.Role)), s => Assert.Equal(StepRole.Input, s.Role));
+        var resumes = script.Steps.Where(s => s.Record is AuxRecord { AuxType: AuxRecord.ActionResumed } && !Undone(s.Role)).ToList();
         Assert.NotEmpty(resumes);
-        Assert.All(resumes, s => Assert.True(InfoOrUndone(s.Role), s.ToString()));
+        Assert.All(resumes, s => Assert.Equal(script.IsTeammates(s.Record) ? StepRole.Input : StepRole.Info, s.Role));
         Assert.All(resumes, s => Assert.NotNull(((AuxRecord)s.Record).GameActionId));
     }
 
-    /// <summary>A multiplayer tape is still refused at replay start until co-op replay exists.</summary>
+    /// <summary>A spgn-recorder co-op tape passes the replay-start check (it is the Cairn Recorder format).</summary>
     [CoopTapeFact("XR89EH8MLT1J")]
-    public void ReplaySetupRefusesCoopTapes()
+    public void ReplaySetupAcceptsCoopTapes()
     {
-        var source = ReplayScript.Build(Load("XR89EH8MLT1J")).Source;
-        Assert.True(source.Multiplayer);
-        Assert.True(ReplayScript.Build(Load("XR89EH8MLT1J")).IsCoop);
+        var script = ReplayScript.Build(Load("XR89EH8MLT1J"));
+        Assert.True(script.Source.Multiplayer);
+        RunSetup.RequireCoopReplayable(script);
     }
 }
 

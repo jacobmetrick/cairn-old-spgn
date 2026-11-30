@@ -1,0 +1,167 @@
+using CairnPlayback;
+using Spgn;
+using Xunit;
+
+/// <summary>
+/// Co-op replay scripts on the 2026-11-30 test runs (v0.114.0, two Silents, test environment): GF3JAA623YPV (run A:
+/// 10 floors, shop, treasure contest, two save and quits, host abandon) and 0HMKWXD21573 (run D: one mid-combat
+/// resume, host abandon). Each run has a Cairn Recorder and a Spirebird tape from the host's and the joiner's side,
+/// copied into <c>tapes/coop/</c> as <c>SEED_side_recorder.spgn</c>. Players are named by slot, never by net ID.
+/// </summary>
+[Collection("ModelIdCache")]
+public class CoopReplayTests
+{
+    private const string RunA = "GF3JAA623YPV";
+    private const string RunD = "0HMKWXD21573";
+
+    public static IEnumerable<object[]> CairnTapes => new[]
+    {
+        new object[] { RunA, "host" }, new object[] { RunA, "joiner" },
+        new object[] { RunD, "host" }, new object[] { RunD, "joiner" },
+    };
+
+    internal static string? Find(string seed, string side, string recorder)
+    {
+        if (TestTapes.Directory.Length == 0) return null;
+        string path = Path.Combine(TestTapes.Directory, "coop", $"{seed}_{side}_{recorder}.spgn");
+        return File.Exists(path) ? path : null;
+    }
+
+    private static SpgnTape Load(string seed, string side, string recorder = "cairn") =>
+        SpgnTape.Load(Find(seed, side, recorder) ?? throw new FileNotFoundException($"tapes/coop/{seed}_{side}_{recorder}.spgn"));
+
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void TheRecordingPlayerIsTheSidesSlot(string seed, string side)
+    {
+        var script = ReplayScript.Build(Load(seed, side));
+        Assert.True(script.IsCoop);
+        Assert.Equal(2, script.PlayerIds.Count);
+        Assert.Equal(side == "host" ? 0 : 1, script.SlotOf(script.LocalPlayerId!.Value));
+        RunSetup.RequireCoopReplayable(script);
+    }
+
+    /// <summary>
+    /// Every teammate input is driven, and none of the recording player's single-player rules change: their own
+    /// actions are inputs, their ready-to-begin-enemy-turn is the game's, and the host issues every map move.
+    /// </summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void EveryPlayersInputsAreDriven(string seed, string side)
+    {
+        var script = ReplayScript.Build(Load(seed, side));
+        var live = script.Steps.Where(s => s.Role is not (StepRole.Discarded or StepRole.ResumeEcho)).ToList();
+        foreach (var s in live)
+        {
+            bool teammate = script.IsTeammates(s.Record);
+            StepRole expected = s.Record switch
+            {
+                ActionRecord { TypeName: "NetMoveToMapCoordAction" } => StepRole.Expected,
+                ActionRecord { TypeName: "NetReadyToBeginEnemyTurnAction" } => teammate ? StepRole.Input : StepRole.Expected,
+                ActionRecord => StepRole.Input,
+                ChoiceRecord => StepRole.Choice,
+                NetMessageRecord => StepRole.Input,
+                AuxRecord { AuxType: AuxRecord.ActionResumed } => teammate ? StepRole.Input : StepRole.Info,
+                RewardClaimRecord or ShopBuyRecord or RestOptionRecord or AuxRecord when teammate => StepRole.Info,
+                _ => s.Role,
+            };
+            Assert.True(expected == s.Role, $"{seed} {side} #{s.Record.Index} {s.Record.Describe()}: {s.Role}, expected {expected}");
+        }
+        // Both players act on every tape.
+        foreach (var id in script.PlayerIds)
+            Assert.Contains(live, s => s.Role == StepRole.Input && s.Record is ActionRecord a && a.Owner == id);
+        // Every kind-13 record is a teammate's.
+        Assert.All(live.Where(s => s.Record is NetMessageRecord), s => Assert.True(script.IsTeammates(s.Record)));
+    }
+
+    /// <summary>Teammates' messages decode with the installed game's types, on both sides of both runs.</summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void TeammatesMessagesDecode(string seed, string side)
+    {
+        var tape = Load(seed, side);
+        var messages = TapeDecoder.DecodeMessages(tape);
+        Assert.NotEmpty(messages);
+        Assert.All(messages, m => Assert.True(m.Ok && m.LeftoverBits < 8, $"#{m.Record.Index} {m.Record.TypeName}: {m.Error}"));
+        var (actions, choices) = TapeDecoder.DecodeAll(tape);
+        Assert.All(actions, a => Assert.True(a.Ok, $"#{a.Record.Index} {a.Record.TypeName}: {a.Error}"));
+        Assert.All(choices, c => Assert.True(c.Ok, $"#{c.Record.Index}: {c.Error}"));
+    }
+
+    /// <summary>
+    /// Run A's second save and quit came in the combat that Dense Vegetation's Fight option starts (floor 10). The
+    /// resume reloaded the event room, so the event options picked before the quit were undone and picked again:
+    /// the first pass is discarded, the second replayed.
+    /// </summary>
+    [CoopRunFact(RunA)]
+    public void QuittingInAnEventCombatUndoesTheEventOptions()
+    {
+        var tape = Load(RunA, "host");
+        var script = ReplayScript.Build(tape);
+        var sessions = tape.Records.OfType<SessionRecord>().Select(r => r.Index).ToList();
+        Assert.Equal(2, sessions.Count);
+        var options = script.Steps.Where(s => s.Record is AuxRecord { AuxType: AuxRecord.EventOption } a && a.DataText == "EVENT.DENSE_VEGETATION").ToList();
+        Assert.Equal(4, options.Count);
+        Assert.All(options.Where(s => s.Record.Index < sessions[1]), s => Assert.Equal(StepRole.Discarded, s.Role));
+        Assert.All(options.Where(s => s.Record.Index > sessions[1]), s => Assert.Equal(StepRole.Input, s.Role));
+        // The teammate's votes follow the same rule.
+        var votes = script.Steps.Where(s => s.Record is NetMessageRecord { TypeName: "VotedForSharedEventOptionMessage" }).ToList();
+        Assert.Equal(4, votes.Count);
+        Assert.All(votes.Where(s => s.Record.Index < sessions[1]), s => Assert.Equal(StepRole.Discarded, s.Role));
+        Assert.All(votes.Where(s => s.Record.Index > sessions[1]), s => Assert.Equal(StepRole.Input, s.Role));
+    }
+
+    /// <summary>
+    /// A teammate's choice IDs restart at 0 on the tape after a resume, while the replay, which never reloads, keeps
+    /// counting. The replayer hands each choice over with the number of that teammate's choices so far; before the
+    /// first resume that equals the recorded ID.
+    /// </summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void TeammateChoiceIdsCountUpUntilTheFirstResume(string seed, string side)
+    {
+        var tape = Load(seed, side);
+        var script = ReplayScript.Build(tape);
+        int firstSession = tape.Records.OfType<SessionRecord>().Select(r => r.Index).DefaultIfEmpty(int.MaxValue).First();
+        var counts = new Dictionary<ulong, uint>();
+        foreach (var s in script.Steps.Where(s => s.Role == StepRole.Choice && script.IsTeammates(s.Record)))
+        {
+            var c = (ChoiceRecord)s.Record;
+            uint live = counts.GetValueOrDefault(c.Owner);
+            counts[c.Owner] = live + 1;
+            if (c.Index < firstSession) Assert.Equal(c.ChoiceId, live);
+        }
+        Assert.NotEmpty(counts);
+    }
+
+    /// <summary>Spirebird's co-op tapes lack teammates' decisions and are refused with a reason.</summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void SpirebirdCoopTapesAreRefused(string seed, string side)
+    {
+        var script = ReplayScript.Build(Load(seed, side, "spirebird"));
+        var ex = Assert.Throws<NotSupportedException>(() => RunSetup.RequireCoopReplayable(script));
+        Assert.Contains("Cairn Recorder", ex.Message);
+    }
+}
+
+/// <summary>A theory skipped unless runs A and D are in <c>tapes/coop/</c>.</summary>
+public sealed class CoopRunTheoryAttribute : TheoryAttribute
+{
+    public CoopRunTheoryAttribute()
+    {
+        var missing = new[] { "GF3JAA623YPV", "0HMKWXD21573" }.SelectMany(s => new[] { "host", "joiner" }.Select(side => (s, side)))
+            .SelectMany(p => new[] { "cairn", "spirebird" }.Select(r => (p.s, p.side, r)))
+            .Where(t => CoopReplayTests.Find(t.s, t.side, t.r) == null).ToList();
+        if (missing.Count > 0) Skip = "Copy the 2026-11-30 co-op test tapes into tapes/coop/ (SEED_side_recorder.spgn) to run this test.";
+    }
+}
+
+/// <summary>A fact skipped unless this run's host Cairn tape is in <c>tapes/coop/</c>.</summary>
+public sealed class CoopRunFactAttribute : FactAttribute
+{
+    public CoopRunFactAttribute(string seed)
+    {
+        if (CoopReplayTests.Find(seed, "host", "cairn") == null) Skip = $"Copy {seed}_host_cairn.spgn into tapes/coop/ to run this test.";
+    }
+}

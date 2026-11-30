@@ -61,7 +61,7 @@ waits for each entry to sell out instead of buying it, and pauses for a hand pur
 paired run these are exactly the purchases the Spire Codex journal marks `ignore_cost` (9LJM56441HVB: 22).
 
 **Relic choices:** the game's relic choice screen (used by `RelicSelectCmd` and by mods such as Ultimate Custom Run's Headstart picker) is answered with the recorded relic indexes, or skipped when the tape skipped it.
-Multiplayer tapes are not supported.
+**Co-op tapes (0.7.0):** a Cairn Recorder co-op tape replays in one game copy with every player's inputs, shown from the recording player's view, and every boundary is checked against each player's recorded state (key 12). The replay runs as the host of a lobby with no one in it; teammates' actions, choices and messages are handed to the game as the messages the recording host received (see `docs/COOP-PLAN.md`). Spirebird co-op tapes and Spire Codex co-op journals are refused: they do not record what teammates did out of combat. Not yet run in the game.
 
 **In-progress tapes:** Cairn Recorder (commit c617d78) keeps a tape of each ongoing run, rewritten at every room entry
 and on save and quit: result 3, and integrity key 8 = the anchor of the room entry the game would resume from. The
@@ -163,7 +163,7 @@ journal in `tapes/` that has its tape beside it. The v0.114 decoding test needs 
 - `src/CairnPlayback`: the mod. Payload decoding (`TapeDecoding.cs`), run setup, controller, UI driver, Spire Codex
   driver (`CodexDriver.cs`), overlay, tape browser.
 - `tests/CairnPlayback.Tests`: reader tests, Spire Codex importer tests against the .spgn tape of the same run, co-op tape
-  tests (`CoopTapeTests`: XR89EH8MLT1J, 4G3Q4R4AM4TA, ULVJWWA3VLAL), producer tests (`ProducerTests`), and decoding tests against the installed `sts2.dll`.
+  tests (`CoopTapeTests`: XR89EH8MLT1J, 4G3Q4R4AM4TA, ULVJWWA3VLAL; `CoopReplayTests`: run A and run D, both sides, in `tapes/coop/`), producer tests (`ProducerTests`), and decoding tests against the installed `sts2.dll`.
 - `tools/spgn-info`: command-line tape and journal inspector.
 - `docs/`: format notes, the step-back and old-build plan, and the co-op replay plan (`COOP-PLAN.md`).
 

@@ -1,7 +1,6 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-29: step 1 (the co-op tape reader) is done; replay is not built. Cairn Playback still refuses multiplayer
-tapes and journals at replay start. This note records
+Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.0 (built and unit-tested, not yet run in the game). Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
 
@@ -80,6 +79,47 @@ Not answered by reading (inferred, to check in the game):
 - Whether map votes, treasure picks and act changes resolve with every player's recorded vote action.
 - Whether calling `HandleMessage<T>` from outside the receive path keeps the ordering the live game had.
 
+## Decision: replay as the host of an empty lobby (2026-11-30)
+
+Cairn Playback does **not** use the game's Replay mode (`NetReplayGameService`, `NetGameType.Replay`). It starts the
+run under its own net service, `ReplayHostService` (`src/CairnPlayback/CoopReplay.cs`), whose type is
+`NetGameType.Host` and which sends nothing.
+
+Why (confirmed, v0.114.0 decompile):
+- In Replay mode `ActionQueueSynchronizer.RequestEnqueue`, `RequestEnqueueHookAction` and
+  `RequestResumeActionAfterPlayerChoice` fall through their `switch` and do nothing, for every player. The combat
+  manager also skips requesting the ready-to-begin-enemy-turn action. The local player's own actions (UI clicks, map
+  votes), every hook action and every resume would have to be scripted, and no message handler is ever called
+  (`RegisterMessageHandler` is a no-op). The game built that mode to replay one combat from `latest.mcr`.
+- As a host, the recording player plays through exactly the paths a single-player replay uses (UI and
+  `RequestEnqueue`), and the game issues its own hook actions, resumes, map moves and ready actions.
+- Each teammate input reaches the game as the message the recording host received from that teammate, through the
+  same handlers (`ReplayHostService.Deliver`): `RequestEnqueueActionMessage` (actions),
+  `RequestResumeActionAfterPlayerChoiceMessage` (resumes, with the live ID of the teammate's action paused for a
+  choice), `RequestEnqueueHookActionMessage` (hook actions, with the live ID of the pending hook),
+  `PlayerChoiceMessage` (choices), and the kind-13 records as decoded. Location-targeted messages go through the
+  game's own `RunLocationTargetedMessageBuffer`, which holds a message until the run reaches its location.
+- The run starts with `RunManager.SetUpTest(state, service, disableCombatStateSync: true, shouldSave: false)` plus
+  `GenerateRooms` and `NGame.StartRun` (the steps of `StartNewMultiplayerRun`, which needs a Steam lobby). Combat
+  state sync is off: there is no peer to sync with.
+- `RunLobby.AbandonRun` casts the net service to the Steam host service; a Harmony prefix abandons the way a client
+  does when the host abandons.
+
+Inferred, to check in the game: that the host-side paths behave the same with no peers connected (nothing seen in
+the decompile waits for a peer except combat state sync, which is off); teammates' play-phase actions are gated as
+the game's own replay loop does (not while a player turn is ending, not on the enemy side's turn).
+
+Choice IDs: each player's choices are numbered from 0. A resumed save starts again at 0 on the tape, but the replay
+never reloads, so a teammate's choice is handed over with the number of that teammate's choices so far (each choice
+reserves exactly one ID per player on every machine). Before the first resume this equals the recorded ID (tested).
+
+Save and quit inside an event's combat (confirmed on GF3JAA623YPV floor 10, Dense Vegetation): the combat room entry
+is not a save point; the resume reloads the event room and the event options are recorded again. The save point is
+now the entry of the room the resume echoes. This also applies to single-player tapes.
+
+Not supported, with a message at replay start: Spirebird co-op tapes (no teammates' reward claims or messages,
+purchases labelled player 0) and Spire Codex co-op journals.
+
 ## Steps
 
 1. **Reader (done 2026-11-29).** Port the recorder branch's reader changes into `src/Spgn` by hand (the copies have diverged):
@@ -88,26 +128,25 @@ Not answered by reading (inferred, to check in the game):
    every kind-13 record decodes with the game's type, every action and choice decodes, every owner is a player of the
    run. Done: `SpgnTape.PlayerIds` and `LocalPlayerId`, `TapeDecoder.DecodeMessages`, `spgn-info` player list and
    `[pN]` owner tags, `CoopTapeTests` (all 253 messages decode on v0.114.0). See `docs/FORMAT.md`, "Co-op tapes".
-2. **Script.** Steps carry their player. Single-player behaviour stays as it is; in co-op, teammates' records become
-   inputs of their owner instead of being skipped. Boundary checks compare each player's key-12 state. The Lord's
-   Parasol, Blitz and save-and-quit rules apply per player.
-3. **In-game spike (needs the user).** Start a 2-player replay-mode run from XR89EH8MLT1J's seed and characters.
-   Check that the map and Neow load. Enqueue one recorded action for each player. Hand one recorded
-   `RewardSelectedMessage` to the message buffer and watch the teammate's reward resolve. This decides whether the
-   approach works; stop and rethink if it does not.
-4. **Combat for every player.** Actions with `EnqueueWithoutSynchronizing` by owner, choices with
-   `ReceiveReplayChoice`, hook and resume records as the game's loop does. Check combat starts, turns and combat ends
-   against the tape.
-5. **Out of combat.** The local player keeps today's paths where replay mode allows them. Map votes and treasure
-   picks are each player's actions. Rewards, shops, rest sites, events, shared-event votes and Crystal Sphere for
-   teammates come from kind-13 records through the message buffer. Includes the refused-pick and late-claim quirks.
-6. **Save and quit, deaths, revivals** on 4G3Q4R4AM4TA and ULVJWWA3VLAL, then the full 3-player win.
-7. **UI.** Pick which player's view to show (the recording's local player by default); report divergences per player.
-8. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals
+2. **Script (done 2026-11-30, 0.7.0).** `ReplayScript.ClassifyCoop`: the recording player's records keep their
+   single-player roles; a teammate's actions, choices, resumes, hook actions and kind-13 messages are inputs; their
+   reward claims, purchases, rest options and aux records are information (effects of their messages); the map move
+   is always the host's. Lord's Parasol and Blitz purchase rules apply to the recording player only. Tested on run A
+   and run D, both sides (`CoopReplayTests`).
+3. **Driver (built 2026-11-30, 0.7.0; not yet run in the game).** Replaces the old spike: the host approach above,
+   combat and out of combat together. Boundary checks compare every player's key-12 state and per-player RNG
+   counters, labelled by slot; executed actions are checked for their owner.
+4. **In-game test (needs the user):** replay run D's host Cairn tape, then run A's, in the test environment, and
+   report divergences. Then a joiner-side tape (same driver; untested), then 4G3Q4R4AM4TA and ULVJWWA3VLAL
+   (3 players, deaths, the refused-pick quirk).
+5. **UI.** The view is the recording player's; the overlay tags each record with its player. Choosing another
+   player's view is not built.
+6. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals
    to cross-check tapes (decks, shops, final players). On 2026-11-29 the Codex session started adding an action stream
    to v10 before the PR merges: `action`, `hook_action`, action-resume and `choice` rows for every player, for the
    whole run, with the game's IDs, mirroring the game's own `CombatReplayEvent`s. Once a journal with them exists, a
-   journal can drive a co-op replay through the same driver as a tape (steps 4 and 5).
+   journal can drive a co-op replay through the same driver as a tape.
+
 
 The game's `latest.mcr` (a `CombatReplay`, written by `RunManager`) holds only the latest combat: `RecordInitialState`
 clears its events at every room entry and events are recorded only during combat (confirmed). It is a reference, and a

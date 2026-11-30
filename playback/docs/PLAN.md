@@ -53,7 +53,7 @@ Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 29
 ## 3. Smaller follow-ups found while building 0.1.0
 - Compare checksum records (kind 7) against the game's `ChecksumTracker` and diff the recorded `NetFullCombatState` against the live combat state. That gives per-action divergence instead of per-boundary. It needs the tracker enabled in single-player and the same ID-table swap for decoding.
 - Crystal Sphere clicks were added in 0.2.0 and relic choices (the `NChooseARelicSelection` screen) in 0.3.0. Neither v0.111.0 nor v0.113.0 calls `RelicSelectCmd` itself; the screen is used by mods such as Ultimate Custom Run's Headstart.
-- Multiplayer tapes are rejected.
+- Multiplayer tapes were rejected until 0.7.0; Cairn Recorder co-op tapes now replay (`docs/COOP-PLAN.md`).
 - 0.4.0 imports Spire Codex v8 journals (best effort; see the README). A side-by-side diff (replay the .spgn tape and
   the journal of the same run and compare per step) is not built; the tests compare the two scripts offline instead.
   Shop purchases from a journal are not driven yet: no test journal contains one.

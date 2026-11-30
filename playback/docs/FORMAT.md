@@ -14,7 +14,9 @@ records, then a trailing CRC-32C of all preceding bytes. `SpgnTape.Parse` checks
 Header key 6 is `[recorder name, version]`. Confirmed on the test tapes: Spirebird writes `["spirebird-recorder",
 "0.8.0"]`, our recorder `["spgn-recorder", "0.1.0"]`. The reader takes the producer from it before reading any record
 (`TapeHeader.Producer`, `TapeProducers.FromName`, exact, case-sensitive match):
-- **Ours:** `spgn-recorder`, and `cairn-recorder` for the coming rename to Cairn Recorder. Every extension below is read.
+- **Ours:** `spgn-recorder` (every tape before the rename to Cairn Recorder) and `cairn-recorder` (recorder commit
+  915dbc8 on, header and preamble key 6; its net-ID table title line also starts `# cairn-recorder`). Every extension
+  below is read.
 - **Spirebird** (`spirebird-recorder`) and **Unknown** (any other name, or no key 6): only Spirebird's format 0.2 is
   read. A number our recorder added means nothing from these producers, since Spirebird may later use it for
   something else: kind 13 is an unknown kind (a plain record, skipped by the script as information), result 3 reads as

@@ -219,8 +219,8 @@ public static class TapeProducers
     public const string SpirebirdName = "spirebird-recorder";
 
     /// <summary>
-    /// The names our recorder writes in header key 6: <c>spgn-recorder</c> today, <c>cairn-recorder</c> after the
-    /// rename to Cairn Recorder.
+    /// The names our recorder writes in header key 6: <c>spgn-recorder</c> on every tape before the rename to Cairn
+    /// Recorder, <c>cairn-recorder</c> from recorder commit 915dbc8 on.
     /// </summary>
     public static readonly IReadOnlyList<string> OurNames = new[] { "spgn-recorder", "cairn-recorder" };
 

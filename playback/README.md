@@ -68,7 +68,7 @@ as in-progress ones; no in-progress tape from the game has been replayed yet.
 
 **Who wrote the tape:** the reader takes the recorder's name from header key 6 first. Numbers SPGN Recorder added to
 Spirebird's format (kind 13, result 3, owner keys and the rest; see `docs/FORMAT.md`, "Producers") are read only on
-tapes from `spgn-recorder` or `cairn-recorder` (its coming name). On a Spirebird tape, or one from an unknown recorder,
+tapes from `spgn-recorder` or `cairn-recorder` (its name from recorder commit 915dbc8 on). On a Spirebird tape, or one from an unknown recorder,
 they are left unread, so a number Spirebird later uses for something else is never taken for ours.
 
 **Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and

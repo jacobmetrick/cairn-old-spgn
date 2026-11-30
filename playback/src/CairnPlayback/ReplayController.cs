@@ -670,7 +670,8 @@ internal sealed class ReplayController
 
         // The choice may belong to an input recorded after it: a card reward taken from the rewards screen, a rest
         // site Smith, a shop card removal. Start that input now so the game asks.
-        bool Asking() => _broker.HasPending || UiDriver.FindPendingCardReward() != null || UiDriver.FindPendingRelicSelection() != null;
+        bool Asking() => _broker.HasPending || UiDriver.FindPendingCardReward() != null || UiDriver.FindPendingRelicSelection() != null
+            || UiDriver.FindPendingBundleSelection() != null;
         if (!Asking())
             await StartInputThatAsksForChoiceAsync(step);
 
@@ -692,6 +693,11 @@ internal sealed class ReplayController
         {
             what = "card reward";
             error = UiDriver.ResolveCardReward(cardReward, recorded);
+        }
+        else if (UiDriver.FindPendingBundleSelection() is { } bundles)
+        {
+            what = "bundle choice";
+            error = UiDriver.ResolveBundleSelection(bundles, recorded);
         }
         else
         {

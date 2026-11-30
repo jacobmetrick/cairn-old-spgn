@@ -295,6 +295,38 @@ internal static class UiDriver
         return null;
     }
 
+    // ---------------------------------------------------------------- bundle choice (Scroll Boxes)
+
+    private static readonly FieldInfo? BundleCompletion =
+        typeof(NChooseABundleSelectionScreen).GetField("_completionSource", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? BundleOptions =
+        typeof(NChooseABundleSelectionScreen).GetField("_bundles", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// The choose-a-bundle screen (<c>CardSelectCmd.FromChooseABundleScreen</c>, Neow's Scroll Boxes) when it waits for
+    /// the local player. The game shows it directly, without asking the card selector stack.
+    /// </summary>
+    public static NChooseABundleSelectionScreen? FindPendingBundleSelection()
+    {
+        if (NOverlayStack.Instance?.Peek() is not NChooseABundleSelectionScreen screen || BundleCompletion == null) return null;
+        return BundleCompletion.GetValue(screen) is TaskCompletionSource<IEnumerable<IReadOnlyList<CardModel>>> { Task.IsCompleted: false } ? screen : null;
+    }
+
+    /// <summary>
+    /// Answers the bundle screen with the recorded index, as its confirm button does (without the cards' fly-to-deck
+    /// effect). The game records the choice as the bundle's index; no index or a negative one is a skip.
+    /// </summary>
+    public static string? ResolveBundleSelection(NChooseABundleSelectionScreen screen, NetPlayerChoiceResult recorded)
+    {
+        if (recorded.type != PlayerChoiceType.Index) return $"expected an index choice for the bundle screen, the tape has {recorded.type}";
+        if (BundleCompletion?.GetValue(screen) is not TaskCompletionSource<IEnumerable<IReadOnlyList<CardModel>>> tcs) return "bundle screen is not waiting";
+        var bundles = BundleOptions?.GetValue(screen) as IReadOnlyList<IReadOnlyList<CardModel>> ?? Array.Empty<IReadOnlyList<CardModel>>();
+        int index = recorded.indexes is { Count: > 0 } list ? list[0] : -1;
+        if (index >= bundles.Count) return $"recorded bundle {index} but the screen offers {bundles.Count}";
+        tcs.TrySetResult(index < 0 ? Array.Empty<IReadOnlyList<CardModel>>() : new[] { bundles[index] });
+        return null;
+    }
+
     // ---------------------------------------------------------------- crystal sphere
 
     private static readonly FieldInfo? SphereEntity =

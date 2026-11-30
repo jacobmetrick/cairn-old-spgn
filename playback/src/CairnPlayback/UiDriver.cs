@@ -93,9 +93,15 @@ internal static class UiDriver
     {
         var room = FindAll<NTreasureRoom>(RunNode).FirstOrDefault();
         if (room == null) return;
-        if (RunManager.Instance.TreasureRoomRelicSynchronizer.CurrentRelics == null)
+        // Open the chest unless this player's relic collection is already showing. The relics on offer are no sign:
+        // in co-op the game picks them at room entry, before anyone opens the chest, and each player opens their own
+        // chest (that gives them the chest's gold and shows the relics the awards animate; GF3JAA623YPV floor 9).
+        // The chest disables itself once opened (NTreasureRoom.OnChestButtonReleased), so it is never opened twice.
+        bool collectionShown = FindAll<NTreasureRoomRelicHolder>(room).Any(h => h.IsVisibleInTree());
+        var chest = room.GetNodeOrNull<NClickableControl>("%Chest") ?? room.GetNodeOrNull<NClickableControl>("Chest");
+        if (!collectionShown && chest is { IsEnabled: true })
         {
-            room.GetNodeOrNull<NClickableControl>("Chest")?.ForceClick();
+            chest.ForceClick();
             await c.WaitUntilAsync(() => RunManager.Instance.TreasureRoomRelicSynchronizer.CurrentRelics != null
                 && FindAll<NTreasureRoomRelicHolder>(room).Any(h => h.IsVisibleInTree()), 5);
         }

@@ -79,6 +79,14 @@ dotnet run --project tools/spgn-dump -- vectors vectors
 including player net IDs, which can be account IDs on online co-op tapes: don't publish a dump of a real tape without
 replacing them.
 
+## License
+
+- Spec and documentation: [CC BY 4.0](LICENSES/CC-BY-4.0.txt). Copy, adapt and republish freely, with credit.
+- Schemas and test vectors: [CC0 1.0](LICENSES/CC0-1.0.txt). Public domain: embed them anywhere, no credit needed.
+- Tools: [MIT](LICENSES/MIT.txt).
+
+Details in [`LICENSE`](LICENSE).
+
 ## Contributing a change
 
 A change to the core needs evidence (a tape, or agreement with Spirebird) and an updated vector where the bytes

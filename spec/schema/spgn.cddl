@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: CC0-1.0
 ; SPGN format 0.2: CDDL (RFC 8610) for the CBOR parts of a tape.
 ;
 ; Covers the header map (container bytes 10 .. 10+H) and each body record. The container framing around

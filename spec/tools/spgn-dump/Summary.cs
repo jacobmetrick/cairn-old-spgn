@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 namespace SpgnDump;
 
 using Map = List<KeyValuePair<object, object?>>;

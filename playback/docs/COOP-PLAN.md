@@ -1,6 +1,6 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.7; six tapes from both sides replay in the game to their end (step 4); per-player unlocks are not recorded yet. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
+Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.12; six tapes from both sides replay in the game to their end (step 4); per-player unlocks are recorded from Cairn Recorder branch claude/player-unlocks on. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
 
@@ -146,13 +146,15 @@ purchases labelled player 0) and Spire Codex co-op journals.
    | GF3JAA623YPV (run A) | joiner | 210 | no divergence (0.7.6) |
    | XR89EH8MLT1J | host | 237 | no divergence (0.7.6) |
    | 4G3Q4R4AM4TA | host | 328 | no divergence (0.7.6) |
-   | ULVJWWA3VLAL (3 players) | host | 57 | diverges at Neow: unlocks (below) |
+   | ULVJWWA3VLAL (3 players) | host | 456 | matches through floor 10 with the Fool's unlocks adjusted (below); differs from the floor-10 relic on |
 
    Fixes found this way: a resumed action counted twice (0.7.1), 0 HP at an abandoned run end (0.7.1), the recording
    player's undo of an end turn (0.7.2), each player's own treasure chest (0.7.3), the ready signals' order on a
    joiner's tape (0.7.4), the choose-a-bundle screen of Neow's Scroll Boxes (0.7.5, single player too), the host's
    shared-event outcome on a joiner's tape (0.7.6), and players shown as "Player N" instead of their net IDs, which
-   are Steam IDs on Steam runs (0.7.7).
+   are Steam IDs on Steam runs (0.7.7). Found on single-player 0VSKKWZQY9D2 while checking 0.7.8: the act-change vote
+   counted twice and HP checked after a win's end (0.7.10), card selections answered without reserving, pausing or
+   reporting the choice, so a recorded replay lost them (0.7.11), and a choice whose screen comes up late (0.7.12).
 
    **Unlocks (confirmed, ULVJWWA3VLAL).** Card offers use each player's own unlocks (`Player.UnlockState`, from their
    own profile in the lobby; the run-wide `RunState.UnlockState` is their union). The Fool's Scroll Boxes bundle came
@@ -163,8 +165,21 @@ purchases labelled player 0) and Spire Codex co-op journals.
    Since 0.7.8 the replay gives each player the unlocks the tape records for them (Cairn extension E9, Cairn Recorder
    branch claude/player-unlocks, not yet in a recorded tape), and otherwise the merged unlocks of header keys 104-106
    (exact in single player; the union in co-op). ULVJWWA3VLAL predates E9 and its union has every Fool epoch, so it
-   still diverges at Neow; it needs a re-recording.
-   Not tried yet: a 3-player run past that point, deaths and revivals, a played run end (victory).
+   still diverges at Neow without help.
+
+   **Re-creating ULVJWWA3VLAL (2026-11-30, 0.7.9 to 0.7.12).** The idea: replay the old tape with each player's unlocks
+   worked out, with Cairn Recorder (E9 build) recording the replay (`record_unsaved_runs`), and keep that tape as the
+   run's recording. A recorded replay is a faithful copy: the re-recording of the single-player 0VSKKWZQY9D2 matches
+   the original record for record (701 actions, 47 choices, 862 state checksums), plus the action-resumed records
+   the older recorder did not write. For ULVJWWA3VLAL the unlocks come from the run history's offers (`card_choices`,
+   `potion_choices`, `relic_choices` per player prove an unlock when an item behind it was offered) and from the
+   replay itself (a wrong set shows at the first offer it changes). The Fool (player 3) had Fool 7 locked (Neow bundle)
+   and Fool 4 locked (its own potions; floor-2 potion); with those, all three players match through floor 10. The
+   floor-10 relic (Mango in the run, Shovel in the replay) needs one or more of Relic 3, Relic 4, Fool 3 and Fool 6
+   locked for the Fool (16 combinations, none offered in the run), and the Defect (player 2) may have gaps of its own.
+   Stopped there at the user's choice; the original tape stays. The adjustments file used:
+   `{ "players": { "3": { "lock": ["FOOL7_EPOCH", "FOOL4_EPOCH"] } } }`.
+   Not tried yet in co-op: a 3-player run past floor 10, deaths and revivals, a run that ends in a win.
 5. **UI.** The view is the recording player's; the overlay tags each record with its player. Choosing another
    player's view is not built.
 6. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals

@@ -50,12 +50,12 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 
 | Kind | Name | Written? | Source |
 |---|---|---|---|
-| 0 | Preamble | Yes. Keys 1–11 (seed, version, commit, mods, run params, recorder, model-ID hash, start time, resumed, multiplayer, unaudited version), 12–14 when non-empty (locked epochs, unseen encounters, first-run profile). | Run start |
+| 0 | Preamble | Yes. Keys 1–11 (seed, version, commit, mods, run params, recorder, model-ID hash, start time, resumed, multiplayer, unaudited version), 12–14 when non-empty (locked epochs, unseen encounters, first-run profile), from the run's merged `RunState.UnlockState`. **Extension: key 20** = each player's own unlocks (below). | Run start |
 | 11 | NetIdTable | Yes, right after the preamble. Same text layout as the reader expects. | `ModelIdSerializationCache` |
 | 1 | Action | Yes: `action.ToNetAction()` serialized with the game's `PacketWriter`, type ID and type name. Only the first start of an action (state `WaitingForExecution`), not its resume after a choice. Also a `NetPlayCardAction` for cards auto-played from a blocking choice (see kind 12). **Extension: key 6** = the game's `GameAction.Id` (absent on auto-play records, which have no game action of their own). | `ActionExecutor.BeforeActionExecuted`, `CardCmd.AutoPlay` |
 | 2 | Choice | Yes: `NetPlayerChoiceResult` serialized with `PacketWriter`, choice ID, type, and event page key inside events. | `PlayerChoiceSynchronizer.PlayerChoiceReceived` |
 | 3 | Boundary | Yes, all eight: run start, room enter (with event ID and rest options), room exit, act enter, combat start (with encounter ID), combat end, turn start (both sides), run end (with relic IDs). RNG counters on all except room exit and turn start; state anchor (HP, max HP, gold, deck CRC-32C, potions, relic count) on all except turn start. **Extension: key 12** = a state anchor per player, keyed by net ID, same layout as key 9 (relic IDs at run end), on the same boundaries as key 9, in multiplayer runs only. Key 9 stays the local player's anchor. | `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered`, `CombatManager.CombatSetUp/CombatEnded/TurnStarted`, `RunManager.OnEnded` |
-| 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. | `RunStarted` on a resumed run with a journal |
+| 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. **Extension: key 20** = each player's own unlocks as the resumed save holds them (below). | `RunStarted` on a resumed run with a journal |
 | 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). **Extensions:** `hook_action` carries key 8 = `GameAction.Id`, key 9 = `GenericHookGameAction.HookId` (absent for other unrecordable actions) and key 10 = the `GameActionType` name; new type `action_resumed` (key 8 = the resumed action's ID, owner = that action's owner) for each `ActionQueueSet.ActionResumed`, which the game's own `CombatReplayEvent` stream also records. Key 3 of `shop_purchase` is now the buyer (it was always the local player). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked`, `ActionQueueSet.ActionResumed` |
 | 13 | NetMessage | **Extension.** A message from another player, written when the game hands it to its handlers. Key 2 = sender net ID, 3 = message class name, 4 = the message's own `PacketWriter` serialization (no message-bus header), 5 = the build's message type ID (`MessageTypes.ToId`; prefer the name), 6 = `true` when the game had held the message until the local player reached its location (absent otherwise). See "Co-op" below. | `RunLocationTargetedMessageBuffer.CallHandlersOfType` (private), `OnLocationChanged` | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
 | 6 | Fault | Yes. A handler exception writes one fault and stops recording for that session; the tape is marked incomplete. Also written when a run resumes without a journal and when a truncated journal tail is cut on resume. | |
@@ -120,10 +120,10 @@ as teammate ShopBuy records already were; a replayer that drives one player must
 
 ## Header
 
-Keys 1–7, 9, 100–103 always; 104–106 when present. Key 6 (and preamble key 6) is `["cairn-recorder", "0.1.0"]`.
+Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). Key 6 (and preamble key 6) is `["cairn-recorder", "0.1.0"]`.
 Tapes written before the rename (up to commit c617d78, including the three co-op test tapes) say `["spgn-recorder", "0.1.0"]`;
 both names mean this recorder. Spirebird writes `["spirebird-recorder", <version>]`. The numbers this recorder adds
-(record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys) are its own
+(record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys, per-player unlocks) are its own
 extensions; readers should interpret them only when key 6 names this recorder, since another producer could use the
 same numbers for something else.
 **Not written:** 107 (Autoslay).
@@ -228,3 +228,17 @@ Every other hook target and its parameter names are the same in both versions. N
 The v0.111 package (`content/CairnRecorder-v0111`, generated) has the same mod ID and DLL name, with
 `min_game_version` 0.111.0. Both game copies use the same user folder (`%APPDATA%\SlayTheSpire2`), so tapes from both
 land in the same `cairn-recorder\tapes`; the header's game version tells them apart.
+
+## Per-player unlocks (extension)
+
+Preamble key 20, header key 120 and session key 20 hold a map from player net ID to that player's unlocks at the
+start of the run, in the shape of the game's `SerializableUnlockState`: key 1 = unlocked epoch IDs (text), key 2 =
+seen encounter IDs (text), key 3 = number of runs. Written for every player, single player included (one entry).
+
+**Why:** the game offers cards from the owning player's own unlocks (`Player.UnlockState`, filled from each player's
+profile through the lobby and kept in the run save), not the run's merged `RunState.UnlockState`, which in co-op is the
+union of every player's. Keys 104–106 come from the merged state, so on a co-op tape they cannot recreate each
+player's card pools: for example the Fool's pool drops its Fool2/5/7 epoch cards when that player has not revealed them.
+A replay that uses the wrong unlocks gets different card offers (seen in the game: a Scroll Boxes bundle came out
+Ki Whip instead of Ki Hop). The unlocks do not change during a run; the session record repeats them so a reader of a
+resumed journal can check them.

@@ -226,7 +226,11 @@ public sealed class SessionRecord : TapeRecord
     {
         ResumedAtUnix = raw.Long(2) ?? 0;
         RunRng = raw.LongMap(3);
+        PlayerUnlocks = TapePlayerUnlocks.ReadMap(raw.Map(20));
     }
+
+    /// <summary>Cairn extension (key 20): each player's unlocks as the resumed save holds them.</summary>
+    public IReadOnlyDictionary<ulong, TapePlayerUnlocks> PlayerUnlocks { get; }
 
     /// <summary>Unix time of the resume (key 2). Anchors restart at 1 after this record.</summary>
     public long ResumedAtUnix { get; }

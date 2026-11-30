@@ -46,6 +46,7 @@ public static class ExpectedRules
         ["header.9.7"] = "unaudited version: each recorder applies its own list of audited game builds",
         ["header.5.7"] = "custom-run flag: an Cairn Recorder extension",
         ["header.107"] = "Autoslay flag: written by Spirebird only",
+        ["header.120"] = "each player's own unlocks: a Cairn Recorder extension",
     };
 
     private static readonly Dictionary<(int Kind, string Key), string> RecordRules = new()
@@ -54,7 +55,9 @@ public static class ExpectedRules
         [(0, "8")] = "start time: each recorder reads its own clock",
         [(0, "11")] = "unaudited version: each recorder applies its own list of audited game builds",
         [(0, "5.7")] = "custom-run flag: an Cairn Recorder extension",
+        [(0, "20")] = "each player's own unlocks: a Cairn Recorder extension",
         [(4, "2")] = "resume time: each recorder reads its own clock",
+        [(4, "20")] = "each player's own unlocks: a Cairn Recorder extension",
         [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in Cairn Recorder",
         [(7, "6")] = "combat-state dump (text): on by default in Spirebird, off by default in Cairn Recorder",
         [(1, "6")] = "game action ID: an Cairn Recorder extension",

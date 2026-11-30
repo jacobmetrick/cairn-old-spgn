@@ -158,7 +158,7 @@ internal sealed class RecordingSession
         else
         {
             session.Emit(TapeRecords.Session(session.NextAnchor(), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                GameFacts.RunRng(state), GameFacts.PlayerRng(state)));
+                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state)));
             if (droppedTail > 0)
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }

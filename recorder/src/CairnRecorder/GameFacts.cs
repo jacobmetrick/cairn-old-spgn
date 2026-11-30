@@ -83,7 +83,36 @@ internal static class GameFacts
             LockedEpochs = lockedEpochs,
             UnseenEncounters = unseenEncounters,
             FirstRunProfile = firstRun,
+            PlayerUnlocks = PlayerUnlocks(state),
         };
+    }
+
+    /// <summary>
+    /// Each player's own unlocks (<c>Player.UnlockState</c>), keyed by net ID. The game fills them from each player's
+    /// profile through the lobby, keeps them in the run save, and offers cards from the owning player's unlocks, so
+    /// they can differ from the run's merged <c>RunState.UnlockState</c>. Every machine has every player's.
+    /// </summary>
+    public static Dictionary<ulong, PlayerUnlockInfo> PlayerUnlocks(RunState state)
+    {
+        var result = new Dictionary<ulong, PlayerUnlockInfo>();
+        foreach (var player in state.Players)
+        {
+            try
+            {
+                var unlocks = player.UnlockState.ToSerializable();
+                result[player.NetId] = new PlayerUnlockInfo
+                {
+                    UnlockedEpochs = unlocks.UnlockedEpochs.ToList(),
+                    EncountersSeen = unlocks.EncountersSeen.Select(id => id.ToString()).ToList(),
+                    NumberOfRuns = unlocks.NumberOfRuns,
+                };
+            }
+            catch (Exception ex)
+            {
+                ModEntry.LogError($"Could not read a player's unlock state (left out): {ex.Message}");
+            }
+        }
+        return result;
     }
 
     /// <summary>

@@ -69,6 +69,48 @@ public sealed class PreambleInfo
     public List<string> LockedEpochs { get; init; } = new();
     public List<string> UnseenEncounters { get; init; } = new();
     public bool FirstRunProfile { get; init; }
+    /// <summary>
+    /// Each player's own unlocks, keyed by net ID (preamble key 20, header key 120; an extension). Keys 12–14 hold
+    /// only the run's merged unlock state, which in co-op is the union of every player's.
+    /// </summary>
+    public Dictionary<ulong, PlayerUnlockInfo> PlayerUnlocks { get; init; } = new();
+}
+
+/// <summary>
+/// The unlocks a player entered the run with: the game's <c>Player.UnlockState</c>, in the shape of its
+/// <c>SerializableUnlockState</c>. Card offers use the owning player's own unlocks, so a replayer needs each player's.
+/// </summary>
+public sealed class PlayerUnlockInfo
+{
+    public List<string> UnlockedEpochs { get; init; } = new();
+    public List<string> EncountersSeen { get; init; } = new();
+    public int NumberOfRuns { get; init; }
+
+    public CMap ToCbor() => new() { { 1, UnlockedEpochs }, { 2, EncountersSeen }, { 3, NumberOfRuns } };
+
+    public static PlayerUnlockInfo FromCbor(CborMap raw) => new()
+    {
+        UnlockedEpochs = raw.Strings(1),
+        EncountersSeen = raw.Strings(2),
+        NumberOfRuns = raw.Int(3) ?? 0,
+    };
+
+    /// <summary>A net-ID-keyed map of unlock states, as written in preamble key 20, header key 120 and session key 20.</summary>
+    public static CMap MapToCbor(IReadOnlyDictionary<ulong, PlayerUnlockInfo> players)
+    {
+        var map = new CMap();
+        foreach (var (id, unlocks) in players.OrderBy(kv => kv.Key)) map.Add(checked((long)id), unlocks.ToCbor());
+        return map;
+    }
+
+    public static Dictionary<ulong, PlayerUnlockInfo> MapFromCbor(CborMap? raw)
+    {
+        var result = new Dictionary<ulong, PlayerUnlockInfo>();
+        if (raw == null) return result;
+        foreach (var (k, v) in raw.Raw)
+            if (k is long id && id >= 0 && v is Dictionary<object, object?> d) result[(ulong)id] = FromCbor(new CborMap(d));
+        return result;
+    }
 }
 
 /// <summary>Recorder identity written to the preamble and header key 6.</summary>
@@ -123,6 +165,8 @@ public static class TapeRecords
         if (p.LockedEpochs.Count > 0) map.Add(12, p.LockedEpochs);
         if (p.UnseenEncounters.Count > 0) map.Add(13, p.UnseenEncounters);
         if (p.FirstRunProfile) map.Add(14, true);
+        // Key 20, an extension: each player's own unlocks, keyed by net ID.
+        if (p.PlayerUnlocks.Count > 0) map.Add(20, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
         return map;
     }
 
@@ -145,6 +189,7 @@ public static class TapeRecords
         LockedEpochs = raw.Strings(12),
         UnseenEncounters = raw.Strings(13),
         FirstRunProfile = raw.Bool(14) ?? false,
+        PlayerUnlocks = PlayerUnlockInfo.MapFromCbor(raw.Map(20)),
     };
 
     public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };
@@ -206,11 +251,21 @@ public static class TapeRecords
         return map;
     }
 
+    /// <summary>
+    /// A session record (resume). Key 20 (<paramref name="playerUnlocks"/>, an extension) is each player's unlocks as
+    /// the resumed save holds them, keyed by net ID.
+    /// </summary>
     public static CMap Session(long anchor, long resumedAtUnix, IReadOnlyDictionary<int, long> runRng,
-        IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng) => new()
+        IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng,
+        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null)
     {
-        { 0, (int)RecordKind.Session }, { 1, anchor }, { 2, resumedAtUnix }, { 3, RngMap(runRng) }, { 4, PlayerRngMap(playerRng) },
-    };
+        var map = new CMap
+        {
+            { 0, (int)RecordKind.Session }, { 1, anchor }, { 2, resumedAtUnix }, { 3, RngMap(runRng) }, { 4, PlayerRngMap(playerRng) },
+        };
+        if (playerUnlocks is { Count: > 0 }) map.Add(20, PlayerUnlockInfo.MapToCbor(playerUnlocks));
+        return map;
+    }
 
     /// <summary>
     /// An aux record. Keys 8–10 are extensions: the game action ID (<c>hook_action</c>, <c>action_resumed</c>), the

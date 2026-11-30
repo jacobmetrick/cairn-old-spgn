@@ -110,6 +110,7 @@ public sealed class TapeHeader
         GitCommit = raw.String(101) ?? "";
         LockedEpochs = raw.Strings(104);
         UnseenEncounters = raw.Strings(105);
+        PlayerUnlocks = TapePlayerUnlocks.ReadMap(raw.Map(120));
     }
 
     public CborMap Raw { get; }
@@ -135,6 +136,28 @@ public sealed class TapeHeader
     public string GitCommit { get; }
     public IReadOnlyList<string> LockedEpochs { get; }
     public IReadOnlyList<string> UnseenEncounters { get; }
+    /// <summary>
+    /// Cairn extension (header key 120): each player's own unlocks, keyed by net ID. Empty on tapes without it, where
+    /// keys 104/105 hold only the run's merged unlock state (in co-op, the union of every player's).
+    /// </summary>
+    public IReadOnlyDictionary<ulong, TapePlayerUnlocks> PlayerUnlocks { get; }
+}
+
+/// <summary>A player's unlocks at the start of the run (the game's <c>SerializableUnlockState</c>).</summary>
+public sealed record TapePlayerUnlocks(IReadOnlyList<string> UnlockedEpochs, IReadOnlyList<string> EncountersSeen, int NumberOfRuns)
+{
+    public static IReadOnlyDictionary<ulong, TapePlayerUnlocks> ReadMap(CborMap? raw)
+    {
+        var result = new Dictionary<ulong, TapePlayerUnlocks>();
+        if (raw == null) return result;
+        foreach (var (k, v) in raw.Raw)
+        {
+            if (k is not long id || id < 0 || v is not Dictionary<object, object?> d) continue;
+            var m = new CborMap(d);
+            result[(ulong)id] = new TapePlayerUnlocks(m.Strings(1), m.Strings(2), m.Int(3) ?? 0);
+        }
+        return result;
+    }
 }
 
 public readonly record struct TapeMod(string Id, string Version);

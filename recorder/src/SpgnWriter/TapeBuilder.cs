@@ -64,6 +64,8 @@ public static class TapeBuilder
         if (p.UnseenEncounters.Count > 0) map.Add(105, p.UnseenEncounters);
         if (p.FirstRunProfile) map.Add(106, true);
         map.AddIf(107, f.Autoslay);
+        // Key 120, an extension: each player's own unlocks, keyed by net ID (preamble key 20).
+        if (p.PlayerUnlocks.Count > 0) map.Add(120, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
         return map;
     }
 

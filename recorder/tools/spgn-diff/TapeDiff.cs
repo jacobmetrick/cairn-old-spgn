@@ -106,6 +106,45 @@ public static class ExpectedRules
         return null;
     }
 
+    public const string ResetPolicyId = "spirebird-reset-policy";
+
+    /// <summary>
+    /// Spirebird Stats 1.3.0 appends <c>["spirebird-reset-policy", "v1:&lt;runId&gt;:&lt;resets&gt;:&lt;outcome&gt;"]</c> to header
+    /// key 3 (the mods list) when its floor-reset rules are on. It is run metadata, not a mod: its run id is new for
+    /// every run, and Cairn Recorder never writes it. Returns why a difference in the mods list is expected, or null.
+    /// The two flags at the end must still match.
+    /// </summary>
+    public static string? ForMods(string path, object? leftMods, object? rightMods)
+    {
+        if (leftMods is not List<object?> a || rightMods is not List<object?> b) return null;
+        if (path == "header.3" && a.Count != b.Count)
+        {
+            // Only the reset-policy entry may be missing on one side.
+            var left = a.Where(e => !IsResetPolicy(e)).Select(Key).ToList();
+            var right = b.Where(e => !IsResetPolicy(e)).Select(Key).ToList();
+            return left.SequenceEqual(right) ? "Spirebird's reset-policy entry: written by Spirebird only" : null;
+        }
+        var m = System.Text.RegularExpressions.Regex.Match(path, @"^header\.3\[(\d+)\]\[1\]$");
+        if (!m.Success) return null;
+        int i = int.Parse(m.Groups[1].Value);
+        if (i >= a.Count || i >= b.Count || !IsResetPolicy(a[i]) || !IsResetPolicy(b[i])) return null;
+        return Flags(a[i]) == Flags(b[i]) ? "reset-policy run id: new for every run" : null;
+    }
+
+    private static bool IsResetPolicy(object? entry) =>
+        entry is List<object?> { Count: >= 1 } e && e[0] is string id && id == ResetPolicyId;
+
+    private static string Key(object? entry) =>
+        entry is List<object?> e ? string.Join("|", e.Select(x => x?.ToString())) : entry?.ToString() ?? "";
+
+    // "v1:<runId>:no_resets:clean" -> "v1|no_resets|clean": everything but the run id.
+    private static string Flags(object? entry)
+    {
+        if (entry is not List<object?> { Count: >= 2 } e || e[1] is not string v) return "";
+        var parts = v.Split(':');
+        return parts.Length < 4 ? v : $"{parts[0]}|{parts[^2]}|{parts[^1]}";
+    }
+
     private static string DropFirstLine(string s)
     {
         int nl = s.IndexOf('\n');
@@ -129,7 +168,10 @@ public static class TapeComparer
         if (!left.CrcValid) result.Differences.Add(new(DiffKind.Unexpected, "container.crc", "invalid", "-", "left tape fails its CRC"));
         if (!right.CrcValid) result.Differences.Add(new(DiffKind.Unexpected, "container.crc", "-", "invalid", "right tape fails its CRC"));
 
-        CompareValues("header", left.Header.Raw.Raw, right.Header.Raw.Raw, result, (path, _, _) => ExpectedRules.ForHeader(path));
+        var leftMods = left.Header.Raw.Raw.GetValueOrDefault(3L);
+        var rightMods = right.Header.Raw.Raw.GetValueOrDefault(3L);
+        CompareValues("header", left.Header.Raw.Raw, right.Header.Raw.Raw, result,
+            (path, _, _) => ExpectedRules.ForHeader(path) ?? ExpectedRules.ForMods(path, leftMods, rightMods));
 
         foreach (var r in left.Records) Count(result, r, isLeft: true);
         foreach (var r in right.Records) Count(result, r, isLeft: false);

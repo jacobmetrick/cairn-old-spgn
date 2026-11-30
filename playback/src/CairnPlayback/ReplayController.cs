@@ -191,7 +191,10 @@ internal sealed class ReplayController
         _executor = RunManager.Instance.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
         var player = Me ?? throw new InvalidOperationException("No local player in the replay run.");
-        _selectorScope = RunManager.Instance.CardSelectorStack.PushSelector(player, new ReplaySelector(_broker, player));
+        // The local selector, not a per-player one: with a per-player selector the game reserves no choice ID, does
+        // not pause the action for the choice (so no resume and no new action ID) and reports nothing, unlike the live
+        // run. With the local selector it does all of that except the report, which ReplaySelector makes itself.
+        _selectorScope = RunManager.Instance.CardSelectorStack.UseLocalSelector(new ReplaySelector(_broker, player));
     }
 
     private void OnRunStarted(RunState _) => Observe(BoundaryType.RunStart);

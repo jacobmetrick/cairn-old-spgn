@@ -48,6 +48,10 @@ if (args.Contains("--summary"))
     foreach (var g in tape.Records.OfType<NetMessageRecord>().GroupBy(m => m.TypeName)) Console.WriteLine($"  message {g.Key}: {g.Count()}");
 }
 bool coop = tape.PlayerIds.Count > 1;
+Console.WriteLine(h.PlayerUnlocks.Count == 0
+    ? $"Unlocks: merged only (locked epochs {h.LockedEpochs.Count}, unseen encounters {h.UnseenEncounters.Count}{(h.FirstRunProfile ? ", first run" : "")})"
+    : "Unlocks per player (E9): " + string.Join("; ", h.PlayerUnlocks.Select(p =>
+        $"p{tape.SlotOf(p.Key)} {p.Value.UnlockedEpochs.Count} epochs, {p.Value.EncountersSeen.Count} encounters, {p.Value.NumberOfRuns} runs")));
 if (coop)
     for (int i = 0; i < tape.PlayerIds.Count; i++)
         Console.WriteLine($"Player p{i}: {tape.PlayerIds[i]} {h.RunParams.Characters.ElementAtOrDefault(i)}" + (tape.PlayerIds[i] == tape.LocalPlayerId ? " (local, recorded this tape)" : ""));

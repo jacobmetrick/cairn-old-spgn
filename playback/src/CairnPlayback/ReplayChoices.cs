@@ -43,9 +43,9 @@ internal sealed class ChoiceBroker
 }
 
 /// <summary>
-/// An automated card selector pushed onto the local player's <c>CardSelectorStack</c> for the replay. The game
-/// consults it in place of selection screens (the same hook its AutoSlay bot uses). Each request waits until the
-/// replay cursor reaches the matching choice record.
+/// The local card selector of the replay (<c>CardSelectorStack.UseLocalSelector</c>). The game consults it in place of the
+/// local player's selection screens, after reserving the choice ID and pausing the action as for a screen. Each request
+/// waits until the replay cursor reaches the matching choice record.
 /// </summary>
 internal sealed class ReplaySelector : ICardSelector
 {
@@ -62,6 +62,7 @@ internal sealed class ReplaySelector : ICardSelector
     {
         var list = options.ToList();
         var tcs = new TaskCompletionSource<IEnumerable<CardModel>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        uint? choiceId = ReservedChoiceId();
         _broker.Enqueue(new ChoiceRequest
         {
             Description = $"select {minSelect}-{maxSelect} of {list.Count} cards",
@@ -74,18 +75,49 @@ internal sealed class ReplaySelector : ICardSelector
                 if (error != null) return error;
                 // An empty selection is how the selection screens report a cancel (a Smith closed without upgrading:
                 // the rest option then returns unused). Recorded as an empty choice, so hand the game the same.
-                if (cards.Count == 0)
-                {
-                    tcs.TrySetResult(cards);
-                    return null;
-                }
-                if (cards.Count < minSelect || cards.Count > maxSelect)
+                if (cards.Count != 0 && (cards.Count < minSelect || cards.Count > maxSelect))
                     return $"recorded {cards.Count} card(s), the game allows {minSelect}-{maxSelect}";
+                Report(choiceId, recorded);
                 tcs.TrySetResult(cards);
                 return null;
             },
         });
         return tcs.Task;
+    }
+
+    /// <summary>
+    /// The choice ID the game reserved for this selection: <c>CardSelectCmd</c> reserves it for the player right before
+    /// asking the local selector, so it is the player's last reserved ID. Null if none was reserved.
+    /// </summary>
+    private uint? ReservedChoiceId()
+    {
+        try
+        {
+            var state = RunManager.Instance.DebugOnlyGetState();
+            var ids = RunManager.Instance.PlayerChoiceSynchronizer.ChoiceIds;
+            int slot = state?.GetPlayerSlotIndex(_player) ?? -1;
+            return slot >= 0 && slot < ids.Count && ids[slot] > 0 ? ids[slot] - 1 : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Reports the choice as the game's selection screens do (<c>PlayerChoiceSynchronizer.SyncLocalChoice</c>), with the
+    /// recorded result, which the local selector path leaves out. Recorders write their choice record from it, so a
+    /// replay recorded again keeps its choices.
+    /// </summary>
+    private void Report(uint? choiceId, NetPlayerChoiceResult recorded)
+    {
+        if (choiceId is not { } id) return;
+        try
+        {
+            var state = RunManager.Instance.DebugOnlyGetState()!;
+            RunManager.Instance.PlayerChoiceSynchronizer.SyncLocalChoice(_player, id, PlayerChoiceResult.FromNetData(_player, state, recorded));
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not report the replayed choice {id}: {ex.Message}");
+        }
     }
 
     /// <summary>

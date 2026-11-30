@@ -180,7 +180,7 @@ purchases labelled player 0) and Spire Codex co-op journals.
    Stopped there at the user's choice; the original tape stays. The adjustments file used:
    `{ "players": { "3": { "lock": ["FOOL7_EPOCH", "FOOL4_EPOCH"] } } }`.
    Not tried yet in co-op: a 3-player run past floor 10, deaths and revivals, a run that ends in a win.
-5. **Viewing another player (0.8.0, 2026-11-30).** In the game, the host tapes of run D (88 steps) and run A (210 steps: shop, chest, shared votes) watched as player 2 match with no divergence, and the messages built for player 1 in run D equal those on the joiner's tape. The tape list shows "Watch as:"
+5. **Viewing another player (0.8.0, 2026-11-30).** In the game, the host tapes of run D (88 steps) and run A (210 steps: shop, chest, shared votes) watched as player 2, and run A's joiner tape watched as player 1 (211 steps), match with no divergence; the messages built for player 1 in run D equal those on the joiner's tape. During a replay the player's own moves are refused (0.8.3, `ReplayInputGuard`) except while it is stuck; single player has Take over, and Quit (0.8.4) returns to the main menu. The tape list shows "Watch as:"
    for a co-op tape that says who recorded it, the recording player selected. Watching as player V, the replay plays
    host as V (`ReplayScript.Build(tape, viewPlayerId)`; `LocalPlayerId` is V, `RecordingPlayerId` the recorder R):
    - Combat is the same for every player: actions, choices, resumes and hook actions as messages for everyone but

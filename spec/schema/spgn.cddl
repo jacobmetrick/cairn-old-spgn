@@ -1,0 +1,246 @@
+; SPGN format 0.2: CDDL (RFC 8610) for the CBOR parts of a tape.
+;
+; Covers the header map (container bytes 10 .. 10+H) and each body record. The container framing around
+; them (magic, version bytes, u32 LE lengths, profile byte, trailing CRC-32C) is not CBOR; see
+; container.ksy and spec/core.md section 2.
+;
+; Non-normative: spec/core.md is the source of truth. Where they disagree, the prose wins.
+; Every map ends with `* int => any` (or `* any => any`) because readers MUST ignore unknown keys
+; (core.md 9.2). Cairn extension keys are marked `; cairn` and are meaningful only when header key 6
+; names cairn-recorder or spgn-recorder (core.md 9.3).
+
+; ------------------------------------------------------------------ header
+
+spgn-header = {
+  1 => tstr,                    ; seed
+  2 => tstr,                    ; game version, e.g. "v0.111.0"
+  3 => [* mod-entry],           ; loaded mods
+  4 => uint,                    ; enum version, always 0
+  5 => run-params,
+  6 => recorder,
+  7 => claims,
+  9 => integrity,
+  100 => uint32,                ; model ID hash
+  101 => tstr,                  ; game git commit
+  102 => uint,                  ; anchor model, always 0
+  103 => tstr,                  ; "net:" + game version
+  ? 104 => [+ tstr],            ; locked epochs
+  ? 105 => [+ tstr],            ; unseen encounters
+  ? 106 => true,                ; first-run profile
+  ? 107 => bool,                ; Autoslay
+  * int => any
+}
+
+mod-entry = [id: tstr, version: tstr]
+recorder = [name: producer-name, version: tstr]
+producer-name = "spirebird-recorder" / "cairn-recorder" / "spgn-recorder" / tstr
+
+run-params = {
+  1 => [* tstr],                ; character model IDs, slot order
+  2 => uint,                    ; ascension
+  3 => uint,                    ; GameMode, numbered by the recording build
+  4 => [* tstr],                ; modifier model IDs
+  5 => bool,                    ; daily
+  6 => uint,                    ; player count
+  ? 7 => bool,                  ; cairn: custom-run flag
+  * int => any
+}
+
+claims = {
+  1 => result,
+  2 => uint,                    ; floor
+  3 => uint,                    ; score
+  4 => uint,                    ; act index
+  * int => any
+}
+result = 0 / 1 / 2 / 3 / uint   ; victory / defeat / abandoned / cairn: in progress / unknown
+
+integrity = {
+  1 => uint,                    ; sessions
+  2 => uint,                    ; rollbacks
+  3 => uint,                    ; discarded decisions
+  4 => bool,                    ; multiplayer
+  5 => uint,                    ; faults
+  6 => bool,                    ; incomplete
+  7 => bool,                    ; unaudited game version
+  ? 8 => anchor,                ; cairn: resume anchor (result 3 only)
+  * int => any
+}
+
+; ------------------------------------------------------------------ body
+
+; The body is a definite-length array of records. Each record is one CBOR map: key 0 = kind,
+; key 1 = anchor (the seed in the preamble). Unknown kinds match `unknown-record` and are skipped.
+spgn-body = [* record]
+
+record = preamble / action / choice / boundary / session / aux / fault / checksum
+       / reward-claim / shop-buy / rest-option / net-id-table / play-resolved
+       / net-message / unknown-record
+
+anchor = uint
+net-id = uint .size 8           ; player net ID (1 in single player)
+uint32 = uint .size 4
+
+unknown-record = { 0 => uint, * any => any }
+
+preamble = {
+  0 => 0,
+  1 => tstr,                    ; seed (not an anchor)
+  2 => tstr,                    ; game version
+  3 => tstr,                    ; git commit
+  4 => [* mod-entry],
+  5 => run-params,
+  6 => recorder,
+  7 => uint32,                  ; model ID hash
+  8 => uint,                    ; start time, Unix seconds
+  9 => bool,                    ; resumed
+  10 => bool,                   ; multiplayer
+  11 => bool,                   ; unaudited version
+  ? 12 => [+ tstr],             ; locked epochs
+  ? 13 => [+ tstr],             ; unseen encounters
+  ? 14 => true,                 ; first-run profile
+  * int => any
+}
+
+action = {
+  0 => 1, 1 => anchor,
+  2 => uint,                    ; net action type ID (build-specific)
+  3 => net-id,                  ; owner
+  4 => bstr,                    ; PacketWriter payload of action.ToNetAction()
+  5 => tstr,                    ; net action type name
+  ? 6 => uint32,                ; cairn: GameAction.Id
+  * int => any
+}
+
+choice = {
+  0 => 2, 1 => anchor,
+  2 => uint32,                  ; choice ID
+  3 => net-id,                  ; owner
+  4 => bstr,                    ; PacketWriter payload of NetPlayerChoiceResult
+  5 => uint,                    ; PlayerChoiceType
+  ? 6 => tstr,                  ; event page key
+  * int => any
+}
+
+boundary = {
+  0 => 3, 1 => anchor,
+  2 => boundary-type,
+  ? 3 => run-rng,
+  ? 4 => player-rng,
+  5 => uint,                    ; total floor
+  6 => uint,                    ; act index
+  7 => tstr,                    ; room class name ("" at run start)
+  ? 8 => tstr,                  ; data, e.g. encounter ID at combat start
+  ? 9 => state-anchor,          ; local player
+  ? 10 => tstr,                 ; event ID
+  ? 11 => [* tstr],             ; rest-site option IDs
+  ? 12 => { * net-id => state-anchor },   ; cairn: every player's state
+  * int => any
+}
+boundary-type = 0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / uint
+  ; run start / room enter / room exit / act enter / combat start / combat end / turn start / run end / unknown
+
+state-anchor = {
+  1 => int,                     ; HP
+  2 => int,                     ; max HP
+  3 => int,                     ; gold
+  4 => uint32,                  ; deck checksum (core.md 8.1)
+  5 => [* tstr],                ; potion model IDs
+  6 => uint,                    ; relic count
+  ? 7 => [* tstr],              ; relic model IDs (run end)
+  * int => any
+}
+
+run-rng = { * uint => uint }                ; RunRngType -> counter
+player-rng = { * net-id => { * uint => uint } }   ; net ID -> PlayerRngType -> counter
+
+session = {
+  0 => 4, 1 => 1,               ; anchors restart at 1
+  2 => uint,                    ; resume time, Unix seconds
+  3 => run-rng,
+  4 => player-rng,
+  * int => any
+}
+
+aux = {
+  0 => 5, 1 => anchor,
+  2 => aux-type,
+  3 => net-id,                  ; owner (cairn: the buyer for shop_purchase)
+  ? 4 => any,                   ; data
+  ? 5 => int,                   ; index
+  ? 6 => any,                   ; data 2
+  ? 7 => int,                   ; gold
+  ? 8 => uint32,                ; cairn: game action ID (hook_action, action_resumed)
+  ? 9 => uint32,                ; cairn: hook ID (hook_action)
+  ? 10 => tstr,                 ; cairn: GameActionType name (hook_action)
+  * int => any
+}
+aux-type = "event_option" / "rest_option" / "treasure_relic" / "card_select" / "shop_purchase"
+         / "reward_obtained" / "reward_skipped" / "crystal_sphere_board" / "crystal_sphere_click"
+         / "hook_action" / "action_resumed" / tstr     ; action_resumed: cairn
+
+fault = { 0 => 6, 1 => anchor, 2 => tstr, * int => any }
+
+checksum = {
+  0 => 7, 1 => anchor,          ; anchor of the record before it
+  2 => uint32,                  ; checksum ID
+  3 => uint32,                  ; value
+  4 => tstr,                    ; context
+  ? 5 => tstr,                  ; NetFullCombatState, base64
+  ? 6 => tstr,                  ; same, readable text
+  * int => any
+}
+
+reward-claim = {
+  0 => 8, 1 => anchor,
+  2 => uint,                    ; reward set index
+  3 => reward-type,
+  ? 4 => tstr,                  ; model ID
+  ? 5 => bool,                  ; upgraded
+  ? 6 => true,                  ; skipped
+  ? 7 => uint,                  ; gold
+  ? 8 => [+ uint],              ; deck indices
+  ? 9 => net-id,                ; cairn: owner
+  * int => any
+}
+reward-type = 1 / 2 / 3 / 4 / 5 / 6 / 7 / uint
+  ; card / gold / potion / relic / card removal / special card / cairn: card upgrade / unknown
+
+shop-buy = {
+  0 => 9, 1 => anchor,
+  2 => shop-entry-kind,
+  3 => int,                     ; slot
+  ? 4 => tstr,                  ; model ID
+  5 => uint,                    ; price
+  ? 6 => bool,                  ; upgraded
+  ? 7 => [+ uint],              ; deck indices
+  ? 8 => net-id,                ; cairn: buyer
+  * int => any
+}
+shop-entry-kind = 0 / 1 / 2 / 3 / 4 / uint
+  ; character card / colorless card / relic / potion / card removal / unknown
+
+rest-option = {
+  0 => 10, 1 => anchor,
+  2 => tstr,                    ; HEAL, SMITH, DIG, LIFT, COOK, CLONE, KINDLE, HATCH, MEND, ...
+  ? 3 => [+ uint],              ; deck indices
+  4 => bool,                    ; success
+  ? 5 => net-id,                ; cairn: player
+  * int => any
+}
+
+net-id-table = { 0 => 11, 1 => anchor, 2 => tstr, * int => any }   ; text layout: core.md 6.2
+
+play-resolved = { 0 => 12, 1 => anchor, 2 => int, 3 => tstr, * int => any }
+
+; cairn: kind 13, only when header key 6 names cairn-recorder or spgn-recorder.
+; From any other producer, kind 13 is an unknown-record.
+net-message = {
+  0 => 13, 1 => anchor,
+  2 => net-id,                  ; sender
+  3 => tstr,                    ; message class name
+  4 => bstr,                    ; PacketWriter payload, no message-bus header
+  5 => uint,                    ; message type ID (build-specific)
+  ? 6 => true,                  ; held until the local player reached the location
+  * int => any
+}

@@ -1,0 +1,76 @@
+# Open questions for Spirebird
+
+Things to agree with Spirebird's author before SPGN can be a shared standard rather than one producer's format with
+another producer reading along. Each question says what we do today and what we would propose.
+
+## 1. Number allocation
+
+Today: any producer can use any unused kind, key or enum value, and readers interpret numbers outside the core by the
+producer named in header key 6 ([`core.md`](core.md) 9.3). Cairn's numbers (kind 13, result 3, integrity 8, boundary
+12 and the rest, see [`extensions/cairn.md`](extensions/cairn.md)) are therefore safe from Spirebird's future numbers
+only as long as every reader keys on the producer. Spirebird's own reader probably does not.
+
+Questions:
+
+1. Will Spirebird reserve ranges for other producers? Proposal: Spirebird keeps kinds 0–63, keys 0–63 in every map and
+   enum values below 64; values 64–127 are allocated on request in this repo's registry; 128 and above are private to
+   the producer named in key 6 and never allocated.
+2. Can Cairn's current numbers be adopted into the core as they are, or must they move? If Spirebird has already used
+   kind 13, result 3, integrity key 8, boundary key 12, RewardClaim key 9, ShopBuy key 8, RestOption key 5, Action key
+   6, aux keys 8–10, run params key 7 or reward type 7 in an unreleased version, we would rather move than clash.
+3. Should aux types (text) have a registry too, or a prefix rule (`cairn.action_resumed`) for new ones?
+4. Who keeps the registry: this repo, a Spirebird page, or both?
+
+## 2. Skipping rules
+
+1. Does Spirebird's reader (server-side emulator, site) skip unknown record kinds and keys, or reject the tape? If it
+   rejects, a Cairn tape uploaded to Spirebird would fail. (Cairn tapes are never uploaded today: Cairn has no
+   uploader and writes to its own folder.)
+2. Can we agree on [`core.md`](core.md) section 9 as written: skip unknown kinds as one CBOR item, ignore unknown keys,
+   treat unknown enum values as unknown, interpret non-core numbers by producer?
+3. Should a record be able to say "you may not skip me" (a critical flag), for extensions a reader must understand to
+   replay correctly? We have not needed one; in-progress tapes (result 3) come closest, and are handled by keeping
+   them out of other producers' folders.
+4. Should a per-record length prefix be added in a future major version, so a reader can skip a record without a
+   CBOR parser? Our view: not needed, since CBOR is self-delimiting and every reader already needs a CBOR parser.
+
+## 3. Versioning
+
+1. What does a format minor bump (0.2 → 0.3) promise? Proposal: a minor bump only adds kinds, keys and values;
+   a reader for 0.x reads every 0.y. A major bump may change the container or remove meanings.
+2. Did format 0.1 exist, and did it differ?
+3. What are header key 4 ("enum version", always 0) and key 102 ("anchor model", always 0) for? Do they version the
+   numbering of game enums (`GameMode`, RNG stream types) and the anchor counting?
+4. How should tapes record that a game enum (for example `GameMode`, which was renumbered between v0.111 and v0.113)
+   follows a particular build's numbering? Today a reader has to know the build from header key 2.
+5. Header key 103 is `"net:" + game version`. Is it meant to name a payload vocabulary that could differ from the game
+   version?
+
+## 4. Core semantics we could not confirm
+
+1. **Rollbacks (integrity 2).** Spirebird writes 0 on every tape, including one with two resumes that went back in
+   time. From the decompile notes, the scan reads key 3 of each record as an RNG map and stops at the first record
+   where it is not, which is always the preamble (whose key 3 is the commit). Is that a bug? If so, should rollbacks
+   mark a tape incomplete (Spirebird's apparent intent) or not (Cairn: a rollback is a normal save and quit)?
+2. **Resume semantics.** Is the rule in [`core.md`](core.md) 6.5 right: everything between the last room entry and a
+   session record is undone, and the boundaries after the session record are reload echoes?
+3. **Body profile `C`.** Spirebird's self-check accepts it. What is it?
+4. **Header key 8.** Unused on every tape. Reserved, or retired?
+5. **Aux keys.** What do `treasure_relic`, `reward_obtained` and `card_select` keys 4–6 hold exactly?
+6. **Turn-start boundaries** are written for both sides' turns. Is that intended?
+7. **Unaudited version list.** Should the flag mean "not in the producer's list" (each producer its own list, as
+   now), or should producers share one list?
+
+## 5. Co-op
+
+1. Does Spirebird plan its own co-op recording? If so, would it record teammates' decisions as the game's network
+   messages (Cairn's kind 13) or as one record per decision?
+2. Should owners be added to RewardClaim, ShopBuy and RestOption in the core (Cairn's E2), so co-op tapes from any
+   producer say whose decision each is?
+3. Net IDs can be platform account IDs (Steam IDs) in online co-op. Should the format say anything about privacy,
+   for example a way to publish a tape with net IDs replaced by slot numbers?
+
+## 6. Files and identity
+
+1. Should in-progress tapes be a core concept, with a file-name rule that keeps uploaders from picking them up?
+2. Should a producer write its name in the file name or folder, so tools can tell tapes apart without opening them?

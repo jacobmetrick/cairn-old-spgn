@@ -1,0 +1,48 @@
+# Test vectors
+
+Small synthetic tapes with their decoded JSON. Every value is a placeholder: the seed is `TESTSEED0001`, player net
+IDs are `1` and `2`, times are around Unix `1800000000`, and action, choice and kind-13 payloads are a few made-up
+bytes, **not** real game serializations (payload layouts belong to the game build, not to this spec). No real tape or
+account ID is included.
+
+Regenerate with `dotnet run --project tools/spgn-dump -- vectors vectors`. The output is deterministic.
+
+## JSON mapping
+
+The `.json` files are `spgn-dump dump` output:
+
+- `container`: the framing fields (core.md section 2), with the stored CRC as hex and `crc_valid`.
+- `header` and each entry of `records`: the CBOR maps, with each integer key written as its decimal text, in the
+  order the keys appear in the file. Byte strings are `{"$bytes": "<hex>"}`. Integers, text, booleans and arrays map
+  directly.
+
+## Vectors
+
+| File | Producer (key 6) | What it tests | A conforming reader MUST |
+|---|---|---|---|
+| `core-minimal.spgn` | `spgn-spec-vectors` (unknown producer, so core only) | Every common core kind: preamble, net-ID table, run start, room enter, combat start, turn start (no RNG, no state), an action followed by a checksum **sharing its anchor**, combat end, a card reward (choice, then claim), a gold claim, room exit (state, no RNG), an event room with `event_option` aux (keys in the order 2,3,4,6,5), a **session record whose anchor restarts at 1**, the reload echoes, run end with relic IDs. Result 2 (abandoned), sessions 2. | read 19 records, CRC valid; treat the records between the floor-2 room entry (anchor 12) and the session record as undone by the reload, and the run start and room enter after it as echoes. |
+| `cairn-coop-inprogress.spgn` | `cairn-recorder` 0.1.0 | Cairn extensions: two players (net IDs 1 and 2), boundary key 12 on every anchored boundary, Action key 6, aux `action_resumed`, RewardClaim key 9 for both players, a kind-13 `RewardSelectedMessage` from player 2 **before** player 2's claim, reward type 7 (card upgrade, set index 8, deck index 3), ShopBuy key 8 and `shop_purchase` owned by player 2, run params key 7. Header: result **3** (in progress), integrity key **8** = 13. | find the resume point at the room-enter boundary with anchor 13 (the floor-2 merchant); not replay the ShopBuy and aux after it. |
+| `unknown-extensions.spgn` | `example-recorder` 9.9.9 (unknown) | A tape using numbers no one has defined for that producer: header key 250, boundary key 40 (a nested map with a byte string), kind 200, **kind 13 from a non-Cairn producer**, result 3 and integrity key 8. | read all 7 records; keep the core records; skip kinds 200 and 13 as unknown; ignore header key 250, boundary key 40 and integrity key 8; report the result as unknown (not victory, defeat, abandoned or in progress). |
+| `bad-crc.spgn` | as `core-minimal` | `core-minimal.spgn` with the last byte (inside the CRC) flipped. | report the CRC mismatch; not treat the tape as intact. |
+
+Deck checksum: every state anchor in these vectors uses the deck
+`CARD.STRIKE_IRONCLAD:0:-:0`, `CARD.STRIKE_IRONCLAD:0:-:0`, `CARD.DEFEND_IRONCLAD:0:-:0`, `CARD.BASH:1:-:0`.
+Sorted and joined with `\n`, its CRC-32C is **166145081** (`0x09e72c39`), the value in state-anchor key 4.
+
+CRC-32C check value: ASCII `123456789` → `0xE3069283`.
+
+## Cross-checked
+
+On 2026-11-29 the four vectors were read with Cairn Playback's reader (`spgn-replay` branch
+`claude/v0114-codex-v9-826ae1`, `src/Spgn`, run from a copy outside that repo):
+
+- `core-minimal`: producer Unknown, result Abandoned, 19 records, CRC valid; its replay script marks 1 record
+  discarded and 2 resume echoes.
+- `cairn-coop-inprogress`: producer Ours, result InProgress, resume anchor 13, owners 1 and 2 on the claims and the
+  purchase, 2 player states on each anchored boundary, kind 13 read as a NetMessage from 2; script marks 2 records
+  (after the resume point) discarded.
+- `unknown-extensions`: producer Unknown, result null (value 3), kinds 200 and 13 kept as unknown records.
+- `bad-crc`: CRC invalid, otherwise as `core-minimal`.
+
+`spgn-dump summary` on real tapes (copies, outside this repo) agrees with core.md on container layout, header keys,
+key order, anchor behaviour and which boundaries carry RNG and state, for a Spirebird 0.8.0 tape and a Cairn co-op tape.

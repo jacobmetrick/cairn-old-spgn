@@ -722,7 +722,9 @@ internal sealed class ReplayController
         }
         Log.Line($"#{record.Index} step {step.Number}: {action}");
         Issue(gameAction);
-        return await WaitForObservedActionAsync(step, record.TypeName, 10);
+        if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;
+        Diverge(step, record.TypeName, "the game did not execute it");
+        return false;
     }
 
     /// <summary>
@@ -762,8 +764,20 @@ internal sealed class ReplayController
         if (!cm.IsInProgress || cm.EndingPlayerTurnPhaseOne || cm.EndingPlayerTurnPhaseTwo) return false;
         if (cm.PlayerActionsDisabled && !ignoreEndedTurn) return false;
         var state = cm.DebugOnlyGetState();
-        return state != null && state.CurrentSide == CombatSide.Player && !RunManager.Instance.ActionExecutor.IsRunning;
+        return state != null && state.CurrentSide == CombatSide.Player && !RunManager.Instance.ActionExecutor.IsRunning
+            && Me is { } me && !AwaitingResume(me.NetId);
     }
+
+    /// <summary>
+    /// True while one of the player's actions is paused for a choice or has been resumed but not run again. The game
+    /// drops any card that player plays meanwhile (<c>ActionQueueSet</c> cancels play-card actions while one waits on a
+    /// choice), so a card play waits for this to clear. At normal speed the pause between steps hid it; a fast-forward
+    /// played the next card before the resume (0VSKKWZQY9D2 step 352).
+    /// </summary>
+    internal static bool AwaitingResume(ulong owner) =>
+        CoopQueues.QueuedActions().Any(a => a.OwnerId == owner
+            && a.State is MegaCrit.Sts2.Core.Entities.Actions.GameActionState.GatheringPlayerChoice
+                or MegaCrit.Sts2.Core.Entities.Actions.GameActionState.ReadyToResumeExecuting);
 
     /// <summary>Net actions the game issues on its own after a player's input, never chosen by the player.</summary>
     internal static readonly HashSet<string> GameIssuedActions = new(StringComparer.Ordinal)
@@ -1074,7 +1088,7 @@ internal sealed class ReplayController
             return false;
         }
         if (action.ToGameAction(player).ActionType == GameActionType.CombatPlayPhaseOnly
-            && !await WaitUntilAsync(() => !cm.IsInProgress || cm.DebugOnlyGetState()?.CurrentSide != CombatSide.Enemy, 30))
+            && !await WaitUntilAsync(() => !cm.IsInProgress || (cm.DebugOnlyGetState()?.CurrentSide != CombatSide.Enemy && !AwaitingResume(record.Owner)), 30))
         {
             Diverge(step, record.TypeName, "combat never returned to the players' turn");
             return false;

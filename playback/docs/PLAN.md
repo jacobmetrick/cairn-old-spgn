@@ -94,3 +94,10 @@ combat end). The combat screen rolls the rewards on `CombatManager.CombatWon` af
 mode Instant there is no wait, so the rolls come before `CombatEnded`, where the recorders write the combat end and
 the replay took its snapshot. The run itself was identical. 0.9.1 captures a won combat's end at `CombatWon` (the
 replay subscribes before the combat screen does), a lost one at `CombatEnded`.
+
+Second try (0.9.1): no divergence through step 351 (floor 33, 60 s), then it stopped silently at step 352. Step 350
+played Acrobatics, step 351 answered its card choice, and step 352 played Bounce before the game had resumed
+Acrobatics; the game drops a card played while another of that player's actions waits on a choice. Since 0.7.11 the
+local choice pauses the action as a screen does, and at normal speed the pause between steps hid the race. 0.9.2 waits
+before a card play until none of that player's actions is paused for a choice or waiting to run again, and reports a
+card play the game never runs instead of stopping silently.

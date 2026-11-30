@@ -60,6 +60,7 @@ public class CoopReplayTests
                 ActionRecord { TypeName: "NetReadyToBeginEnemyTurnAction" } => teammate ? StepRole.Input : StepRole.Expected,
                 ActionRecord => StepRole.Input,
                 ChoiceRecord => StepRole.Choice,
+                NetMessageRecord m when ReplayScript.HostDecidedMessages.Contains(m.TypeName) => StepRole.Expected,
                 NetMessageRecord => StepRole.Input,
                 AuxRecord { AuxType: AuxRecord.ActionResumed } => teammate ? StepRole.Input : StepRole.Info,
                 RewardClaimRecord or ShopBuyRecord or RestOptionRecord or AuxRecord when teammate => StepRole.Info,
@@ -109,6 +110,22 @@ public class CoopReplayTests
         Assert.Equal(4, votes.Count);
         Assert.All(votes.Where(s => s.Record.Index < sessions[1]), s => Assert.Equal(StepRole.Discarded, s.Role));
         Assert.All(votes.Where(s => s.Record.Index > sessions[1]), s => Assert.Equal(StepRole.Input, s.Role));
+    }
+
+    /// <summary>
+    /// On the joiner's tape of run A, the host's announcement of the shared event's outcome (Dense Vegetation, floor
+    /// 10) is the replaying host's own decision, not an input: a host that receives one throws.
+    /// </summary>
+    [CoopRunFact(RunA)]
+    public void TheHostsSharedEventDecisionIsNotHandedOver()
+    {
+        var script = ReplayScript.Build(Load(RunA, "joiner"));
+        var outcomes = script.Steps.Where(s => s.Record is NetMessageRecord { TypeName: "SharedEventOptionChosenMessage" }).ToList();
+        Assert.Equal(4, outcomes.Count);
+        Assert.All(outcomes, s => Assert.True(s.Role is StepRole.Expected or StepRole.Discarded, s.Record.Describe()));
+        Assert.Contains(outcomes, s => s.Role == StepRole.Expected);
+        // The votes themselves are the host's inputs.
+        Assert.Contains(script.Steps, s => s.Record is NetMessageRecord { TypeName: "VotedForSharedEventOptionMessage" } && s.Role == StepRole.Input);
     }
 
     /// <summary>

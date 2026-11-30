@@ -299,6 +299,7 @@ public sealed class ReplayScript
         bool mine = OwnerOf(record) is not { } owner || owner == local;
         return record switch
         {
+            NetMessageRecord { TypeName: var name } when HostDecidedMessages.Contains(name) => StepRole.Expected,
             NetMessageRecord => StepRole.Input,
             ActionRecord { TypeName: "NetMoveToMapCoordAction" } => StepRole.Expected,
             ActionRecord when !mine => StepRole.Input,
@@ -308,6 +309,16 @@ public sealed class ReplayScript
             _ => StepRole.Info,
         };
     }
+
+    /// <summary>
+    /// Messages only a joining player receives: the host's decision from everyone's inputs. On a joiner's tape they
+    /// come from the host; the replaying game is the host and makes the decision itself (the game throws if a host
+    /// receives one). Seen on GF3JAA623YPV's joiner tape: the outcome of a shared event vote.
+    /// </summary>
+    public static readonly IReadOnlySet<string> HostDecidedMessages = new HashSet<string>
+    {
+        "SharedEventOptionChosenMessage",
+    };
 
     /// <summary>The room entry a resume re-emits right after a session record, or null.</summary>
     private static BoundaryRecord? EchoedRoomEntry(IReadOnlyList<TapeRecord> records, int session)

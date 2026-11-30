@@ -114,7 +114,7 @@ public class CoopTapeTests
         var script = ReplayScript.Build(Load(seed));
         Assert.True(script.IsCoop);
         bool Undone(StepRole r) => r is StepRole.Discarded;
-        Assert.All(script.Steps.Where(s => s.Record is NetMessageRecord && !Undone(s.Role)), s => Assert.Equal(StepRole.Input, s.Role));
+        Assert.All(script.Steps.Where(s => s.Record is NetMessageRecord m && !ReplayScript.HostDecidedMessages.Contains(m.TypeName) && !Undone(s.Role)), s => Assert.Equal(StepRole.Input, s.Role));
         var resumes = script.Steps.Where(s => s.Record is AuxRecord { AuxType: AuxRecord.ActionResumed } && !Undone(s.Role)).ToList();
         Assert.NotEmpty(resumes);
         Assert.All(resumes, s => Assert.Equal(script.IsTeammates(s.Record) ? StepRole.Input : StepRole.Info, s.Role));

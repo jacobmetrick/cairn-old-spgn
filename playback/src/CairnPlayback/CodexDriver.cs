@@ -58,9 +58,12 @@ internal static class CodexDriver
             string? encounter = CombatManager.Instance.DebugOnlyGetState()?.Encounter?.Id.ToString();
             if (r.Model != null && encounter != null && encounter != r.Model)
                 c.Diverge(step, where, $"encounter {encounter}, recorded {r.Model}", pause: false);
-            foreach (string diff in CompareRng(r, snapshot)) c.Diverge(step, where, diff, pause: false);
-            if (r.DeckCrc is { } crc && crc != snapshot.DeckCrc)
-                c.Diverge(step, where, $"deck checksum {snapshot.DeckCrc} ({snapshot.DeckCount} cards), recorded {crc} ({r.DeckCount} cards)", pause: false);
+            // Spire Codex captured this at Hook.BeforeCombatStart, after the monsters' first intent rolls; compare
+            // with the replay's state at that same point.
+            var atStart = await c.BeforeCombatStartSnapshotAsync(10) ?? snapshot;
+            foreach (string diff in CompareRng(r, atStart)) c.Diverge(step, where, diff, pause: false);
+            if (r.DeckCrc is { } crc && crc != atStart.DeckCrc)
+                c.Diverge(step, where, $"deck checksum {atStart.DeckCrc} ({atStart.DeckCount} cards), recorded {crc} ({r.DeckCount} cards)", pause: false);
         }
         return true;
     }

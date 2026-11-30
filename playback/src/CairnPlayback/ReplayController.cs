@@ -208,6 +208,30 @@ internal sealed class ReplayController
         Wake();
     }
 
+    private readonly List<StateSnapshot?> _beforeCombatStart = new();
+
+    /// <summary>Called from <c>Hook.BeforeCombatStart</c>: the moment Spire Codex records a combat start.</summary>
+    internal void ObserveBeforeCombatStart()
+    {
+        StateSnapshot? snapshot = null;
+        try { snapshot = StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me); }
+        catch (Exception ex) { ModEntry.LogError($"Snapshot before combat start failed: {ex.Message}"); }
+        _beforeCombatStart.Add(snapshot);
+        Wake();
+    }
+
+    /// <summary>
+    /// The state when the game called <c>Hook.BeforeCombatStart</c> for the combat whose start boundary was consumed
+    /// last, waiting up to <paramref name="timeoutSeconds"/> for it. Null when it never came.
+    /// </summary>
+    internal async Task<StateSnapshot?> BeforeCombatStartSnapshotAsync(double timeoutSeconds)
+    {
+        int wanted = _consumedBoundaries.GetValueOrDefault(BoundaryType.CombatStart);
+        if (wanted <= 0) return null;
+        if (!await WaitUntilAsync(() => _beforeCombatStart.Count >= wanted, timeoutSeconds)) return null;
+        return _beforeCombatStart[wanted - 1];
+    }
+
     private void OnBeforeActionExecuted(GameAction action)
     {
         string? name = null;
@@ -534,11 +558,28 @@ internal sealed class ReplayController
         return state != null && state.CurrentSide == CombatSide.Player && !RunManager.Instance.ActionExecutor.IsRunning;
     }
 
+    /// <summary>Net actions the game issues on its own after a player's input, never chosen by the player.</summary>
+    internal static readonly HashSet<string> GameIssuedActions = new(StringComparer.Ordinal)
+    {
+        nameof(NetMoveToMapCoordAction),
+        nameof(NetReadyToBeginEnemyTurnAction),
+    };
+
     /// <summary>Consumes the next observed action and checks it has the recorded type.</summary>
     internal async Task<bool> WaitForObservedActionAsync(ReplayStep step, string typeName, double timeoutSeconds)
     {
-        if (!await WaitUntilAsync(() => _observedActionCursor < _observedActions.Count, timeoutSeconds)) return false;
-        string got = _observedActions[_observedActionCursor];
+        // A Spire Codex journal (single-player) has no rows for actions the game issues by itself, which a .spgn tape
+        // lists as expected steps: the map move once a vote is in, and "ready to begin the enemy turn" after an end
+        // turn. Skip those before matching a journal's input, or each check sees the previous step's action.
+        bool journal = step.Record is Spgn.Codex.CodexRecord;
+        string got;
+        while (true)
+        {
+            if (!await WaitUntilAsync(() => _observedActionCursor < _observedActions.Count, timeoutSeconds)) return false;
+            got = _observedActions[_observedActionCursor];
+            if (!journal || got == typeName || !GameIssuedActions.Contains(got)) break;
+            _observedActionCursor++;
+        }
         if (got == typeName)
         {
             _observedActionCursor++;

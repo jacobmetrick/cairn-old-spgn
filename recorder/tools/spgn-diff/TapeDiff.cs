@@ -106,6 +106,18 @@ public static class ExpectedRules
         return null;
     }
 
+    /// <summary>
+    /// Cairn's <c>shop_purchase</c> aux names the buyer in key 3 (Spirebird always wrote player 0 there, E2) and adds
+    /// the bought model in key 4.
+    /// </summary>
+    public static string? ForAux(TapeRecord record, string keyPath, object? left)
+    {
+        if (record is not AuxRecord { AuxType: AuxRecord.ShopPurchase }) return null;
+        if (keyPath == "3") return "shop buyer: Spirebird writes player 0, Cairn Recorder the buyer (E2)";
+        if (keyPath == "4" && left == null) return "bought model ID: written by Cairn Recorder only";
+        return null;
+    }
+
     public const string ResetPolicyId = "spirebird-reset-policy";
 
     /// <summary>
@@ -176,9 +188,12 @@ public static class TapeComparer
         foreach (var r in left.Records) Count(result, r, isLeft: true);
         foreach (var r in right.Records) Count(result, r, isLeft: false);
 
+        // Records only Cairn writes in co-op (teammates' reward claims, network messages, action resumes) are set aside
+        // before aligning, so they don't pull the shared records out of step.
+        ulong? local = LocalPlayer(right) ?? LocalPlayer(left);
+        var l = WithoutCoopOnly(left.Records, onRight: false, local, result);
+        var r2 = WithoutCoopOnly(right.Records, onRight: true, local, result);
         int i = 0, j = 0;
-        var l = left.Records;
-        var r2 = right.Records;
         while (i < l.Count || j < r2.Count)
         {
             if (i < l.Count && j < r2.Count && Signature(l[i]) == Signature(r2[j]))
@@ -202,6 +217,52 @@ public static class TapeComparer
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// The player whose machine recorded a Cairn co-op tape: the only key-12 entry equal to key 9, at the first
+    /// boundary where just one matches (at the start of a run two players of the same character have the same
+    /// state). Null for Spirebird tapes and single-player tapes.
+    /// </summary>
+    internal static ulong? LocalPlayer(SpgnTape tape)
+    {
+        foreach (var b in tape.Records.OfType<BoundaryRecord>())
+        {
+            if (b.Raw.Raw.GetValueOrDefault(9L) is not Dictionary<object, object?> mine) continue;
+            if (b.Raw.Raw.GetValueOrDefault(12L) is not Dictionary<object, object?> all) continue;
+            var matches = all.Where(kv => Equal(kv.Value, mine)).Select(kv => AsId(kv.Key)).ToList();
+            if (matches.Count == 1 && matches[0] is { } id) return id;
+        }
+        return null;
+    }
+
+    private static ulong? AsId(object? v) => v switch
+    {
+        long n => (ulong)n,
+        ulong u => u,
+        int n => (ulong)n,
+        _ => null,
+    };
+
+    /// <summary>Takes out, as expected one-sided records, those only Cairn Recorder writes in co-op.</summary>
+    private static List<TapeRecord> WithoutCoopOnly(IReadOnlyList<TapeRecord> records, bool onRight, ulong? local, DiffResult result)
+    {
+        var kept = new List<TapeRecord>(records.Count);
+        foreach (var r in records)
+        {
+            string? reason = onRight ? ExpectedRules.ForOneSided(r, onRight: true) : null;
+            // Spirebird records only the local player's reward claims; Cairn records every player's (key 9 = owner).
+            if (onRight && reason == null && r is RewardClaimRecord && local is { } me
+                && AsId(r.Raw.Raw.GetValueOrDefault(9L)) is { } owner && owner != me)
+                reason = "a teammate's reward claim: Cairn Recorder records every player's (E2)";
+            if (reason != null && r is not FaultRecord)
+            {
+                result.Differences.Add(new(DiffKind.Expected, $"right #{r.Index}", "(missing)", r.Describe(), reason));
+                continue;
+            }
+            kept.Add(r);
+        }
+        return kept;
     }
 
     private static void Count(DiffResult result, TapeRecord r, bool isLeft)
@@ -242,7 +303,21 @@ public static class TapeComparer
         string prefix = $"#{a.Index}/#{b.Index} {a.Kind?.ToString() ?? a.KindValue.ToString()}";
         var left = a.Raw.Raw.Where(kv => !IsAnchor(a, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         var right = b.Raw.Raw.Where(kv => !IsAnchor(b, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
-        CompareValues(prefix, left, right, result, (path, lv, rv) => ExpectedRules.ForRecord(a.KindValue, path[(prefix.Length + 1)..], lv, rv));
+        // Boundary key 9: Spirebird snapshots players[0] (the host), Cairn the local player. On a joiner's tape they
+        // differ, so compare Spirebird's key 9 with the matching entry of Cairn's per-player key 12.
+        if (a.KindValue == (int)RecordKind.Boundary && left.GetValueOrDefault(9L) is { } spire9 && right.GetValueOrDefault(9L) is { } cairn9
+            && !Equal(spire9, cairn9) && right.GetValueOrDefault(12L) is Dictionary<object, object?> perPlayer)
+        {
+            var match = perPlayer.FirstOrDefault(kv => Equal(kv.Value, spire9));
+            if (match.Key != null)
+            {
+                right[9L] = match.Value;
+                result.Differences.Add(new(DiffKind.Expected, $"{prefix}.9", "player 0's state", $"local player's state",
+                    $"Spirebird's key 9 is player {match.Key} (players[0]); Cairn's key 9 is the local player; matched Cairn's key 12 entry instead"));
+            }
+        }
+        CompareValues(prefix, left, right, result, (path, lv, rv) =>
+            ExpectedRules.ForRecord(a.KindValue, path[(prefix.Length + 1)..], lv, rv) ?? ExpectedRules.ForAux(a, path[(prefix.Length + 1)..], lv));
         if (result.Differences.Count == before) result.IdenticalRecords++;
     }
 
@@ -280,6 +355,8 @@ public static class TapeComparer
         (null, null) => true,
         (byte[] x, byte[] y) => x.AsSpan().SequenceEqual(y),
         (List<object?> x, List<object?> y) => x.Count == y.Count && x.Zip(y).All(p => Equal(p.First, p.Second)),
+        (Dictionary<object, object?> x, Dictionary<object, object?> y) =>
+            x.Count == y.Count && x.All(kv => y.TryGetValue(kv.Key, out var v) && Equal(kv.Value, v)),
         _ => Equals(a, b),
     };
 

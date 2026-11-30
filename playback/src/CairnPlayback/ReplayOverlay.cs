@@ -51,7 +51,10 @@ internal static class ReplayOverlay
         buttons.AddChild(MakeButton("Step", "Perform the next recorded decision", () => _controller?.Step()));
         _playPause = MakeButton("Play", "Autoplay at the chosen speed", TogglePlay);
         buttons.AddChild(_playPause);
-        buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on. To take over the run instead, just play: the replay stops when you act yourself.", () => _controller?.Skip()));
+        buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on (do it by hand first if needed; your own moves are allowed only while the replay is stuck)", () => _controller?.Skip()));
+        // Single player only: in co-op the replay plays every player and cannot hand the run over.
+        if (controller.CanTakeOver)
+            buttons.AddChild(MakeButton("Take over", "End the replay here and play the rest of the run yourself (not saved)", () => _controller?.TakeOver()));
         box.AddChild(buttons);
 
         var speedRow = new HBoxContainer();
@@ -123,7 +126,7 @@ internal static class ReplayOverlay
             ? $"End of tape ({c.Script.Steps.Count} records)"
             : $"Record #{step.Record.Index} of {c.Script.Steps.Count}: {Shorten(step.Record.Describe(), 90)}"
                 + (c.Script.IsCoop && Spgn.ReplayScript.OwnerOf(step.Record) is { } owner ? $" [{c.PlayerLabel(owner)}]" : "");
-        _status!.Text = c.Waiting is { } w ? $"{c.Status}. {w}" : c.Status;
+        _status!.Text = (c.Notice is { } notice ? notice + "\n" : "") + (c.Waiting is { } w ? $"{c.Status}. {w}" : c.Status);
         _divergence!.Text = c.Divergences.Count == 0
             ? "No divergence so far"
             : $"First divergence: {Shorten(c.Divergences[0].ToString(), 160)}" +

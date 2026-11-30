@@ -174,13 +174,40 @@ internal sealed class ReplayController
     }
 
     /// <summary>
-    /// The player acted in the run themselves (played a card, took a reward…) while the replay was running or paused:
-    /// the replay stops and leaves the run to them. Nothing happens once the replay has finished.
+    /// True while the replay waits after a step it could not perform: the player may then do that step by hand and
+    /// press Skip (see <see cref="ReplayInputGuard"/>).
     /// </summary>
-    internal void TakenOver(string what)
+    internal bool IsStuck { get; private set; }
+
+    /// <summary>Single player only: the player may end the replay and play on (see <see cref="TakeOver"/>).</summary>
+    public bool CanTakeOver => !Script.IsCoop;
+
+    /// <summary>A move of the player's own was refused; says why in the overlay.</summary>
+    internal void RefusedMove(string what)
     {
-        if (_stopped || Finished) return;
-        Stop($"you {what} yourself, so the replay left the run to you");
+        Notice = $"You cannot {what} during a replay. " + (CanTakeOver
+            ? "Press Take over to play the run yourself."
+            : "In co-op the replay plays every player; to leave it, abandon the run from the pause menu.");
+        _noticeUntil = Time.GetTicksMsec() + 4000;
+        Changed?.Invoke();
+    }
+
+    private ulong _noticeUntil;
+
+    /// <summary>A short message for the overlay (a refused move), or null when there is none.</summary>
+    public string? Notice
+    {
+        get => Time.GetTicksMsec() < _noticeUntil ? _notice : null;
+        private set => _notice = value;
+    }
+
+    private string? _notice;
+
+    /// <summary>Single player: ends the replay and leaves the run to the player, who plays on from here.</summary>
+    public void TakeOver()
+    {
+        if (!CanTakeOver || _stopped) return;
+        Stop("you took over; the run is yours (it is not saved)");
     }
 
     public void Play() { Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
@@ -341,7 +368,10 @@ internal sealed class ReplayController
                 // Stay on this step until the user presses Step (retry) or Skip (move on).
                 Mode = PlaybackMode.Paused;
                 Changed?.Invoke();
+                IsStuck = true;
+                Changed?.Invoke();
                 var choice = await WaitForUserAsync();
+                IsStuck = false;
                 if (choice == UserChoice.Retry) continue;
             }
             Cursor++;

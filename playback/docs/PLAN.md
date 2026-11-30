@@ -87,3 +87,10 @@ divergences. If the game saves its preferences during a seek, it saves the playe
 
 Next, once a seek is shown to stay clean and the speed-up is measured: headless and bulk checks (start the game with
 a tape list on the command line, replay each at seek speed to its end, write one summary line per tape, quit).
+
+First fast-forward in the game (0.9.0, 0VSKKWZQY9D2 to floor 48): every boundary matched except each won combat's
+end, where player RNG Rewards was one combat's worth of rolls ahead (73 for a recorded 60, and 73 again at the next
+combat end). The combat screen rolls the rewards on `CombatManager.CombatWon` after its victory animation; with fast
+mode Instant there is no wait, so the rolls come before `CombatEnded`, where the recorders write the combat end and
+the replay took its snapshot. The run itself was identical. 0.9.1 captures a won combat's end at `CombatWon` (the
+replay subscribes before the combat screen does), a lost one at `CombatEnded`.

@@ -288,6 +288,8 @@ internal sealed class ReplayController
         RunManager.Instance.RoomExited += OnRoomExited;
         RunManager.Instance.ActEntered += OnActEntered;
         CombatManager.Instance.CombatSetUp += OnCombatSetUp;
+        // Subscribed before the combat screen subscribes (it does so per combat), so this runs first.
+        CombatManager.Instance.CombatWon += OnCombatWon;
         CombatManager.Instance.CombatEnded += OnCombatEnded;
         CombatManager.Instance.TurnStarted += OnTurnStarted;
     }
@@ -299,6 +301,7 @@ internal sealed class ReplayController
         RunManager.Instance.RoomExited -= OnRoomExited;
         RunManager.Instance.ActEntered -= OnActEntered;
         CombatManager.Instance.CombatSetUp -= OnCombatSetUp;
+        CombatManager.Instance.CombatWon -= OnCombatWon;
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         CombatManager.Instance.TurnStarted -= OnTurnStarted;
         if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
@@ -324,18 +327,32 @@ internal sealed class ReplayController
     private void OnRoomExited() => Observe(BoundaryType.RoomExit);
     private void OnActEntered() => Observe(BoundaryType.ActEnter);
     private void OnCombatSetUp(CombatState _) => Observe(BoundaryType.CombatStart);
-    private void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom _) => Observe(BoundaryType.CombatEnd);
+    // The recorders write a combat end at CombatEnded. At normal speed nothing changes between CombatWon and it, but the
+    // combat screen rolls the rewards on CombatWon, after its victory animation: with fast mode Instant (a fast-forward)
+    // that comes before CombatEnded, a combat's worth of Rewards RNG early (0VSKKWZQY9D2). So a won combat's end is
+    // captured at CombatWon, which this handler sees first; a lost combat has none and is captured at CombatEnded.
+    private StateSnapshot? _combatWon;
+    private void OnCombatWon(MegaCrit.Sts2.Core.Rooms.CombatRoom _) => _combatWon = CaptureNow("combat won");
+    private void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom _)
+    {
+        Observe(BoundaryType.CombatEnd, _combatWon);
+        _combatWon = null;
+    }
     // Spirebird records a turn-start boundary for both sides' turns.
     private void OnTurnStarted(CombatState _) => Observe(BoundaryType.TurnStart);
 
     private readonly Dictionary<BoundaryType, List<StateSnapshot?>> _snapshots = new();
 
-    private void Observe(BoundaryType type)
+    private StateSnapshot? CaptureNow(string where)
+    {
+        try { return StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me); }
+        catch (Exception ex) { ModEntry.LogError($"Snapshot at {where} failed: {ex.Message}"); return null; }
+    }
+
+    private void Observe(BoundaryType type, StateSnapshot? captured = null)
     {
         _observedBoundaries[type] = _observedBoundaries.GetValueOrDefault(type) + 1;
-        StateSnapshot? snapshot = null;
-        try { snapshot = StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me); }
-        catch (Exception ex) { ModEntry.LogError($"Snapshot at {type} failed: {ex.Message}"); }
+        var snapshot = captured ?? CaptureNow(type.ToString());
         if (!_snapshots.TryGetValue(type, out var list)) _snapshots[type] = list = new List<StateSnapshot?>();
         list.Add(snapshot);
         Wake();

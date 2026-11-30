@@ -135,7 +135,7 @@ boundary = {
   6 => uint,                    ; act index
   7 => tstr,                    ; room class name ("" at run start)
   ? 8 => tstr,                  ; data, e.g. encounter ID at combat start
-  ? 9 => state-anchor,          ; local player
+  ? 9 => state-anchor,          ; local player (Spirebird co-op: players[0], see core.md 7.2)
   ? 10 => tstr,                 ; event ID
   ? 11 => [* tstr],             ; rest-site option IDs
   ? 12 => { * net-id => state-anchor },   ; cairn: every player's state

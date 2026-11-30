@@ -92,11 +92,11 @@ never as an input of the local player.
 | RewardClaim (8) | 9 | Reward owner's net ID. |
 | ShopBuy (9) | 8 | Buyer's net ID. |
 | RestOption (10) | 5 | Player's net ID. |
-| aux `shop_purchase` | 3 | Now the buyer. Core key 3 is the owner; Spirebird always wrote the local player here. |
+| aux `shop_purchase` | 3 | Now the buyer. Core key 3 is the owner; Spirebird always writes `players[0]` (the host) here, even for a joiner's purchase (core 7.2). |
 
 Cairn also **writes teammates' reward claims** (from the game's `SelectRewardForPlayer`), which Spirebird does not.
-Teammates' skips and purchases were already on co-op tapes, without an owner (and purchases labelled as the local
-player's). **[source]**
+Teammates' skips and purchases were already on co-op tapes, without an owner (and purchases labelled as player 0's,
+the host's). **[source]**, **[co-op tapes]**
 
 **Why.** In the core format, RewardClaim, ShopBuy and RestOption have no owner, because Spirebird assumes they are
 the local player's. In co-op that is false: the game reports teammates' purchases, skips and rest-site options through
@@ -115,7 +115,16 @@ layout exactly. **[tests]**
 
 **What.** A map from player net ID to a state anchor (core 8.1, same layout as boundary key 9, relic IDs at run end).
 Written on the same boundaries as key 9 (all but turn start), in multiplayer runs only. Key 9 stays the local
-player's anchor; the local player's entry in key 12 equals key 9. **[source]**, **[co-op tapes]**
+player's anchor, as core 7.2 defines it; the local player's entry in key 12 equals key 9. **[source]**, **[co-op tapes]**
+
+This differs from Spirebird on a joiner's tape: Spirebird writes `players[0]` (the host) in key 9 (core 7.2). Cairn
+keeps the local player there because the rest of a tape is the local player's (inputs, choices, reward claims), and
+because a reader finds who recorded a Cairn tape as the only key-12 entry equal to key 9. Nothing is lost: the host's
+anchor is in key 12. To compare a joiner's Spirebird tape with a Cairn tape of the same run, compare Spirebird's key 9
+with Cairn's key 12 entry for the host. `spgn-diff` does this. **[co-op tapes]**
+
+At the start of a run two players of the same character can have identical anchors, so a reader inferring the local
+player MUST use a boundary where exactly one key-12 entry equals key 9.
 
 **Why.** Key 9 holds only the local player's HP, gold and deck checksum, so a co-op replay could detect divergence for
 one player only. With key 12 every room boundary checks every player.

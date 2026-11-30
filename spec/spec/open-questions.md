@@ -77,6 +77,21 @@ Questions:
    producer say whose decision each is?
 3. Net IDs can be platform account IDs (Steam IDs) in online co-op. Should the format say anything about privacy,
    for example a way to publish a tape with net IDs replaced by slot numbers?
+4. **Boundary key 9 on a joiner's tape.** Spirebird writes `players[0]` (the host) in key 9, while the rest of the
+   tape is the local player's (core 7.2). Would Spirebird write the local player instead, as Cairn does? That makes
+   key 9 mean the same thing on every tape. Until then a reader can't trust key 9 on a joiner's Spirebird tape.
+5. **Shop purchase owner.** Aux `shop_purchase` key 3 is `players[0]` for every purchase on Spirebird tapes, the
+   joiner's included (2026-11-30 co-op run: the joiner's Bubble Bubble is labelled player 0 on both sides' tapes).
+   Would Spirebird write the buyer, as Cairn's E2 does?
+6. **Wrong card on a co-op card reward.** On the 2026-11-30 co-op run (Stats 1.3.0), one card-reward RewardClaim on
+   each side names a card the player didn't take: the host's floor-3 claim says Poisoned Stab where the host took
+   Dagger Spray, and the joiner's floor-8 claim says Deadly Poison where the joiner took Acrobatics. The game's run
+   history and Cairn's tapes agree on the cards taken. The other claims on those reward screens are right, so this
+   looks like Spirebird reading the card from the wrong player's offer when both players pick. Worth reporting.
+7. **Naming the local player.** Readers find who recorded a Cairn tape by matching key 9 against key 12, which needs
+   a boundary where the players' states differ. Should the preamble or header name the local player's net ID
+   outright? Cairn could add it as an extension; it would also settle 5.4 for older Spirebird tapes if Spirebird wrote
+   it too.
 
 ## 6. Files and identity
 

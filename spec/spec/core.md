@@ -451,7 +451,7 @@ Boundaries mark structural points of the run and carry most of the ground truth.
 | 6 | uint | Act index. |
 | 7 | text | Room class name, e.g. `CombatRoom`, `EventRoom`, `MerchantRoom`; empty at run start. |
 | 8 | text | *opt* Data, e.g. the encounter ID at combat start. |
-| 9 | map | *opt* State anchor of the local player (8.1). |
+| 9 | map | *opt* State anchor of the local player (8.1): the player whose machine recorded the tape. See 7.2 for what Spirebird actually writes in co-op. |
 | 10 | text | *opt* Event ID, on room entry into an event. |
 | 11 | array of text | *opt* Rest-site option IDs, on room entry into a rest site. |
 
@@ -471,6 +471,31 @@ What Spirebird writes on each type **[tape]** (FNLLXR25XG54, 331 boundaries):
 | 7 | run end | yes | yes, with relic IDs (8.1 key 7) | |
 
 A reader MUST treat a boundary type it does not know as an unknown boundary: keep it or skip it, never fail.
+
+### 7.2 Key 9 in co-op
+
+Key 9 is defined as the **local** player's state anchor: the player whose machine recorded the tape, the same player
+whose inputs, choices and reward claims the tape holds. A producer SHOULD write that.
+
+Spirebird 0.8.0 (Stats 1.1.0 and 1.3.0) writes **`players[0]`**, which in co-op is always the host, whoever is
+recording. **[decompile]**, **[co-op tapes]**: on a joiner's Spirebird tape from 2026-11-30 (seed GF3JAA623YPV), key 9
+carries the host's gold, potions and deck checksum, while the same tape's reward claims are the joiner's. On a host's
+tape, or in single-player, `players[0]` is the local player, so the two meanings agree.
+
+The same tape is otherwise consistent with "local": aux key 3 (the owner) is the local player on `event_option`, and
+the real owner on `rest_option` and `treasure_relic`. The one other place Spirebird writes `players[0]` is the owner
+of aux `shop_purchase`, which names player 0 for every purchase, the joiner's included.
+
+So a reader:
+
+- MAY rely on key 9 being the local player's on a single-player tape, on a host's tape, and on any Cairn Recorder
+  tape (`cairn-recorder` or `spgn-recorder` in header key 6).
+- MUST NOT rely on key 9 being the local player's on a Spirebird co-op tape recorded by a joiner. Read it as the
+  host's.
+- When it needs every player's state, SHOULD use Cairn's per-player key 12 ([`extensions/cairn.md`](extensions/cairn.md)
+  E3), which holds the host's and the joiner's anchors alike.
+
+Asking Spirebird to write the local player here is open question 5.4.
 
 ## 8. State and RNG
 

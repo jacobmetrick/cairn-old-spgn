@@ -109,8 +109,8 @@ The header is a map with integer keys. **[tape]** for keys and value types; mean
 | 101 | git commit | text | Game build commit, e.g. `"41cef1ea"`. |
 | 102 | anchor model | uint | Always `0`. Meaning unknown. |
 | 103 | vocabulary | text | `"net:" + game version`, e.g. `"net:v0.111.0"`. Names the ID vocabulary of the payloads **[inferred]**. |
-| 104 | locked epochs | array of text | OPTIONAL. Present when non-empty. **[decompile]** |
-| 105 | unseen encounters | array of text | OPTIONAL. Present when non-empty. **[decompile]** |
+| 104 | locked epochs | array of text | OPTIONAL. Present when non-empty. Of the run's merged unlock state, not each player's (4.5). **[decompile]** |
+| 105 | unseen encounters | array of text | OPTIONAL. Present when non-empty. Merged, as key 104 (4.5). **[decompile]** |
 | 106 | first-run profile | bool | OPTIONAL. Present only when `true`. **[decompile]** |
 | 107 | Autoslay | bool | OPTIONAL. Flags runs played with an autoplay mod. **[decompile]**; not seen on a tape. |
 
@@ -194,6 +194,33 @@ The list changed without a recorder version change, so a reader that needs to kn
 MUST take the Stats version from the `spirebird_stats` entry in the mods list (header key 3 or preamble key 4), not
 from header key 6.
 
+### 4.5 Unlock state (header keys 104–106, preamble keys 12–14)
+
+These keys describe the **run's merged unlock state**, the game's `RunState.UnlockState`: key 104 lists every epoch not
+in it, key 105 every encounter not in it, key 106 says its number of runs is 0. Both Spirebird and Cairn read it this
+way. **[decompile]**
+
+**The gap.** The game does not offer cards from the merged state. Each player has their own `Player.UnlockState`,
+filled from that player's own profile through the run lobby and kept in the run save. Card offers (card rewards,
+shops, Neow bundles such as Scroll Boxes) use the owning player's state. `RunState.UnlockState` is the union of every
+player's: the union of epochs and seen encounters, and the highest number of runs. (From the v0.114.0 game's own
+code, not Spirebird's: `StartRunLobby.GeneratePlayers`, `Player.CreateForNewRun`, `ScrollBoxes.GenerateRandomBundles`,
+`new UnlockState(IEnumerable<UnlockState>)`.)
+
+- **Single player:** the union of one player is that player's state, so keys 104–106 are enough to recreate it
+  (with all epochs and encounters of the recording build, a reader can take the complement). The number of runs is
+  known only as zero or not zero.
+- **Co-op:** keys 104–106 cannot recreate any one player's state. A replayer has to guess: the union for every player,
+  or the replaying profile's unlocks. Either guess can change card offers wherever two players' unlocks differ. The
+  effect is most visible for character pools filtered by epochs, such as the Fool's, which drops its Fool2/5/7 epoch
+  cards for a player who has not revealed them. A different pool size changes which card a random pick lands on.
+  Seen in the game on 2026-11-30: a 3-player tape replayed with other unlocks gave the Fool a Scroll Boxes bundle with
+  Ki Whip where the recorded run had Ki Hop, and diverged from there.
+- **Neither producer** of core tapes records per-player unlocks. Spirebird tapes cannot carry them. Cairn writes them as
+  an extension ([`extensions/cairn.md`](extensions/cairn.md), E9).
+
+A replayer of a tape without per-player unlocks SHOULD say which unlocks it assumed and that card offers can differ.
+
 ## 5. Records
 
 The body array holds the records in the order they were written. Each record is **one CBOR map** with integer keys:
@@ -276,7 +303,7 @@ the game.
 | 9 | bool | Resumed: recording started on a resumed run. |
 | 10 | bool | Multiplayer. |
 | 11 | bool | Unaudited game version. |
-| 12 | array of text | *opt* Locked epochs. **[decompile]** |
+| 12 | array of text | *opt* Locked epochs, as header key 104 (4.5). **[decompile]** |
 | 13 | array of text | *opt* Unseen encounters. **[decompile]** |
 | 14 | bool | *opt* First-run profile. **[decompile]** |
 

@@ -29,6 +29,7 @@ spgn-header = {
   ? 105 => [+ tstr],            ; unseen encounters
   ? 106 => true,                ; first-run profile
   ? 107 => bool,                ; Autoslay
+  ? 120 => player-unlocks,      ; cairn: each player's own unlocks
   * int => any
 }
 
@@ -103,6 +104,7 @@ preamble = {
   ? 12 => [+ tstr],             ; locked epochs
   ? 13 => [+ tstr],             ; unseen encounters
   ? 14 => true,                 ; first-run profile
+  ? 20 => player-unlocks,       ; cairn: each player's own unlocks
   * int => any
 }
 
@@ -158,11 +160,20 @@ state-anchor = {
 run-rng = { * uint => uint }                ; RunRngType -> counter
 player-rng = { * net-id => { * uint => uint } }   ; net ID -> PlayerRngType -> counter
 
+; cairn (E9): net ID -> the unlocks that player entered the run with (the game's SerializableUnlockState)
+player-unlocks = { * net-id => {
+  1 => [* tstr],                ; unlocked epoch IDs
+  2 => [* tstr],                ; seen encounter IDs
+  3 => uint,                   ; number of runs
+  * int => any
+} }
+
 session = {
   0 => 4, 1 => 1,               ; anchors restart at 1
   2 => uint,                    ; resume time, Unix seconds
   3 => run-rng,
   4 => player-rng,
+  ? 20 => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
   * int => any
 }
 

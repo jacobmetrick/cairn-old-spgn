@@ -44,6 +44,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E6 | result **3**, integrity key **8** | header | in-progress tape and its resume anchor | sees an unknown result |
 | E7 | reward type **7** | RewardClaim key 3 | card upgrade reward | sees an unknown reward type |
 | E8 | key **7** | run params | custom-run flag | ignores it |
+| E9 | header key **120**, preamble key **20**, session key **20** | header, preamble, Session | each player's own unlocks | has only the merged unlocks of keys 104–106 (core 4.5) |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -208,6 +209,35 @@ core run params can no longer say whether a run was custom.
 
 **Without it.** Ignored.
 
+## E9. Each player's own unlocks
+
+**What.** A map from player net ID to the unlocks that player entered the run with: the game's `Player.UnlockState`,
+in the shape of its `SerializableUnlockState`.
+
+| Key | Type | Content |
+|---|---|---|
+| 1 | array of text | Unlocked epoch IDs. |
+| 2 | array of text | Seen encounter IDs. |
+| 3 | uint | Number of runs. |
+
+Written in preamble key **20** and header key **120** (the header copies the preamble), and in Session (kind 4) key
+**20** on every resume, from the resumed save. Every player of the run has an entry, single player included (one
+entry). A player whose state could not be read is left out. **[source]**, **[tests]**
+
+**Why.** Card offers use the owning player's own unlocks, and keys 104–106 hold only the run's merged state, which in
+co-op is the union of every player's (core 4.5). Without each player's state a co-op replay can offer a player
+different cards from the recorded run. Writing the game's own unlocked and seen lists, rather than the locked and
+unseen lists of keys 104–105, lets a replayer rebuild each player's state with `UnlockState.FromSerializable`, with no
+need for the recording build's full epoch and encounter lists. The unlocks do not change during a run; the Session
+copy lets a reader of a resumed journal check that.
+
+**Where the data comes from.** The game fills every player's state from that player's own profile through the lobby
+(`StartRunLobbyPlayer.unlockState`), keeps it in the run save (`SerializablePlayer.UnlockState`), and restores it on
+resume. Every machine in a co-op run has every player's state, so a joiner's tape carries the same map as the host's.
+**[inferred]** from the v0.114.0 game code; not yet seen on a tape.
+
+**Without it.** Ignored (unknown key, core 9.2). The reader is left with core 4.5's gap.
+
 ---
 
 ## Differences in values (no new numbers)
@@ -232,5 +262,5 @@ know them. **[source]**
 
 Confirmed in Cairn Playback's reader (`f6dbae2`, `ProducerTests`): the producer is taken from header key 6 first. On
 `spgn-recorder` and `cairn-recorder` tapes E1–E6 are read. On `spirebird-recorder` tapes and tapes from unknown
-producers, kind 13 is an unknown record, result 3 reads as no result, and the E2–E6 keys read as absent. E7 and E8 are
+producers, kind 13 is an unknown record, result 3 reads as no result, and the E2–E6 keys read as absent. E7, E8 and E9 are
 written but not yet read.

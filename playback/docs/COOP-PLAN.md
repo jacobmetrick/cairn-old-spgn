@@ -195,9 +195,15 @@ purchases labelled player 0) and Spire Codex co-op journals.
      reward: `RewardSetSkippedMessage` once per set; a card reward right after R's choice: selected), purchases as
      `MerchantEntryPurchasedMessage` with the entry's ID in R's shop, and `TreasureChestOpenedMessage` before R's
      first relic pick in a treasure room. An ancient's dialogue lines are R's own screen; nothing is sent.
-   - Not supported as R's yet: Crystal Sphere clicks and Blitz merchant purchases (the replay stops and asks).
-   - Inferred, to check in the game: that the aux `event_option` index is the index the game's event synchronizer
-     uses, and that a card reward taken or skipped on its screen always has R's choice record right before its claim.
+   - Crystal Sphere (0.8.1): every game builds each player's sphere from the event's RNG, so the host has R's too;
+     a constructor patch keeps it, R's recorded divinations are applied to it, and after the last one the items it
+     uncovered are sent as R's `CrystalSphereRewardsMessage`. V's clicks never left V's machine, so for V the items
+     in V's rewards message become the local sphere's result (the board on screen does not show the clicks). Blitz
+     merchant purchases of R are `MerchantEntryPurchasedMessage` for R's entry of the recorded type. No co-op tape
+     has either yet; both are untested.
+   - Checked offline on runs A and D, both sides (`CoopReplayTests`): the aux `event_option` index of a player is the
+     index in that player's `OptionIndexChosenMessage` or `VotedForSharedEventOptionMessage` on the other side's
+     tape, in the same order; and every card claim of the recording player follows that player's choice record.
 6. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals
    to cross-check tapes (decks, shops, final players). On 2026-11-29 the Codex session started adding an action stream
    to v10 before the PR merges: `action`, `hook_action`, action-resume and `choice` rows for every player, for the

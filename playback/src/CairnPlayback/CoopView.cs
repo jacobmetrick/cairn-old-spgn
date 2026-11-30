@@ -43,11 +43,116 @@ internal static class CoopView
                 return await RewardClaimAsync(c, step, host, claim);
             case ShopBuyRecord buy:
                 return await PurchaseAsync(c, step, host, buy);
+            case AuxRecord { AuxType: AuxRecord.CrystalSphereClick } click:
+                return await CrystalSphereClickAsync(c, step, host, click);
+            case AuxRecord blitz when ReplayScript.BlitzEntryType(blitz) is { } entryType:
+                return await BlitzPurchaseAsync(c, step, host, blitz, entryType);
             default:
                 c.Diverge(step, step.Record.Describe(),
-                    "this decision of the recording player cannot be sent as a message yet (Crystal Sphere, Blitz merchant); do it by hand and press Skip");
+                    "this decision of the recording player cannot be sent as a message; do it by hand and press Skip");
                 return false;
         }
+    }
+
+    // A Crystal Sphere is played on its owner's screen only. Every game builds each player's sphere from the event's
+    // RNG, so the host has the recording player's sphere too, but keeps no reference to it: CrystalSphere creates it as
+    // a local and, for a player who is not local, does not wait for it. The constructor patch below keeps the last one
+    // built for each player.
+    private static readonly Dictionary<ulong, MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame> Spheres = new();
+    private static readonly FieldInfo? SphereRevealed =
+        typeof(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame).GetField("_revealed", Any);
+    private static readonly FieldInfo? SphereCompletion =
+        typeof(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame).GetField("_completionSource", Any);
+
+    internal static void SphereBuilt(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame sphere) =>
+        Spheres[sphere.Owner.NetId] = sphere;
+
+    /// <summary>
+    /// One of the recording player's Crystal Sphere divinations, applied to their sphere on the host. After the last one,
+    /// the items it uncovered go out as their <c>CrystalSphereRewardsMessage</c>, as their game sent when they finished.
+    /// </summary>
+    private static async Task<bool> CrystalSphereClickAsync(ReplayController c, ReplayStep step, ReplayHostService host, AuxRecord click)
+    {
+        var parts = click.DataText?.Split(',');
+        if (parts is not { Length: 2 } || !int.TryParse(parts[0], out int x) || !int.TryParse(parts[1], out int y))
+        {
+            c.Diverge(step, "Crystal Sphere", $"cannot read the recorded cell \"{click.DataText}\"");
+            return false;
+        }
+        string who = c.PlayerLabel(click.Owner);
+        c.SetWaiting($"Waiting for {who}'s Crystal Sphere");
+        if (!await c.WaitUntilAsync(() => Spheres.TryGetValue(click.Owner, out var s) && s.DivinationCount > 0, 15))
+        {
+            c.Diverge(step, "Crystal Sphere", $"{who} has no Crystal Sphere divination available");
+            return false;
+        }
+        var sphere = Spheres[click.Owner];
+        if (Enum.TryParse<MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame.CrystalSphereToolType>(click.Data2Text, out var tool))
+            sphere.SetTool(tool);
+        if (x < 0 || y < 0 || x >= sphere.GridSize.X || y >= sphere.GridSize.Y)
+        {
+            c.Diverge(step, "Crystal Sphere", $"cell {x},{y} is not on the board");
+            return false;
+        }
+        c.Log.Line($"#{click.Index} step {step.Number}: {who}'s Crystal Sphere {sphere.CrystalSphereTool} divination at {x},{y}");
+        await sphere.CellClicked(sphere.cells[x, y]);
+        if (!sphere.IsFinished) return true;
+        var revealed = SphereRevealed?.GetValue(sphere) as List<MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereItem>
+            ?? new List<MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereItem>();
+        c.Log.Line($"#{click.Index} step {step.Number}: {who} finishes the Crystal Sphere with {revealed.Count} item(s)");
+        host.Deliver(new CrystalSphereRewardsMessage { Location = Location, rewards = revealed.Select(r => r.ToSerializable()).ToList() }, click.Owner);
+        return true;
+    }
+
+    /// <summary>A Blitz merchant purchase, as <c>MerchantEntryPurchasedMessage</c> for that player's entry of this type.</summary>
+    private static async Task<bool> BlitzPurchaseAsync(ReplayController c, ReplayStep step, ReplayHostService host, AuxRecord aux, string entryType)
+    {
+        string who = c.PlayerLabel(aux.Owner);
+        var player = RunManager.Instance.DebugOnlyGetState()?.GetPlayer(aux.Owner);
+        MegaCrit.Sts2.Core.Entities.Merchant.MerchantEntry? entry = null;
+        c.SetWaiting($"Waiting for {who}'s Blitz merchant ({entryType})");
+        bool found = player != null && await c.WaitUntilAsync(() =>
+        {
+            var inventory = RunManager.Instance.MerchantSynchronizer.GetInventoryFor(player);
+            entry = inventory?.BlitzEntries.FirstOrDefault(e => e.IsStocked && e.GetType().Name == entryType);
+            return entry is { Id: not null };
+        }, 15);
+        if (!found)
+        {
+            c.Diverge(step, "shop", $"{who} has no available {entryType}");
+            return false;
+        }
+        c.Log.Line($"#{aux.Index} step {step.Number}: {who} buys Blitz {entryType} (entry {entry!.Id})");
+        host.Deliver(new MerchantEntryPurchasedMessage { id = entry.Id!.Value, Location = Location }, aux.Owner);
+        return true;
+    }
+
+    /// <summary>
+    /// The viewed player's Crystal Sphere: their clicks never left their machine, so the tape has only the items they
+    /// uncovered (their <c>CrystalSphereRewardsMessage</c>). Those become the local sphere's result, and the game offers
+    /// them as it does when the sphere is finished; the board on screen does not show the clicks.
+    /// </summary>
+    private static async Task<bool> FinishLocalSphereAsync(ReplayController c, ReplayStep step, CrystalSphereRewardsMessage message)
+    {
+        ulong me = ReplayController.Me?.NetId ?? 0;
+        c.SetWaiting("Waiting for the Crystal Sphere");
+        if (!await c.WaitUntilAsync(() => Spheres.TryGetValue(me, out var s) && !s.IsFinished, 15))
+        {
+            c.Diverge(step, "Crystal Sphere", "the game has no Crystal Sphere open");
+            return false;
+        }
+        var sphere = Spheres[me];
+        if (SphereRevealed?.GetValue(sphere) is not List<MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereItem> revealed
+            || SphereCompletion?.GetValue(sphere) is not TaskCompletionSource completion)
+        {
+            c.Diverge(step, "Crystal Sphere", "this game build's Crystal Sphere cannot be finished from the tape");
+            return false;
+        }
+        revealed.Clear();
+        revealed.AddRange(message.rewards.Select(r => MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereItem.FromSerializable(r, sphere.Owner)));
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: Crystal Sphere finished with the {revealed.Count} recorded item(s)");
+        completion.TrySetResult();
+        return true;
     }
 
     private static readonly FieldInfo? PageIndex = typeof(MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer).GetField("_pageIndex", Any);
@@ -226,6 +331,7 @@ internal static class CoopView
     {
         SkippedSets.Clear();
         ChestsOpened.Clear();
+        Spheres.Clear();
     }
 
     // ------------------------------------------------------------ the viewed player's own messages through the screens
@@ -250,9 +356,23 @@ internal static class CoopView
                 await UiDriver.OpenTreasureChestAsync(c);
                 c.Log.Line($"#{record.Index} step {step.Number}: opened the chest");
                 return true;
+            case CrystalSphereRewardsMessage sphere:
+                return await FinishLocalSphereAsync(c, step, sphere);
             default:
                 c.Diverge(step, record.TypeName, "the replayer cannot perform this decision of the viewed player yet; do it by hand and press Skip");
                 return false;
         }
+    }
+}
+
+/// <summary>Keeps each player's Crystal Sphere as it is built (see <see cref="CoopView"/>), during a replay only.</summary>
+[HarmonyLib.HarmonyPatch(typeof(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame), HarmonyLib.MethodType.Constructor,
+    typeof(MegaCrit.Sts2.Core.Entities.Players.Player), typeof(MegaCrit.Sts2.Core.Random.Rng), typeof(int))]
+internal static class CrystalSphereCapture
+{
+    [HarmonyLib.HarmonyPostfix]
+    public static void Postfix(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame __instance)
+    {
+        if (ReplayController.Active != null) CoopView.SphereBuilt(__instance);
     }
 }

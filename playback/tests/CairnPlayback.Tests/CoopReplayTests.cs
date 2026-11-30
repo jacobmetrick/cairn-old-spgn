@@ -215,6 +215,56 @@ public class CoopReplayTests
         Assert.Contains(live, s => s.Record is AuxRecord { AuxType: AuxRecord.EventOption } a && a.Owner == recording && s.Role == StepRole.Input);
     }
 
+    /// <summary>
+    /// Watching as another player sends the recording player's event options with the aux record's option index. The
+    /// two sides' tapes of one run say whether that is the index the game sends: the host's own event options are aux
+    /// records on the host's tape, and the same choices are the host's messages on the joiner's tape (and the other
+    /// way round). Non-shared choices are <c>OptionIndexChosenMessage</c> of type Event, shared ones
+    /// <c>VotedForSharedEventOptionMessage</c>, both in the same order as the aux records.
+    /// </summary>
+    [CoopRunTheory]
+    [InlineData("GF3JAA623YPV", "host", "joiner")]
+    [InlineData("GF3JAA623YPV", "joiner", "host")]
+    [InlineData("0HMKWXD21573", "host", "joiner")]
+    [InlineData("0HMKWXD21573", "joiner", "host")]
+    public void EventOptionIndexesMatchTheMessagesTheOtherSideReceived(string seed, string recordedOn, string otherSide)
+    {
+        var own = Load(seed, recordedOn);
+        var other = Load(seed, otherSide);
+        ulong player = own.LocalPlayerId!.Value;
+        bool Live(SpgnTape t, TapeRecord r) => ReplayScript.Build(t).Steps.First(s => s.Record.Index == r.Index).Role != StepRole.Discarded;
+        var options = own.Records.OfType<AuxRecord>()
+            .Where(a => a.AuxType == AuxRecord.EventOption && a.Owner == player && !(a.Data2Text ?? "").Contains(".dialogue.") && Live(own, a))
+            .Select(a => a.OptionIndex!.Value).ToList();
+        var decoded = TapeDecoder.DecodeMessages(other).Where(m => m.Record.Sender == player && Live(other, m.Record)).Select(m => m.Message).ToList();
+        var sent = decoded.Select(m => m switch
+        {
+            MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.OptionIndexChosenMessage { type: MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.OptionIndexType.Event } o => (int?)o.optionIndex,
+            MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.VotedForSharedEventOptionMessage v => (int?)v.optionIndex,
+            _ => null,
+        }).Where(i => i != null).Select(i => i!.Value).ToList();
+        Assert.NotEmpty(options);
+        Assert.Equal(options, sent);
+    }
+
+    /// <summary>
+    /// A card reward the recording player opened is followed by their choice and then their claim, so watching as
+    /// another player can tell a card reward picked or skipped on its own screen (select it) from one left on the rewards
+    /// screen (leave the set). On every Cairn co-op tape, each non-skipped card claim of the recording player has that
+    /// player's choice as their previous record.
+    /// </summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void TheRecordingPlayersCardClaimsFollowTheirChoice(string seed, string side)
+    {
+        var tape = Load(seed, side);
+        ulong player = tape.LocalPlayerId!.Value;
+        var mine = tape.Records.Where(r => ReplayScript.OwnerOf(r) == player).ToList();
+        var claims = mine.Select((r, i) => (r, i)).Where(x => x.r is RewardClaimRecord { Type: RewardType.Card, Skipped: false }).ToList();
+        Assert.NotEmpty(claims);
+        Assert.All(claims, x => Assert.True(x.i > 0 && mine[x.i - 1] is ChoiceRecord, $"#{x.r.Index}: previous record of the player is {(x.i > 0 ? mine[x.i - 1].Describe() : "none")}"));
+    }
+
     /// <summary>Spirebird's co-op tapes lack teammates' decisions and are refused with a reason.</summary>
     [CoopRunTheory]
     [MemberData(nameof(CairnTapes))]

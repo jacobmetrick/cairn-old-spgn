@@ -49,10 +49,11 @@ vectors and the dump tool have been run.
 
 ## Where the facts come from
 
-- **Spirebird's recorder** (`spirebird-recorder` 0.8.0 in Spirebird Stats 1.1.0, by Jorbs, https://spirebird.com).
-  Spirebird publishes no source or specification and has no license. No Spirebird code is in this repo. Facts come from
-  tapes (Cairn Recorder's encoder reproduces four of them byte for byte), from notes taken on 2026-11-14 while reading a
-  decompile of the mod, and from what the values line up with in the game.
+- **Spirebird's recorder** (`spirebird-recorder` 0.8.0 in Spirebird Stats 1.1.0 and 1.3.0, by Jorbs,
+  https://spirebird.com). Spirebird publishes no source or specification and has no license. No Spirebird code is in
+  this repo. Facts come from tapes (Cairn Recorder's encoder reproduces four of them byte for byte), from notes taken on
+  2026-11-14 while reading a decompile of Stats 1.1.0, re-checked on 2026-11-29 against Stats 1.3.0 by decompile diff,
+  and from what the values line up with in the game.
 - **Cairn Recorder** (formerly SpgnRecorder, repo `spgn-recorder`): the writer source at branch
   `claude/spgn-coop-capture-75c48f`, commit `915dbc8`, and its format notes (`docs/FORMAT.md`).
 - **Cairn Playback** (repo `spgn-replay`): the reader in `src/Spgn` at branch `claude/v0114-codex-v9-826ae1`, commit

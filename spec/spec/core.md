@@ -1,7 +1,7 @@
 # SPGN core format 0.2
 
 Status: **draft**, describing the format as Spirebird's recorder (`spirebird-recorder` 0.8.0, shipped in Spirebird
-Stats 1.1.0) writes it. This document is ours, not Spirebird's. Spirebird publishes no specification and no source,
+Stats 1.1.0 and 1.3.0) writes it. This document is ours, not Spirebird's. Spirebird publishes no specification and no source,
 so everything here was learned from tapes, from notes taken while reading a decompile of Spirebird Stats, and from two
 independent implementations (Cairn Recorder and Cairn Playback) that read and write the format.
 
@@ -18,7 +18,12 @@ Spirebird's recorder is not ours, so every fact about it carries one of these la
 | Label | Meaning |
 |---|---|
 | **[tape]** | Confirmed on tapes Spirebird wrote. Cairn Recorder's encoder reproduces four Spirebird tapes **byte for byte** (4,878 records, header, container and CRC), and Cairn Playback decodes every action and choice payload on three of them. This is the strongest evidence. |
-| **[decompile]** | From notes taken on 2026-11-14 while reading a decompile of Spirebird Stats 1.1.0 (class and method names such as `SpgnFinalizer.Build`). Not re-checked since, and it says what the code does, not what its author intends. |
+| **[decompile]** | From notes taken on 2026-11-14 while reading a decompile of Spirebird Stats 1.1.0 (class and method names such as `SpgnFinalizer.Build`), re-checked on 2026-11-29 against Stats 1.3.0 by diffing the two decompiles. It says what the code does, not what its author intends. |
+
+**Spirebird Stats 1.3.0** still ships recorder `0.8.0`. Every CBOR write and every format constant in its
+`Spirebird.Recorder` is the same as in 1.1.0, so there are no record or field changes. It differs in three
+behaviours, each noted where it applies: a reset-policy entry in header key 3 (4.0.1), a longer list of audited game
+builds (4.4), and treasure relics recorded for every pick round (6.6). **[decompile]**
 | **[inferred]** | Reasoned from the above or from the game, not confirmed. Treat as a guess. |
 
 Normative statements (MUST, SHOULD) are requirements this document proposes for every producer and reader. Where
@@ -94,7 +99,7 @@ The header is a map with integer keys. **[tape]** for keys and value types; mean
 |---|---|---|---|
 | 1 | seed | text | Run seed, e.g. `"FNLLXR25XG54"`. |
 | 2 | game version | text | The game's release version, e.g. `"v0.111.0"`. |
-| 3 | mods | array of `[id, version]` | Every loaded mod, both text. **[decompile]** from `ModManager.GetLoadedMods()`. |
+| 3 | mods | array of `[id, version]` | Every loaded mod, both text, from `ModManager.GetLoadedMods()`, **followed by producer metadata entries** (4.0.1). **[decompile]** |
 | 4 | enum version | uint | Always `0`. Meaning **[inferred]**: a version for the enum numbering in the format. |
 | 5 | run params | map | See 4.1. |
 | 6 | recorder | `[name, version]` | The producer. Spirebird: `["spirebird-recorder", "0.8.0"]`. See 4.2. |
@@ -110,6 +115,23 @@ The header is a map with integer keys. **[tape]** for keys and value types; mean
 | 107 | Autoslay | bool | OPTIONAL. Flags runs played with an autoplay mod. **[decompile]**; not seen on a tape. |
 
 Key 8 is unused on every tape seen. Keys 1–7, 9 and 100–103 are always present on Spirebird tapes. **[tape]**
+
+### 4.0.1 Producer metadata in the mods list (header key 3)
+
+Header key 3 is not only the loaded mods. A producer can append entries of the same `[id, value]` shape that describe
+the run, not a mod. Known entries:
+
+| Id | Value | Producer | Written when |
+|---|---|---|---|
+| `spirebird-reset-policy` | `v1:<runId>:<allowed\|no_resets>:<clean\|loss>` | Spirebird Stats 1.3.0 (recorder 0.8.0) | Spirebird's run-reset policy feature is active for the run. `allowed`/`no_resets` says whether floor resets are allowed; `clean`/`loss` whether the policy was violated. From `RunResetPolicy.TapeTag`, appended after the loaded mods when the tape is finalized. **[decompile]** |
+
+- These entries appear **only in header key 3**. Preamble key 4 is written at run start, straight from the loaded-mod
+  list, and never holds them. **[decompile]**
+- A reader MUST NOT treat every key-3 entry as a loaded mod. It SHOULD recognise known metadata ids, and SHOULD compare
+  header key 3 with preamble key 4 when it needs the real mod list.
+- The second element of a metadata entry is not a version; it is defined by the entry.
+- A producer adding a metadata entry SHOULD give it an id that cannot be a mod id, for example one starting with its
+  own producer name.
 
 ### 4.1 Run params (header key 5, preamble key 5)
 
@@ -131,7 +153,7 @@ Known names:
 
 | Name | Producer |
 |---|---|
-| `spirebird-recorder` | Spirebird's recorder (in Spirebird Stats). Versions seen: `0.8.0`. |
+| `spirebird-recorder` | Spirebird's recorder (in Spirebird Stats). Versions seen: `0.8.0`, in Stats 1.1.0 and 1.3.0. The recorder version does not identify the Stats build; the `spirebird_stats` entry in the mods list does. |
 | `cairn-recorder` | Cairn Recorder. See [`extensions/cairn.md`](extensions/cairn.md). |
 | `spgn-recorder` | Cairn Recorder's former name (tapes written before 2026-11-29). Same producer. |
 
@@ -158,7 +180,19 @@ What the producer claims about the run's outcome, known only when the tape is fi
 | 4 | bool | Multiplayer: any non-single-player net service or more than one player. **[decompile]** |
 | 5 | uint | Faults: the number of fault records (kind 6). |
 | 6 | bool | Incomplete: the tape is known to miss part of the run (fault, truncated journal, resumed without a journal). |
-| 7 | bool | Unaudited game version: the build is not in the producer's own list of checked builds. Spirebird 0.8.0's list is v0.108.0–v0.110.1. **[decompile]** Each producer has its own list, so two producers can disagree on the same build. |
+| 7 | bool | Unaudited game version: the build is not in the producer's own list of checked builds. Each producer has its own list, so two producers can disagree on the same build. Spirebird's list is below. |
+
+**Spirebird's audited list.** The flag is `true` when no list entry is a **substring** of the game version
+(`version.Contains(entry)`), so `v0.113.1` would also match, say, `v0.113.10`. **[decompile]**
+
+| Spirebird Stats | Recorder | Entries |
+|---|---|---|
+| 1.1.0 | 0.8.0 | `1.08`, `1.0.8`, `v1.08`, `v0.108.0`, `0.108.0`, `0.109.1`, `v0.109.1`, `0.110.1`, `v0.110.1` |
+| 1.3.0 | 0.8.0 | the 1.1.0 entries, plus `0.113.0`, `v0.113.0`, `0.113.1`, `v0.113.1` |
+
+The list changed without a recorder version change, so a reader that needs to know which list a tape was flagged with
+MUST take the Stats version from the `spirebird_stats` entry in the mods list (header key 3 or preamble key 4), not
+from header key 6.
 
 ## 5. Records
 
@@ -326,7 +360,7 @@ tapes: **[tape]**
 |---|---|---|
 | `event_option` | 4 event ID, 5 option index, 6 page | An event option chosen by the local player. |
 | `rest_option` | 4 option ID | A rest-site option. |
-| `treasure_relic` | 4, 6 | A treasure-room relic. |
+| `treasure_relic` | 4 relic ID (empty if none), 6 pick result type | A treasure-room relic, one record per pick result. On builds where a chest has several pick rounds (`RelicsAwarded(results, isFinalRound)`, for example v0.114 Blitz), Stats 1.3.0 ignores `isFinalRound` and records every round, so a room can hold more than one set of `treasure_relic` records. Same layout. **[decompile]** |
 | `card_select` | 4, 5, 6 | A card selection screen result. |
 | `shop_purchase` | 6 entry kind (`card`, `relic`, `potion`, `card_removal`), 7 price | A purchase summary (ShopBuy has the details). |
 | `reward_obtained` | 4, 6 | A relic or potion reward obtained. |

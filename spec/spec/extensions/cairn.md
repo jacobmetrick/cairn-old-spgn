@@ -215,6 +215,9 @@ know them. **[source]**
   on builds where Spirebird writes `true`.
 - **Checksum dumps** (kind 7 keys 5 and 6) are off by default, because they make tapes many times larger.
 - Runs that do not save (for example replays started by Cairn Playback) are not recorded by default.
+- **No `spirebird-reset-policy` entry** in header key 3 ([`../core.md`](../core.md) 4.0.1): it comes from Spirebird
+  Stats' own run-reset feature, which Cairn does not have, so Cairn's key 3 is the loaded mods only. A Cairn tape of a
+  run played with Spirebird Stats also installed lists `spirebird_stats` as a mod but carries no policy entry.
 
 ## How Cairn Playback reads these
 

@@ -45,6 +45,13 @@ Questions:
    follows a particular build's numbering? Today a reader has to know the build from header key 2.
 5. Header key 103 is `"net:" + game version`. Is it meant to name a payload vocabulary that could differ from the game
    version?
+6. **Bump the recorder version when recorder behaviour changes.** Stats 1.3.0 still writes recorder `0.8.0`, but its
+   audited-version list is longer, it adds a reset-policy entry to header key 3, and it records every treasure pick
+   round. Readers can only tell from the `spirebird_stats` mod entry. Would Spirebird bump the version in key 6 for
+   changes like these?
+7. **Metadata in the mods list.** `spirebird-reset-policy` rides in header key 3 as a fake mod entry. Would Spirebird
+   move run metadata like this to a header key of its own, or agree on an id rule (for example a producer-name prefix)
+   so readers can tell metadata from mods?
 
 ## 4. Core semantics we could not confirm
 
@@ -56,7 +63,8 @@ Questions:
    session record is undone, and the boundaries after the session record are reload echoes?
 3. **Body profile `C`.** Spirebird's self-check accepts it. What is it?
 4. **Header key 8.** Unused on every tape. Reserved, or retired?
-5. **Aux keys.** What do `treasure_relic`, `reward_obtained` and `card_select` keys 4–6 hold exactly?
+5. **Aux keys.** What do `reward_obtained` and `card_select` keys 4–6 hold exactly? Is recording every treasure pick
+   round (Stats 1.3.0) intended, and should the final round be marked?
 6. **Turn-start boundaries** are written for both sides' turns. Is that intended?
 7. **Unaudited version list.** Should the flag mean "not in the producer's list" (each producer its own list, as
    now), or should producers share one list?

@@ -1,6 +1,6 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.3; runs A (GF3JAA623YPV) and D (0HMKWXD21573), host side, replay in the game to their end with no divergence. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
+Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.7; six tapes from both sides replay in the game to their end (step 4); per-player unlocks are not recorded yet. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
 
@@ -133,12 +133,35 @@ purchases labelled player 0) and Spire Codex co-op journals.
    reward claims, purchases, rest options and aux records are information (effects of their messages); the map move
    is always the host's. Lord's Parasol and Blitz purchase rules apply to the recording player only. Tested on run A
    and run D, both sides (`CoopReplayTests`).
-3. **Driver (built 2026-11-30, 0.7.0; 0.7.1 to 0.7.3 fix what the game runs turned up: a resumed action counted twice, 0 HP at an abandoned run end, the recording player's undo of an end turn, and each player's own treasure chest).** Replaces the old spike: the host approach above,
+3. **Driver (built 2026-11-30, 0.7.0; fixes from the in-game tests in step 4).** Replaces the old spike: the host approach above,
    combat and out of combat together. Boundary checks compare every player's key-12 state and per-player RNG
    counters, labelled by slot; executed actions are checked for their owner.
-4. **In-game test (needs the user).** Run D's host Cairn tape replays to its end in the test environment with no divergence (0.7.1, 2026-11-30: 87 steps, both players' combat, choices, resumes, rewards, a shop, a mid-combat save and quit). Run A's host tape replays to its end with no divergence (0.7.3, 210 steps: shop, rest site, events, a shared event vote, the treasure contest, two save and quits, one inside an event's combat). Next:
-   a joiner-side tape (same driver; untested), then 4G3Q4R4AM4TA and ULVJWWA3VLAL
-   (3 players, deaths, the refused-pick quirk).
+4. **In-game tests (2026-11-30, test environment, 0.7.0 to 0.7.7).** Each fix below came from one of these replays.
+
+   | Tape | Side | Steps | Result |
+   | --- | --- | --- | --- |
+   | 0HMKWXD21573 (run D) | host | 87 | no divergence (0.7.1) |
+   | GF3JAA623YPV (run A) | host | 210 | no divergence (0.7.3) |
+   | 0HMKWXD21573 (run D) | joiner | 87 | every state check matched; only the ready-signal order differed (accepted from 0.7.4) |
+   | GF3JAA623YPV (run A) | joiner | 210 | no divergence (0.7.6) |
+   | XR89EH8MLT1J | host | 237 | no divergence (0.7.6) |
+   | 4G3Q4R4AM4TA | host | 328 | no divergence (0.7.6) |
+   | ULVJWWA3VLAL (3 players) | host | 57 | diverges at Neow: unlocks (below) |
+
+   Fixes found this way: a resumed action counted twice (0.7.1), 0 HP at an abandoned run end (0.7.1), the recording
+   player's undo of an end turn (0.7.2), each player's own treasure chest (0.7.3), the ready signals' order on a
+   joiner's tape (0.7.4), the choose-a-bundle screen of Neow's Scroll Boxes (0.7.5, single player too), the host's
+   shared-event outcome on a joiner's tape (0.7.6), and players shown as "Player N" instead of their net IDs, which
+   are Steam IDs on Steam runs (0.7.7).
+
+   **Unlocks (confirmed, ULVJWWA3VLAL).** Card offers use each player's own unlocks (`Player.UnlockState`, from their
+   own profile in the lobby; the run-wide `RunState.UnlockState` is their union). The Fool's Scroll Boxes bundle came
+   out as Wah Touch, Ki Whip, Quiver in the replay and Wah Touch, Ki Hop, Quiver in the run: the Fool's pool depends
+   on which of the Fool 2, 5 and 7 epochs that player had revealed. Neither the tape, the run history nor the Spire
+   Codex journal (one merged `unlock_state`) records each player's unlocks, so the replay gives every player the
+   current profile's. The fix is in the recorder: the host's lobby has every player's `unlockState` at run start.
+   Until tapes carry it, co-op replays match only when the players' unlocks agree with the replaying profile.
+   Not tried yet: a 3-player run past that point, deaths and revivals, a played run end (victory).
 5. **UI.** The view is the recording player's; the overlay tags each record with its player. Choosing another
    player's view is not built.
 6. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals

@@ -132,6 +132,26 @@ internal static class CoopQueues
 }
 
 /// <summary>
+/// Player names in a co-op replay. The replay's host is on no platform, so the game would show each player's net ID
+/// as their name; on a run recorded on Steam that is the player's Steam ID. Every name shown goes through
+/// <c>PlatformUtil.GetPlayerNameRaw</c> (the escaped <c>GetPlayerName</c> calls it), so a co-op replay shows
+/// "Player N" by slot instead, the same labels as its log and overlay.
+/// </summary>
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Platform.PlatformUtil), nameof(MegaCrit.Sts2.Core.Platform.PlatformUtil.GetPlayerNameRaw))]
+internal static class ReplayPlayerNames
+{
+    [HarmonyPrefix]
+    public static bool Prefix(ulong playerId, ref string __result)
+    {
+        if (ReplayHostService.Current == null || RunManager.Instance.DebugOnlyGetState() is not { } state) return true;
+        int slot = state.Players.ToList().FindIndex(p => p.NetId == playerId);
+        if (slot < 0) return true;
+        __result = $"Player {slot + 1}";
+        return false;
+    }
+}
+
+/// <summary>
 /// The game's <c>RunLobby.AbandonRun</c> casts the net service to the Steam host service to tell clients. In a co-op
 /// replay there are no clients: abandon the way a client does when the host says so.
 /// </summary>

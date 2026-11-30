@@ -525,7 +525,11 @@ internal sealed class ReplayController
         var gameAction = action.ToGameAction(me);
         if (gameAction.ActionType == GameActionType.CombatPlayPhaseOnly || action is NetEndPlayerTurnAction)
         {
-            if (!await WaitUntilAsync(PlayerCanAct, 30))
+            // Ending the turn disables the local player's actions (CombatManager.OnEndedTurnLocally) until the undo
+            // re-enables them (TryUndoReadyToEndTurn), so an undo cannot wait for them to be enabled. In co-op the
+            // recording player can undo while a teammate is still playing (GF3JAA623YPV #219).
+            bool undo = action is NetUndoEndPlayerTurnAction;
+            if (!await WaitUntilAsync(() => PlayerCanAct(ignoreEndedTurn: undo), 30))
             {
                 Diverge(step, record.TypeName, "combat never returned to the player's turn");
                 return false;
@@ -569,10 +573,14 @@ internal sealed class ReplayController
         return false;
     }
 
-    internal static bool PlayerCanAct()
+    internal static bool PlayerCanAct() => PlayerCanAct(ignoreEndedTurn: false);
+
+    /// <param name="ignoreEndedTurn">For an undo of the end turn: the end turn disabled the local player's actions.</param>
+    internal static bool PlayerCanAct(bool ignoreEndedTurn)
     {
         var cm = CombatManager.Instance;
-        if (!cm.IsInProgress || cm.EndingPlayerTurnPhaseOne || cm.EndingPlayerTurnPhaseTwo || cm.PlayerActionsDisabled) return false;
+        if (!cm.IsInProgress || cm.EndingPlayerTurnPhaseOne || cm.EndingPlayerTurnPhaseTwo) return false;
+        if (cm.PlayerActionsDisabled && !ignoreEndedTurn) return false;
         var state = cm.DebugOnlyGetState();
         return state != null && state.CurrentSide == CombatSide.Player && !RunManager.Instance.ActionExecutor.IsRunning;
     }

@@ -125,7 +125,7 @@ public class CoopTapeTests
     {
         var source = ReplayScript.Build(Load("XR89EH8MLT1J")).Source;
         Assert.True(source.Multiplayer);
-        Assert.Throws<NotSupportedException>(() => RunSetup.Plan(source));
+        Assert.True(ReplayScript.Build(Load("XR89EH8MLT1J")).IsCoop);
     }
 }
 

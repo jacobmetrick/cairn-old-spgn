@@ -63,7 +63,47 @@ public sealed class ReplayScript
         Tape = tape;
         Steps = steps;
         DecisionCount = steps.Count(s => s.IsDecision);
+        PlayerIds = tape?.PlayerIds ?? Array.Empty<ulong>();
+        LocalPlayerId = tape?.LocalPlayerId;
     }
+
+    /// <summary>The run's players by net ID, in slot order (empty for formats that do not list them).</summary>
+    public IReadOnlyList<ulong> PlayerIds { get; }
+
+    /// <summary>The player whose machine recorded the tape, when known.</summary>
+    public ulong? LocalPlayerId { get; }
+
+    /// <summary>
+    /// A co-op tape replayed with every player's inputs (docs/COOP-PLAN.md): teammates' records are inputs of their
+    /// owner instead of information.
+    /// </summary>
+    public bool IsCoop => PlayerIds.Count > 1 && LocalPlayerId != null;
+
+    /// <summary>True when the record belongs to a teammate of the recording player on a co-op script.</summary>
+    public bool IsTeammates(TapeRecord record) => IsCoop && OwnerOf(record) is { } o && o != LocalPlayerId;
+
+    /// <summary>A player's slot (0 = host) for labels. Never print net IDs: on Steam runs they are Steam IDs.</summary>
+    public int SlotOf(ulong netId)
+    {
+        for (int i = 0; i < PlayerIds.Count; i++) if (PlayerIds[i] == netId) return i;
+        return -1;
+    }
+
+    /// <summary>
+    /// The player a record belongs to: actions, choices and aux records by key 3, reward claims, purchases and rest
+    /// options by their Cairn owner keys (E2), a teammate's message by its sender. Null for records with no player.
+    /// </summary>
+    public static ulong? OwnerOf(TapeRecord record) => record switch
+    {
+        ActionRecord a => a.Owner,
+        ChoiceRecord c => c.Owner,
+        AuxRecord x => x.Owner,
+        RewardClaimRecord rc => rc.Owner,
+        ShopBuyRecord sb => sb.Owner,
+        RestOptionRecord ro => ro.Owner,
+        NetMessageRecord m => m.Sender,
+        _ => null,
+    };
 
     /// <summary>The recorded run, whatever format it came from.</summary>
     public ReplaySource Source { get; }
@@ -103,10 +143,15 @@ public sealed class ReplayScript
     public static ReplayScript Build(SpgnTape tape)
     {
         var roles = tape.Records.Select(Classify).ToArray();
+        // A co-op tape replays every player's inputs.
+        ulong? local = tape.PlayerIds.Count > 1 ? tape.LocalPlayerId : null;
+        if (local is { } me)
+            for (int i = 0; i < roles.Length; i++)
+                roles[i] = ClassifyCoop(tape.Records[i], roles[i], me);
         MarkSaveAndResume(tape.Records, roles);
         int resume = MarkInProgressTail(tape, roles);
-        MarkLordsParasolPurchases(tape.Records, roles);
-        var order = MovePurchasesBeforeTheirEffects(tape.Records, roles);
+        MarkLordsParasolPurchases(tape.Records, roles, local);
+        var order = MovePurchasesBeforeTheirEffects(tape.Records, roles, local);
         var steps = new List<ReplayStep>(tape.Records.Count);
         int decision = 0;
         foreach (int i in order)
@@ -132,17 +177,20 @@ public sealed class ReplayScript
     /// led to (seen on 5N4GN1NF8L8Y). The replayer has to buy first, so each purchase moves in front of the reward
     /// claims, choices and checksums recorded just before it, back to the previous purchase or other input.
     /// </summary>
-    public static List<int> MovePurchasesBeforeTheirEffects(IReadOnlyList<TapeRecord> records, StepRole[] roles)
+    public static List<int> MovePurchasesBeforeTheirEffects(IReadOnlyList<TapeRecord> records, StepRole[] roles, ulong? local = null)
     {
         var order = Enumerable.Range(0, records.Count).ToList();
         int previous = -1;
+        // On a co-op tape only the recording player's purchases are driven this way (a teammate's arrives as a
+        // message), and only that player's records are its effects.
+        bool Mine(TapeRecord r) => local == null || OwnerOf(r) is not { } o || o == local;
         for (int p = 0; p < order.Count; p++)
         {
             int original = order[p];
-            if (!IsBlitzPurchase(records[original])) continue;
+            if (!IsBlitzPurchase(records[original]) || !Mine(records[original])) continue;
             // Only the records written after the previous purchase can belong to this one.
             int start = p;
-            while (start > 0 && order[start - 1] > previous && IsPurchaseEffect(records[order[start - 1]])) start--;
+            while (start > 0 && order[start - 1] > previous && IsPurchaseEffect(records[order[start - 1]]) && Mine(records[order[start - 1]])) start--;
             previous = original;
             if (start == p) continue;
             order.RemoveAt(p);
@@ -178,7 +226,12 @@ public sealed class ReplayScript
     /// again without replaying the combat (its Spire Codex journal shows the same). The boundaries the game emits
     /// while loading back into the room (run start, combat start, room enter, act enter) are echoes.
     /// </summary>
-    private static void MarkSaveAndResume(IReadOnlyList<TapeRecord> records, StepRole[] roles)
+    /// <remarks>
+    /// A combat started from an event (Dense Vegetation's Fight) enters a combat room without saving. Quitting in that
+    /// combat reloads the event room (confirmed on GF3JAA623YPV floor 10: the resume echoes the EventRoom entry and the
+    /// event options are recorded again), so the save point is the entry of the room the resume echoes.
+    /// </remarks>
+    internal static void MarkSaveAndResume(IReadOnlyList<TapeRecord> records, StepRole[] roles)
     {
         for (int s = 0; s < records.Count; s++)
         {
@@ -186,6 +239,16 @@ public sealed class ReplayScript
             int savePoint = -1;
             for (int i = s - 1; i >= 0 && records[i] is not SessionRecord; i--)
                 if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.CombatEnd }) { savePoint = i; break; }
+            if (savePoint >= 0 && records[savePoint] is BoundaryRecord { Type: BoundaryType.RoomEnter } last
+                && EchoedRoomEntry(records, s) is { } echo && echo.Room != last.Room && echo.TotalFloor == last.TotalFloor)
+            {
+                for (int i = savePoint - 1; i >= 0 && records[i] is not SessionRecord; i--)
+                {
+                    if (records[i] is not BoundaryRecord { Type: BoundaryType.RoomEnter } b) continue;
+                    if (b.TotalFloor != last.TotalFloor) break;
+                    if (b.Room == echo.Room) { savePoint = i; break; }
+                }
+            }
             if (savePoint >= 0)
                 for (int i = savePoint + 1; i < s; i++)
                     roles[i] = StepRole.Discarded;
@@ -207,7 +270,7 @@ public sealed class ReplayScript
     /// waits for the entry to sell out instead of buying it. The run ends at the first player input or paid purchase.
     /// The removal's deck selection (a choice) stays a choice.
     /// </summary>
-    public static void MarkLordsParasolPurchases(IReadOnlyList<TapeRecord> records, StepRole[] roles)
+    public static void MarkLordsParasolPurchases(IReadOnlyList<TapeRecord> records, StepRole[] roles, ulong? local = null)
     {
         for (int r = 0; r < records.Count; r++)
         {
@@ -215,11 +278,47 @@ public sealed class ReplayScript
             for (int i = r + 1; i < records.Count; i++)
             {
                 if (roles[i] is StepRole.Discarded or StepRole.ResumeEcho) continue;
+                // On a co-op tape a teammate's purchases arrive as their messages; only the recording player's count.
+                if (local != null && OwnerOf(records[i]) is { } owner && owner != local) continue;
                 if (records[i] is ShopBuyRecord { Price: 0 }) { roles[i] = StepRole.Expected; continue; }
                 if (records[i] is ShopBuyRecord || records[i] is BoundaryRecord) break;
                 if (roles[i] == StepRole.Input) break;
             }
         }
+    }
+
+    /// <summary>
+    /// Roles on a co-op tape, replayed with every player's inputs. The recording player's records keep their
+    /// single-player role. A teammate's inputs reached the recording machine as network messages, and the replayer
+    /// hands them to the game the same way: their actions, choices, resumes and hook actions, and their kind-13
+    /// messages (reward picks, purchases, event and rest options). What those messages then did (the teammate's
+    /// reward claims, purchases, rest options and aux records) is information. The host issues the map move itself.
+    /// </summary>
+    public static StepRole ClassifyCoop(TapeRecord record, StepRole single, ulong local)
+    {
+        bool mine = OwnerOf(record) is not { } owner || owner == local;
+        return record switch
+        {
+            NetMessageRecord => StepRole.Input,
+            ActionRecord { TypeName: "NetMoveToMapCoordAction" } => StepRole.Expected,
+            ActionRecord when !mine => StepRole.Input,
+            AuxRecord { AuxType: AuxRecord.ActionResumed or AuxRecord.HookAction } => mine ? StepRole.Info : StepRole.Input,
+            _ when mine => single,
+            ChoiceRecord => StepRole.Choice,
+            _ => StepRole.Info,
+        };
+    }
+
+    /// <summary>The room entry a resume re-emits right after a session record, or null.</summary>
+    private static BoundaryRecord? EchoedRoomEntry(IReadOnlyList<TapeRecord> records, int session)
+    {
+        for (int i = session + 1; i < records.Count; i++)
+        {
+            if (records[i] is ChecksumRecord) continue;
+            if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter } room) return room;
+            if (records[i] is not BoundaryRecord { Type: BoundaryType.RunStart or BoundaryType.CombatStart or BoundaryType.ActEnter }) return null;
+        }
+        return null;
     }
 
     public static StepRole Classify(TapeRecord record) => record switch

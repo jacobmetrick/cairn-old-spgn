@@ -101,7 +101,7 @@ internal sealed class ReplayController
             script = ReplayScript.Build(tape);
             (actions, choices) = TapeDecoder.DecodeAll(tape);
         }
-        var plan = RunSetup.Plan(script.Source);
+        var plan = RunSetup.Plan(script);
         var controller = new ReplayController(tapePath, script, plan, actions, choices);
         Active = controller;
         controller.Log.Header(plan, actions, choices);

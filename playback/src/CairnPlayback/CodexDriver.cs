@@ -62,8 +62,8 @@ internal static class CodexDriver
             // with the replay's state at that same point.
             var atStart = await c.BeforeCombatStartSnapshotAsync(10) ?? snapshot;
             foreach (string diff in CompareRng(r, atStart)) c.Diverge(step, where, diff, pause: false);
-            if (r.DeckCrc is { } crc && crc != atStart.DeckCrc)
-                c.Diverge(step, where, $"deck checksum {atStart.DeckCrc} ({atStart.DeckCount} cards), recorded {crc} ({r.DeckCount} cards)", pause: false);
+            if (r.DeckCrc is { } crc && crc != atStart.Local.DeckCrc)
+                c.Diverge(step, where, $"deck checksum {atStart.Local.DeckCrc} ({atStart.Local.DeckCount} cards), recorded {crc} ({r.DeckCount} cards)", pause: false);
         }
         return true;
     }
@@ -95,7 +95,7 @@ internal static class CodexDriver
             bool player = name.StartsWith("player_", StringComparison.Ordinal);
             string pascal = string.Concat((player ? name["player_".Length..] : name).Split('_').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
             long? got = null;
-            if (player && Enum.TryParse<PlayerRngType>(pascal, out var p)) got = actual.PlayerRng.GetValueOrDefault((int)p);
+            if (player && Enum.TryParse<PlayerRngType>(pascal, out var p)) got = actual.Local.Rng.GetValueOrDefault((int)p);
             else if (!player && Enum.TryParse<RunRngType>(pascal, out var run)) got = actual.RunRng.GetValueOrDefault((int)run);
             if (got == null) continue;
             if (got != expected) yield return $"RNG {name} counter {got}, recorded {expected}";

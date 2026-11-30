@@ -15,7 +15,15 @@ namespace CairnPlayback;
 internal sealed class RunPlan
 {
     public required string Seed { get; init; }
+    /// <summary>The character of the player whose view the replay shows (the recording player in co-op).</summary>
     public required CharacterModel Character { get; init; }
+    /// <summary>Every player's character, in slot order. One entry in single player.</summary>
+    public required List<CharacterModel> Characters { get; init; }
+    /// <summary>Co-op: every player's net ID in slot order; empty in single player.</summary>
+    public IReadOnlyList<ulong> PlayerIds { get; init; } = Array.Empty<ulong>();
+    /// <summary>Co-op: the recording player, whom the replay shows and drives through the UI.</summary>
+    public ulong LocalPlayerId { get; init; } = RunSetup.SingleplayerNetId;
+    public bool IsCoop => PlayerIds.Count > 1;
     public required int Ascension { get; init; }
     public required GameMode GameMode { get; init; }
     public required bool IsCustom { get; init; }
@@ -30,18 +38,25 @@ internal static class RunSetup
     /// <summary>Net ID of the local player in a singleplayer run (<c>NetSingleplayerGameService.NetId</c>).</summary>
     public const ulong SingleplayerNetId = 1;
 
-    /// <summary>Builds the run plan, or throws with a reason the tape cannot be replayed in this build.</summary>
-    public static RunPlan Plan(ReplaySource source)
+    /// <summary>Builds the run plan, or throws with a reason the recording cannot be replayed in this build.</summary>
+    public static RunPlan Plan(ReplayScript script)
     {
-        if (source.Multiplayer || source.PlayerCount > 1)
-            throw new NotSupportedException("Multiplayer recordings are not supported yet.");
-        if (source.Characters.Count != 1)
+        var source = script.Source;
+        bool multiplayer = source.Multiplayer || source.PlayerCount > 1 || source.Characters.Count > 1;
+        if (multiplayer)
+            RequireCoopReplayable(script);
+        else if (source.Characters.Count != 1)
             throw new NotSupportedException($"Expected one character, the recording lists {source.Characters.Count}.");
 
-        var character = ModelDb.GetByIdOrNull<CharacterModel>(ModelId.Deserialize(source.Characters[0]))
-            ?? throw new NotSupportedException($"This game build has no character {source.Characters[0]}.");
+        var characters = source.Characters.Select(id => ModelDb.GetByIdOrNull<CharacterModel>(ModelId.Deserialize(id))
+            ?? throw new NotSupportedException($"This game build has no character {id}.")).ToList();
+        int localSlot = multiplayer ? script.SlotOf(script.LocalPlayerId!.Value) : 0;
+        var character = characters[localSlot];
 
         var notes = new List<string>();
+        if (multiplayer)
+            notes.Add($"Co-op run of {characters.Count} players, shown from player {localSlot + 1}'s view (the recording player). " +
+                "Every player's inputs come from the tape; the replay runs as the host of a lobby with no one else in it.");
         var (mode, isCustom) = source.GameModeName is { } name
             ? MapGameModeName(name, notes)
             : MapGameMode(source.GameVersion, source.GameModeValue ?? 1, notes);
@@ -61,13 +76,14 @@ internal static class RunSetup
             notes.Add(resetPolicy.Describe());
 
         var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();
-        notes.Add("Unlock state comes from your current profile, not from the time of recording (the recording does not store it). Card, relic and event pools can differ if you unlocked content since.");
+        notes.Add("Unlock state comes from your current profile, not from the time of recording (the recording does not store it). Card, relic and event pools can differ if you unlocked content since."
+            + (multiplayer ? " In co-op every player gets your profile's unlocks; in the recorded run each player brought their own." : ""));
 
         var acts = FindActsInRunHistory(source.Seed, notes);
         if (acts == null)
         {
             var rng = new Rng(StringHelper.GetDeterministicHashCode(source.Seed), "act_selection");
-            acts = ActModel.GetRandomList(rng, unlocks, isMultiplayer: false).ToList();
+            acts = ActModel.GetRandomList(rng, unlocks, isMultiplayer: multiplayer).ToList();
             notes.Add("Act order: no run-history file found for this seed, so the acts were generated the way the game does at embark. This can differ from the recorded run.");
         }
 
@@ -75,6 +91,9 @@ internal static class RunSetup
         {
             Seed = source.Seed,
             Character = character,
+            Characters = characters,
+            PlayerIds = multiplayer ? script.PlayerIds : Array.Empty<ulong>(),
+            LocalPlayerId = multiplayer ? script.LocalPlayerId!.Value : SingleplayerNetId,
             Ascension = source.Ascension,
             GameMode = mode,
             IsCustom = isCustom,
@@ -83,6 +102,24 @@ internal static class RunSetup
         };
         plan.Notes.AddRange(notes);
         return plan;
+    }
+
+    /// <summary>
+    /// A co-op recording replays only from a Cairn Recorder tape: it is the only format that records what teammates
+    /// did out of combat (their messages, kind 13) and who owns each claim, purchase and rest option. Throws with the
+    /// reason otherwise.
+    /// </summary>
+    internal static void RequireCoopReplayable(ReplayScript script)
+    {
+        var source = script.Source;
+        if (source.Format == "codex")
+            throw new NotSupportedException($"This Spire Codex journal is a {source.PlayerCount}-player run. Co-op journals cannot be replayed yet; replay the run's Cairn Recorder tape instead.");
+        if (script.Tape is not { } tape || tape.Header.Producer != TapeProducer.Ours)
+            throw new NotSupportedException("This co-op tape was not written by Cairn Recorder. Other recorders do not record teammates' rewards, purchases and event choices, so their co-op tapes cannot be replayed; replay the run's Cairn Recorder tape instead.");
+        if (!script.IsCoop)
+            throw new NotSupportedException("This co-op tape does not say which player recorded it (no per-player states), so it cannot be replayed.");
+        if (source.Characters.Count != script.PlayerIds.Count)
+            throw new NotSupportedException($"The tape lists {source.Characters.Count} characters but {script.PlayerIds.Count} players.");
     }
 
     /// <summary>Mods that only record or replay and do not change the run.</summary>
@@ -174,8 +211,31 @@ internal static class RunSetup
     public static Task<RunState> Start(RunPlan plan)
     {
         var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();
+        if (plan.IsCoop) return StartCoop(plan, unlocks);
         var player = Player.CreateForNewRun(plan.Character, unlocks, SingleplayerNetId);
         return NGame.Instance!.StartNewSingleplayerRun(
             player, shouldSave: false, plan.Acts, plan.Modifiers, plan.Seed, plan.GameMode, plan.IsCustom, plan.Ascension);
+    }
+
+    private static readonly System.Reflection.MethodInfo? StartRunMethod =
+        typeof(NGame).GetMethod("StartRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    /// <summary>
+    /// Starts a new co-op run with every recorded player, under <see cref="ReplayHostService"/>, without saving. The
+    /// steps are <c>NGame.StartNewMultiplayerRun</c>'s, with <c>RunManager.SetUpTest</c> in place of
+    /// <c>SetUpNewMultiplayer</c> (which needs a Steam lobby): the same set-up plus <c>GenerateRooms</c>, with combat
+    /// state sync off (there are no peers to sync with).
+    /// </summary>
+    private static async Task<RunState> StartCoop(RunPlan plan, MegaCrit.Sts2.Core.Unlocks.UnlockState unlocks)
+    {
+        var players = plan.PlayerIds.Select((id, slot) => Player.CreateForNewRun(plan.Characters[slot], unlocks, id)).ToList();
+        var state = RunState.CreateForNewRun(players, plan.Acts.Select(a => a.ToMutable()).ToList(), plan.Modifiers,
+            plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);
+        var service = new ReplayHostService(plan.LocalPlayerId);
+        RunManager.Instance.SetUpTest(state, service, disableCombatStateSync: true, shouldSave: false);
+        RunManager.Instance.GenerateRooms();
+        if (StartRunMethod == null) throw new MissingMethodException(nameof(NGame), "StartRun");
+        await (Task)StartRunMethod.Invoke(NGame.Instance, new object[] { state })!;
+        return state;
     }
 }

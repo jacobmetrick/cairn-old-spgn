@@ -187,7 +187,7 @@ internal sealed class ReplayController
     {
         Notice = $"You cannot {what} during a replay. " + (CanTakeOver
             ? "Press Take over to play the run yourself."
-            : "In co-op the replay plays every player; to leave it, abandon the run from the pause menu.");
+            : "In co-op the replay plays every player; press Quit to leave it.");
         _noticeUntil = Time.GetTicksMsec() + 4000;
         Changed?.Invoke();
     }
@@ -209,6 +209,21 @@ internal sealed class ReplayController
         if (!CanTakeOver || _stopped) return;
         Stop("you took over; the run is yours (it is not saved)");
     }
+
+    /// <summary>
+    /// Ends the replay and goes straight back to the main menu, the way the pause menu's Save and Quit does (fade out,
+    /// clean up the run, load the menu), without an abandon's death sequence. A replay saves nothing.
+    /// </summary>
+    public async Task QuitToMenuAsync()
+    {
+        if (_quitting) return;
+        _quitting = true;
+        Stop("you quit the replay");
+        MegaCrit.Sts2.Core.Nodes.Audio.NRunMusicController.Instance?.StopMusic();
+        await MegaCrit.Sts2.Core.Nodes.NGame.Instance!.ReturnToMainMenu();
+    }
+
+    private bool _quitting;
 
     public void Play() { Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
 

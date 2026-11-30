@@ -55,6 +55,10 @@ internal static class ReplayOverlay
         // Single player only: in co-op the replay plays every player and cannot hand the run over.
         if (controller.CanTakeOver)
             buttons.AddChild(MakeButton("Take over", "End the replay here and play the rest of the run yourself (not saved)", () => _controller?.TakeOver()));
+        buttons.AddChild(MakeButton("Quit", "End the replay and go back to the main menu (nothing is saved)", () =>
+        {
+            if (_controller is { } c) MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(c.QuitToMenuAsync());
+        }));
         box.AddChild(buttons);
 
         var speedRow = new HBoxContainer();

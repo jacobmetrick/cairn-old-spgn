@@ -351,18 +351,33 @@ internal sealed class ReplayController
         return true;
     }
 
-    /// <summary>
-    /// Waits until the game has raised the next boundary of this type and returns the state captured inside that
-    /// event (the run end is captured as it is now). Reports a divergence when the game does not get there.
-    /// </summary>
     /// <summary>True once the game has raised the next boundary of this type that a checkpoint has not consumed yet.</summary>
     internal bool HasObservedNext(BoundaryType type) =>
         _observedBoundaries.GetValueOrDefault(type) >= _consumedBoundaries.GetValueOrDefault(type) + 1;
 
+    /// <summary>
+    /// Waits until the game has raised the next boundary of this type and returns the state captured inside that
+    /// event. The run end is captured once the run has ended (for a death or a win) or as it is now (for an
+    /// abandoned or in-progress tape). Reports a divergence when the game does not get there.
+    /// </summary>
     internal async Task<(bool Reached, StateSnapshot? Snapshot)> ReachBoundaryAsync(ReplayStep step, BoundaryType type, string description)
     {
         int wanted = _consumedBoundaries.GetValueOrDefault(type) + 1;
-        if (type != BoundaryType.RunEnd)
+        if (type == BoundaryType.RunEnd && RunEndIsPlayed(Script.Source.Result))
+        {
+            // A run that ends in a death or a win ends inside the game after the last input (a death usually comes
+            // in the enemy turn after the last end turn), so wait for RunManager.OnEnded, where the recorders write
+            // their run-end boundary. Abandoned and in-progress tapes end without an input to replay, so they are
+            // checked as they are now.
+            Waiting = $"Waiting for the game to reach {description}";
+            Changed?.Invoke();
+            if (!await WaitUntilAsync(() => RunManager.Instance.HasRunEnded, TimeoutFor(type)))
+            {
+                Diverge(step, description, "the run did not end");
+                return (false, null);
+            }
+        }
+        else if (type != BoundaryType.RunEnd)
         {
             Waiting = $"Waiting for the game to reach {description}";
             Changed?.Invoke();
@@ -378,6 +393,11 @@ internal sealed class ReplayController
             : _snapshots.GetValueOrDefault(type)?.ElementAtOrDefault(wanted - 1);
         return (true, snapshot);
     }
+
+    /// <summary>True when the recorded run ended by play (a death or a win) rather than by an abandon or a pause.</summary>
+    internal static bool RunEndIsPlayed(string? result) =>
+        string.Equals(result, nameof(TapeResult.Defeat), StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(result, nameof(TapeResult.Victory), StringComparison.OrdinalIgnoreCase);
 
     private static string Describe(BoundaryRecord b) =>
         $"{b.Type} floor {b.TotalFloor}" + (b.Room is { Length: > 0 } r ? $" {r}" : "") + (b.Data is { Length: > 0 } d ? $" {d}" : "");

@@ -613,7 +613,33 @@ internal sealed class ReplayController
             ulong gotOwner = _observedOwners[_observedActionCursor];
             if (Script.IsCoop && step.Record is ActionRecord recorded && recorded.TypeName != nameof(NetMoveToMapCoordAction)
                 && recorded.Owner != gotOwner)
-                Diverge(step, typeName, $"the game executed it for {PlayerLabel(gotOwner)}, the tape has {PlayerLabel(recorded.Owner)}", pause: false);
+            {
+                // The ready-to-begin-enemy-turn signals only mark players ready; the enemy turn starts with the last.
+                // The replaying game is the host and queues its own player's signal as soon as their turn ends, so on
+                // a joiner's tape (where the real host's came first) the pair runs in the other order. Accept the
+                // recorded player's signal later in the same batch (0HMKWXD21573 joiner tape).
+                int later = -1;
+                if (typeName == nameof(NetReadyToBeginEnemyTurnAction))
+                {
+                    int cursor = _observedActionCursor;
+                    // The recorded player's signal among the signals executed right after this one.
+                    int Find()
+                    {
+                        for (int j = cursor + 1; j < _observedActions.Count && _observedActions[j] == typeName; j++)
+                            if (_observedOwners[j] == recorded.Owner) return j;
+                        return -1;
+                    }
+                    await WaitUntilAsync(() => Find() >= 0, 10);
+                    later = Find();
+                }
+                if (later >= 0)
+                {
+                    (_observedOwners[_observedActionCursor], _observedOwners[later]) = (_observedOwners[later], _observedOwners[_observedActionCursor]);
+                    Log.Line($"#{step.Record.Index}: the ready-to-begin-enemy-turn signals ran in the other order (no effect on the state).");
+                }
+                else
+                    Diverge(step, typeName, $"the game executed it for {PlayerLabel(gotOwner)}, the tape has {PlayerLabel(recorded.Owner)}", pause: false);
+            }
             _observedActionCursor++;
             return true;
         }

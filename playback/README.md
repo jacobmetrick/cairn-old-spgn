@@ -32,6 +32,7 @@ layout below and the v0.111 game-mode numbering).
      recorded boundary, or a decision the game did not offer.
    - **Step** performs the next decision. **Play/Pause** toggles autoplay. The slider sets 0.25–16 decisions per second.
    - **Skip** moves past a step the replayer is stuck on. While a replay runs or is paused, your own moves (playing a card, using a potion, ending the turn, taking a reward, choosing an option, buying, opening the chest) are refused, with a note in the panel; while it is stuck on a step you may do that step by hand and then press Skip. In single player, **Take over** ends the replay and lets you play on (the run is not saved). Co-op replays have no Take over (the replay plays every player). **Quit** ends any replay and goes straight back to the main menu (nothing is saved).
+   - **Fast-forward to floor** (in the tape list): the replay runs at the game's top speed (fast mode Instant, game time x4, frame rate uncapped, every check still on) and pauses before the first decision on that floor, with your settings restored. Pause ends a fast-forward where it is. New in 0.9.0, not yet tried in the game.
 5. Each replay writes a log to `%APPDATA%\SlayTheSpire2\cairn-playback\logs`. It records the setup, every decision and every divergence.
 
 The replay run is started with saving off: no current-run save, run history, progress or achievements.

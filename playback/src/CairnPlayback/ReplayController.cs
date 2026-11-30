@@ -91,7 +91,8 @@ internal sealed class ReplayController
     // ---------------------------------------------------------------- lifecycle
 
     /// <param name="viewSlot">Co-op tapes: the slot of the player whose view to show (default: the recording player).</param>
-    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null)
+    /// <param name="seekFloor">Fast-forward to this floor and pause at its first decision (see <see cref="FastSeek"/>).</param>
+    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         ReplayScript script;
@@ -122,6 +123,7 @@ internal sealed class ReplayController
             await RunSetup.Start(plan);
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
+            if (seekFloor is int floor && floor > 0) controller.BeginSeek(floor);
             _ = TaskHelper.RunSafely(controller.RunAsync());
         }
         catch
@@ -135,6 +137,7 @@ internal sealed class ReplayController
     public void Stop(string reason)
     {
         if (_stopped) return;
+        EndSeek("the replay stopped", pause: false);
         _stopped = true;
         Status = $"Stopped: {reason}";
         Unhook();
@@ -225,9 +228,48 @@ internal sealed class ReplayController
 
     private bool _quitting;
 
+    // ---------------------------------------------------------------- fast seek
+
+    private FastSeek? _seek;
+
+    /// <summary>True while fast-forwarding to a floor (see <see cref="FastSeek"/>).</summary>
+    public bool Seeking => _seek != null;
+
+    /// <summary>The floor a seek runs to, or null.</summary>
+    public int? SeekFloor => _seek?.TargetFloor;
+
+    private void BeginSeek(int floor)
+    {
+        _seek = FastSeek.Begin(floor);
+        Mode = PlaybackMode.Playing;
+        Log.Line($"Fast-forwarding to floor {floor}: fast mode Instant, game time x{FastSeek.TimeScale}, frame rate uncapped; every check stays on.");
+        Changed?.Invoke();
+    }
+
+    /// <summary>Ends a seek and restores the player's settings. At the target, the replay pauses there.</summary>
+    private void EndSeek(string why, bool pause)
+    {
+        if (_seek is not { } seek) return;
+        _seek = null;
+        seek.End();
+        Log.Line($"Fast-forward ended after {seek.ElapsedSeconds:0.0} s: {why}.");
+        if (pause) Mode = PlaybackMode.Paused;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The seek's floor is reached once the run is on it (or past it) and a decision is next.</summary>
+    private bool SeekTargetReached() =>
+        _seek is { } seek && RunManager.Instance.DebugOnlyGetState()?.TotalFloor is int floor && floor >= seek.TargetFloor;
+
     public void Play() { Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
 
-    public void Pause() { Mode = PlaybackMode.Paused; Changed?.Invoke(); }
+    /// <summary>Pauses; during a seek, ends it here at normal speed.</summary>
+    public void Pause()
+    {
+        EndSeek("paused by you", pause: false);
+        Mode = PlaybackMode.Paused;
+        Changed?.Invoke();
+    }
 
     public void Step() { _stepRequested = true; Wake(); }
 
@@ -359,6 +401,8 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
+            if (step.IsDecision && Seeking && SeekTargetReached())
+                EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
             {
                 if (!await GateAsync()) break;
@@ -381,6 +425,7 @@ internal sealed class ReplayController
             if (!ok)
             {
                 // Stay on this step until the user presses Step (retry) or Skip (move on).
+                EndSeek("stuck on a step", pause: false);
                 Mode = PlaybackMode.Paused;
                 Changed?.Invoke();
                 IsStuck = true;
@@ -394,6 +439,7 @@ internal sealed class ReplayController
         }
         if (!_stopped)
         {
+            EndSeek($"the tape ended before floor {SeekFloor}", pause: false);
             Finished = true;
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
             // An in-progress tape ends at the room the run would resume from; what was recorded after it is undone
@@ -427,6 +473,7 @@ internal sealed class ReplayController
     /// <summary>Waits for permission to perform the next decision: a Step press, or the autoplay interval.</summary>
     private async Task<bool> GateAsync()
     {
+        if (Seeking) return !_stopped;
         if (Mode == PlaybackMode.Playing)
         {
             double wait = 1.0 / Math.Clamp(Speed, 0.1, 50);

@@ -211,6 +211,16 @@ internal static class TapeBrowser
         view.AddThemeFontSizeOverride("font_size", 15);
         viewRow.AddChild(view);
         box.AddChild(viewRow);
+
+        // Fast-forward: play the tape at the game's top speed and pause at the first decision of this floor.
+        var seekRow = new HBoxContainer();
+        seekRow.AddThemeConstantOverride("separation", 8);
+        var seekLabel = new Label { Text = "Fast-forward to floor (0 = watch from the start):" };
+        seekLabel.AddThemeFontSizeOverride("font_size", 15);
+        seekRow.AddChild(seekLabel);
+        var seekFloor = new SpinBox { MinValue = 0, MaxValue = 99, Step = 1, Value = 0 };
+        seekRow.AddChild(seekFloor);
+        box.AddChild(seekRow);
         list.ItemSelected += index => FillViewChoices(index >= 0 && index < tapes.Count ? tapes[(int)index] : null, viewRow, view);
 
         var status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -227,7 +237,8 @@ internal static class TapeBrowser
             start!.Disabled = true;
             status.Text = "Loading tape…";
             int? viewSlot = viewRow.Visible && view.Selected >= 0 ? view.GetItemId(view.Selected) : null;
-            TaskHelper.RunSafely(StartAsync(tapes[selected[0]], viewSlot, status, start, panel));
+            int? seek = seekFloor.Value > 0 ? (int)seekFloor.Value : null;
+            TaskHelper.RunSafely(StartAsync(tapes[selected[0]], viewSlot, seek, status, start, panel));
         });
         row.AddChild(start);
         row.AddChild(ReplayOverlay.MakeButton("Open folder", "Open the mod's folder (copies and logs)", () =>
@@ -279,12 +290,12 @@ internal static class TapeBrowser
         return string.Join(' ', name.Split('_').Select(w => w.Length == 0 ? w : w[0] + w[1..].ToLowerInvariant()));
     }
 
-    private static async Task StartAsync(TapeEntry entry, int? viewSlot, Label status, Button start, Control panel)
+    private static async Task StartAsync(TapeEntry entry, int? viewSlot, int? seekFloor, Label status, Button start, Control panel)
     {
         try
         {
             string copy = CopyTape(entry.Path);
-            await ReplayController.StartAsync(copy, viewSlot);
+            await ReplayController.StartAsync(copy, viewSlot, seekFloor);
             if (GodotObject.IsInstanceValid(panel)) panel.QueueFree();
         }
         catch (Exception ex)

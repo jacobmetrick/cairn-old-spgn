@@ -60,3 +60,30 @@ Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 29
 - 0.4.0 also fixed two .spgn replay gaps found on YZG7Z1T6S8HN: a save and quit on the rewards screen no longer
   discards the combat before it (the game also saves when a combat ends), and a Smith opened and cancelled at a rest
   site (an empty card choice with only a kind-10 rest record) is replayed as open, cancel, then the final option.
+
+## 4. Fast seek (0.9.0, built 2026-11-30; not yet run in the game)
+
+Asked for: replay a tape from the start exactly as played, as fast as the game can go, then play normally from a
+chosen point; ideally headless, and in bulk to check many tapes unattended.
+
+What the v0.114.0 game offers (confirmed by reading the decompile; not yet measured):
+- `FastModeType.Instant` (`SaveManager.Instance.PrefsSave.FastMode`): `Cmd.Wait` and `Cmd.CustomScaledWait`, the waits
+  of nearly every command, return at once; transitions, map travel, creature and effect timings read it too. Its other
+  readers only change effect durations and one attack delay (Slice): no game logic, no random draw. `NGame` turns
+  Instant into Fast at every launch, so the settings never offer it.
+- `NonInteractiveMode` (the AutoSlayer's switch, also on under `TestMode`): skips waits and sounds, but also changes
+  how `ActionExecutor` runs actions and makes `GameAction` throw on a cancelled action it otherwise only logs (seen in
+  co-op replays). Not used.
+- `TestMode`: picks rewards and card selections by itself (`RewardsSet.Offer`, `CardSelectCmd`). Not used.
+- Godot: `Engine.TimeScale` speeds up tweens, timers and animations; `Engine.MaxFps = 0` and vsync off uncap the
+  frame rate, which matters because the replay waits frame by frame. `--headless` runs without a display; the game
+  already detects it (`SentryService`, `ViewportCapture`, `NBackgroundModeHandler`).
+
+Built (0.9.0): the tape list's "Fast-forward to floor" (0 = from the start). The replay then runs without its own
+pacing, with fast mode Instant, game time x4 and the frame rate uncapped (`FastSeek`), and pauses before the first
+decision on that floor with the player's settings restored. Pausing ends a seek where it is; so do getting stuck, the
+tape ending and leaving the replay. Every boundary is still checked, so a seek that changed the run would show
+divergences. If the game saves its preferences during a seek, it saves the player's own fast mode (`PrefsGuard`).
+
+Next, once a seek is shown to stay clean and the speed-up is measured: headless and bulk checks (start the game with
+a tape list on the command line, replay each at seek speed to its end, write one summary line per tape, quit).

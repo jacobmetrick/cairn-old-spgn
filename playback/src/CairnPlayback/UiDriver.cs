@@ -204,7 +204,7 @@ internal static class UiDriver
         return true;
     }
 
-    private static bool Matches(Reward? reward, RewardType type, string? model) => type switch
+    internal static bool Matches(Reward? reward, RewardType type, string? model) => type switch
     {
         RewardType.Gold => reward is GoldReward,
         RewardType.Potion => reward is PotionReward p && (model == null || p.Potion?.Id.ToString() == model),
@@ -616,7 +616,7 @@ internal static class UiDriver
         catch { return null; }
     }
 
-    private static MerchantEntry? FindEntry(MerchantInventory inv, ShopBuyRecord buy)
+    internal static MerchantEntry? FindEntry(MerchantInventory inv, ShopBuyRecord buy)
     {
         IReadOnlyList<MerchantEntry> list = buy.EntryKind switch
         {

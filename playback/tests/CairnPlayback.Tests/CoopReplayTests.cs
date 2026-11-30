@@ -151,6 +151,70 @@ public class CoopReplayTests
         Assert.NotEmpty(counts);
     }
 
+    /// <summary>Choosing the recording player as the view changes nothing.</summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void ViewingTheRecordingPlayerIsTheDefault(string seed, string side)
+    {
+        var tape = Load(seed, side);
+        var byDefault = ReplayScript.Build(tape);
+        var explicitly = ReplayScript.Build(tape, tape.LocalPlayerId);
+        Assert.False(explicitly.ViewsAnotherPlayer);
+        Assert.Equal(byDefault.Steps.Select(s => (s.Record.Index, s.Role)), explicitly.Steps.Select(s => (s.Record.Index, s.Role)));
+    }
+
+    /// <summary>
+    /// Watching the run as the other player: the viewed player's decisions are driven through the screens (their
+    /// claims and purchases from their claim and purchase records, their event options, votes and chest openings from
+    /// their messages), and the recording player's out-of-combat decisions become inputs sent as that player's messages.
+    /// </summary>
+    [CoopRunTheory]
+    [MemberData(nameof(CairnTapes))]
+    public void WatchingTheOtherPlayerSwapsWhoIsDrivenHow(string seed, string side)
+    {
+        var tape = Load(seed, side);
+        ulong recording = tape.LocalPlayerId!.Value;
+        ulong other = tape.PlayerIds.Single(id => id != recording);
+        var script = ReplayScript.Build(tape, other);
+        Assert.True(script.ViewsAnotherPlayer);
+        Assert.Equal(other, script.LocalPlayerId);
+        Assert.Equal(recording, script.RecordingPlayerId);
+        var live = script.Steps.Where(s => s.Role is not (StepRole.Discarded or StepRole.ResumeEcho)).ToList();
+        foreach (var s in live)
+        {
+            ulong? owner = ReplayScript.OwnerOf(s.Record);
+            bool viewed = owner == other, recorder = owner == recording;
+            StepRole? expected = s.Record switch
+            {
+                ActionRecord { TypeName: "NetMoveToMapCoordAction" } => StepRole.Expected,
+                ActionRecord { TypeName: "NetReadyToBeginEnemyTurnAction" } => viewed ? StepRole.Expected : StepRole.Input,
+                ActionRecord => StepRole.Input,
+                ChoiceRecord => StepRole.Choice,
+                NetMessageRecord m when ReplayScript.HostDecidedMessages.Contains(m.TypeName) => StepRole.Expected,
+                NetMessageRecord m when viewed => ReplayScript.DrivenByClaimRecords.Contains(m.TypeName) ? StepRole.Info : StepRole.Input,
+                NetMessageRecord => StepRole.Input,
+                AuxRecord { AuxType: AuxRecord.ActionResumed } => viewed ? StepRole.Info : StepRole.Input,
+                AuxRecord { AuxType: AuxRecord.EventOption or AuxRecord.RestOption } when recorder => StepRole.Input,
+                RewardClaimRecord when recorder => StepRole.Input,
+                ShopBuyRecord { Price: > 0 } when recorder => StepRole.Input,
+                RestOptionRecord when recorder => StepRole.Info,
+                RewardClaimRecord { Type: RewardType.Card } when viewed => StepRole.Expected,
+                RewardClaimRecord { Skipped: true } when viewed => StepRole.Expected,
+                RewardClaimRecord when viewed => StepRole.Input,
+                ShopBuyRecord { Price: > 0 } when viewed => StepRole.Input,
+                AuxRecord { AuxType: AuxRecord.RestOption } when viewed => StepRole.Input,
+                _ => null,
+            };
+            if (expected is { } e) Assert.True(e == s.Role, $"{seed} {side} #{s.Record.Index} {s.Record.Describe()}: {s.Role}, expected {e}");
+        }
+        // Something drives each of the viewed player's reward claims, purchases and event options.
+        Assert.Contains(live, s => ReplayScript.OwnerOf(s.Record) == other && s.Record is RewardClaimRecord && s.Role == StepRole.Input);
+        Assert.Contains(live, s => s.Record is NetMessageRecord { TypeName: "OptionIndexChosenMessage" } m && m.Sender == other && s.Role == StepRole.Input);
+        // And the recording player's become messages.
+        Assert.Contains(live, s => ReplayScript.OwnerOf(s.Record) == recording && s.Record is RewardClaimRecord && s.Role == StepRole.Input);
+        Assert.Contains(live, s => s.Record is AuxRecord { AuxType: AuxRecord.EventOption } a && a.Owner == recording && s.Role == StepRole.Input);
+    }
+
     /// <summary>Spirebird's co-op tapes lack teammates' decisions and are refused with a reason.</summary>
     [CoopRunTheory]
     [MemberData(nameof(CairnTapes))]

@@ -180,8 +180,24 @@ purchases labelled player 0) and Spire Codex co-op journals.
    Stopped there at the user's choice; the original tape stays. The adjustments file used:
    `{ "players": { "3": { "lock": ["FOOL7_EPOCH", "FOOL4_EPOCH"] } } }`.
    Not tried yet in co-op: a 3-player run past floor 10, deaths and revivals, a run that ends in a win.
-5. **UI.** The view is the recording player's; the overlay tags each record with its player. Choosing another
-   player's view is not built.
+5. **Viewing another player (0.8.0, built 2026-11-30; not yet run in the game).** The tape list shows "Watch as:"
+   for a co-op tape that says who recorded it, the recording player selected. Watching as player V, the replay plays
+   host as V (`ReplayScript.Build(tape, viewPlayerId)`; `LocalPlayerId` is V, `RecordingPlayerId` the recorder R):
+   - Combat is the same for every player: actions, choices, resumes and hook actions as messages for everyone but
+     V, through the game's own paths for V.
+   - V out of combat, through the screens: V's reward claims, purchases and rest options from the claim, purchase
+     and `rest_option` records Cairn writes for every player (E2); V's event options, shared-event votes and chest
+     openings from V's own messages (kind 13), which are on the tape only as messages. V's reward-pick, skip and
+     purchase messages are then information (`ReplayScript.DrivenByClaimRecords`).
+   - R out of combat, as R's messages (`CoopView`): event options as `OptionIndexChosenMessage` (a shared event's as
+     `VotedForSharedEventOptionMessage` with the live page), rest options with their index among R's options, reward
+     claims as `RewardSelectedMessage` for the first unselected matching reward of R's current set (a skipped
+     reward: `RewardSetSkippedMessage` once per set; a card reward right after R's choice: selected), purchases as
+     `MerchantEntryPurchasedMessage` with the entry's ID in R's shop, and `TreasureChestOpenedMessage` before R's
+     first relic pick in a treasure room. An ancient's dialogue lines are R's own screen; nothing is sent.
+   - Not supported as R's yet: Crystal Sphere clicks and Blitz merchant purchases (the replay stops and asks).
+   - Inferred, to check in the game: that the aux `event_option` index is the index the game's event synchronizer
+     uses, and that a card reward taken or skipped on its screen always has R's choice record right before its claim.
 6. **Journals.** After Spire Codex PR #45 merges: accept `replay_version` 10 for single player, and use co-op journals
    to cross-check tapes (decks, shops, final players). On 2026-11-29 the Codex session started adding an action stream
    to v10 before the PR merges: `action`, `hook_action`, action-resume and `choice` rows for every player, for the

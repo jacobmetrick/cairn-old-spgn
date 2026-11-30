@@ -58,7 +58,7 @@ internal static class RunSetup
 
         var notes = new List<string>();
         if (multiplayer)
-            notes.Add($"Co-op run of {characters.Count} players, shown from player {localSlot + 1}'s view (the recording player). " +
+            notes.Add($"Co-op run of {characters.Count} players, shown from player {localSlot + 1}'s view" + (script.ViewsAnotherPlayer ? $" (player {script.SlotOf(script.RecordingPlayerId!.Value) + 1} recorded the tape; their decisions are sent as their messages)" : " (the recording player)") + ". " +
                 "Every player's inputs come from the tape; the replay runs as the host of a lobby with no one else in it.");
         var (mode, isCustom) = source.GameModeName is { } name
             ? MapGameModeName(name, notes)

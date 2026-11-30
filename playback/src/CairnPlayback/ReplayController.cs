@@ -90,7 +90,8 @@ internal sealed class ReplayController
 
     // ---------------------------------------------------------------- lifecycle
 
-    public static async Task<ReplayController> StartAsync(string tapePath)
+    /// <param name="viewSlot">Co-op tapes: the slot of the player whose view to show (default: the recording player).</param>
+    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         ReplayScript script;
@@ -103,7 +104,8 @@ internal sealed class ReplayController
         else
         {
             var tape = SpgnTape.Load(tapePath);
-            script = ReplayScript.Build(tape);
+            ulong? view = viewSlot is { } slot && slot >= 0 && slot < tape.PlayerIds.Count ? tape.PlayerIds[slot] : null;
+            script = ReplayScript.Build(tape, view);
             (actions, choices) = TapeDecoder.DecodeAll(tape);
         }
         var plan = RunSetup.Plan(script);
@@ -115,6 +117,7 @@ internal sealed class ReplayController
         controller.Log.Header(plan, actions, choices);
         try
         {
+            CoopView.Reset();
             controller.Hook();
             await RunSetup.Start(plan);
             controller.InstallSelector();
@@ -384,6 +387,8 @@ internal sealed class ReplayController
                 return await ChoiceAsync(step);
             case StepRole.Input:
                 if (_preExecuted.Contains(step.Record.Index)) return await ConfirmPreExecutedAsync(step);
+                if (step.Record is NetMessageRecord own)
+                    return await CoopView.PerformLocalMessageAsync(this, step, own, _messages.GetValueOrDefault(own.Index));
                 return await InputAsync(step);
             default:
                 return true;
@@ -471,6 +476,8 @@ internal sealed class ReplayController
 
     private async Task<bool> ExpectedAsync(ReplayStep step)
     {
+        // Another player's Lord's Parasol purchases happen in their own shop; only the local shop is checked.
+        if (step.Record is ShopBuyRecord teammates && Script.IsTeammates(teammates)) return true;
         if (step.Record is ShopBuyRecord buy) return await UiDriver.WaitForAutomaticPurchaseAsync(this, step, buy);
         if (step.Record is not ActionRecord record) return true;
         Waiting = $"Waiting for the game to issue {record.TypeName}";
@@ -806,12 +813,24 @@ internal sealed class ReplayController
 
     // ---------------------------------------------------------------- teammates (co-op)
 
+    /// <summary>The player's last record before the current step in script order, ignoring discarded ones, or null.</summary>
+    internal TapeRecord? PreviousRecordOf(ulong owner)
+    {
+        for (int i = Cursor - 1; i >= 0; i--)
+        {
+            var s = Script.Steps[i];
+            if (s.Role is StepRole.Discarded or StepRole.ResumeEcho) continue;
+            if (ReplayScript.OwnerOf(s.Record) == owner) return s.Record;
+        }
+        return null;
+    }
+
     /// <summary>"player 2" (slot 1), for co-op divergences. Never a net ID: on Steam runs those are Steam IDs.</summary>
     internal string PlayerLabel(ulong netId)
     {
         int slot = Script.SlotOf(netId);
         string label = slot >= 0 ? $"player {slot + 1}" : "an unknown player";
-        return netId == Script.LocalPlayerId ? label + " (recording player)" : label;
+        return netId == Script.RecordingPlayerId ? label + " (recording player)" : label;
     }
 
     /// <summary>
@@ -866,6 +885,8 @@ internal sealed class ReplayController
                 return false;
             }
             default:
+                if (Script.IsRecordingPlayersAsTeammate(step.Record))
+                    return await CoopView.SendRecordingPlayersDecisionAsync(this, step, host);
                 Diverge(step, step.Record.Describe(), "the replayer cannot perform this teammate decision; press Skip");
                 return false;
         }
@@ -890,6 +911,8 @@ internal sealed class ReplayController
             return false;
         }
         var action = decoded.Action!;
+        if (action is NetPickRelicAction && Script.IsRecordingPlayersAsTeammate(record))
+            CoopView.OpenRecordingPlayersChest(this, step, host, record.Owner);
         if (action is NetPickRelicAction pick)
         {
             pick.roundIndex = TapeDecoder.TreasureRound();

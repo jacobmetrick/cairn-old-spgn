@@ -57,21 +57,31 @@ public sealed class ReplayScript
         AuxRecord.ActionResumed,
     };
 
-    private ReplayScript(ReplaySource source, SpgnTape? tape, List<ReplayStep> steps)
+    private ReplayScript(ReplaySource source, SpgnTape? tape, List<ReplayStep> steps, ulong? viewPlayerId = null)
     {
         Source = source;
         Tape = tape;
         Steps = steps;
         DecisionCount = steps.Count(s => s.IsDecision);
         PlayerIds = tape?.PlayerIds ?? Array.Empty<ulong>();
-        LocalPlayerId = tape?.LocalPlayerId;
+        RecordingPlayerId = tape?.LocalPlayerId;
+        LocalPlayerId = viewPlayerId ?? RecordingPlayerId;
     }
 
     /// <summary>The run's players by net ID, in slot order (empty for formats that do not list them).</summary>
     public IReadOnlyList<ulong> PlayerIds { get; }
 
     /// <summary>The player whose machine recorded the tape, when known.</summary>
+    public ulong? RecordingPlayerId { get; }
+
+    /// <summary>
+    /// The replay's local player, whose view it shows and whom it drives through the game's screens: the recording
+    /// player unless the script was built to view the run as another player.
+    /// </summary>
     public ulong? LocalPlayerId { get; }
+
+    /// <summary>True when the replay shows the run from a player other than the one who recorded it.</summary>
+    public bool ViewsAnotherPlayer => IsCoop && LocalPlayerId != RecordingPlayerId;
 
     /// <summary>
     /// A co-op tape replayed with every player's inputs (docs/COOP-PLAN.md): teammates' records are inputs of their
@@ -79,8 +89,11 @@ public sealed class ReplayScript
     /// </summary>
     public bool IsCoop => PlayerIds.Count > 1 && LocalPlayerId != null;
 
-    /// <summary>True when the record belongs to a teammate of the recording player on a co-op script.</summary>
+    /// <summary>True when the record belongs to a teammate of the replay's local player on a co-op script.</summary>
     public bool IsTeammates(TapeRecord record) => IsCoop && OwnerOf(record) is { } o && o != LocalPlayerId;
+
+    /// <summary>True when the record belongs to the recording player and the replay views another player.</summary>
+    public bool IsRecordingPlayersAsTeammate(TapeRecord record) => ViewsAnotherPlayer && OwnerOf(record) == RecordingPlayerId;
 
     /// <summary>A player's slot (0 = host) for labels. Never print net IDs: on Steam runs they are Steam IDs.</summary>
     public int SlotOf(ulong netId)
@@ -140,17 +153,23 @@ public sealed class ReplayScript
         return resume;
     }
 
-    public static ReplayScript Build(SpgnTape tape)
+    /// <param name="viewPlayerId">Co-op only: the player whose view the replay shows (default: the recording player).</param>
+    public static ReplayScript Build(SpgnTape tape, ulong? viewPlayerId = null)
     {
         var roles = tape.Records.Select(Classify).ToArray();
         // A co-op tape replays every player's inputs.
-        ulong? local = tape.PlayerIds.Count > 1 ? tape.LocalPlayerId : null;
+        ulong? recording = tape.PlayerIds.Count > 1 ? tape.LocalPlayerId : null;
+        if (viewPlayerId is { } v && (recording == null || !tape.PlayerIds.Contains(v)))
+            throw new ArgumentException("The view can be chosen only among the players of a co-op tape that says who recorded it.", nameof(viewPlayerId));
+        ulong? local = recording == null ? null : viewPlayerId ?? recording;
         if (local is { } me)
             for (int i = 0; i < roles.Length; i++)
-                roles[i] = ClassifyCoop(tape.Records[i], roles[i], me);
+                roles[i] = ClassifyCoop(tape.Records[i], roles[i], me, recording!.Value);
         MarkSaveAndResume(tape.Records, roles);
         int resume = MarkInProgressTail(tape, roles);
         MarkLordsParasolPurchases(tape.Records, roles, local);
+        // The recording player's Lord's Parasol purchases are the game's too when another player is viewed.
+        if (local != recording) MarkLordsParasolPurchases(tape.Records, roles, recording);
         var order = MovePurchasesBeforeTheirEffects(tape.Records, roles, local);
         var steps = new List<ReplayStep>(tape.Records.Count);
         int decision = 0;
@@ -159,7 +178,7 @@ public sealed class ReplayScript
             int number = roles[i] is StepRole.Input or StepRole.Choice ? ++decision : decision;
             steps.Add(new ReplayStep(number, tape.Records[i], roles[i]));
         }
-        return new ReplayScript(ReplaySource.FromTape(tape), tape, steps) { ResumePoint = resume >= 0 ? tape.Records[resume] : null };
+        return new ReplayScript(ReplaySource.FromTape(tape), tape, steps, local) { ResumePoint = resume >= 0 ? tape.Records[resume] : null };
     }
 
     /// <summary>A Blitz merchant purchase (v0.113): an aux shop_purchase naming the entry type, with no ShopBuy record.</summary>
@@ -288,27 +307,56 @@ public sealed class ReplayScript
     }
 
     /// <summary>
-    /// Roles on a co-op tape, replayed with every player's inputs. The recording player's records keep their
-    /// single-player role. A teammate's inputs reached the recording machine as network messages, and the replayer
-    /// hands them to the game the same way: their actions, choices, resumes and hook actions, and their kind-13
-    /// messages (reward picks, purchases, event and rest options). What those messages then did (the teammate's
-    /// reward claims, purchases, rest options and aux records) is information. The host issues the map move itself.
+    /// Roles on a co-op tape, replayed with every player's inputs, from the view of <paramref name="local"/>.
+    /// <para>
+    /// A teammate's inputs reached the recording machine as network messages, and the replayer hands them to the game
+    /// the same way: their actions, choices, resumes and hook actions, and their kind-13 messages (reward picks,
+    /// purchases, event and rest options). What those messages then did (the teammate's reward claims, purchases, rest
+    /// options and aux records) is information. The host issues the map move itself.
+    /// </para>
+    /// <para>
+    /// The local player's records keep their single-player role. When the local player is not the one who recorded the
+    /// tape, two things change (docs/COOP-PLAN.md, "Viewing another player"): the local player's own messages become
+    /// inputs the replayer performs through the game's screens where the tape has no other record of them (event
+    /// options, shared-event votes, opening the chest), while their reward picks, skips and purchases are driven from
+    /// their reward-claim and purchase records instead; and the recording player's out-of-combat records (event and
+    /// rest options, reward claims, purchases) become inputs the replayer sends as that player's messages.
+    /// </para>
     /// </summary>
-    public static StepRole ClassifyCoop(TapeRecord record, StepRole single, ulong local)
+    public static StepRole ClassifyCoop(TapeRecord record, StepRole single, ulong local, ulong recording)
     {
-        bool mine = OwnerOf(record) is not { } owner || owner == local;
+        ulong? owner = OwnerOf(record);
+        bool mine = owner is null || owner == local;
+        bool recorderAsTeammate = local != recording && owner == recording;
         return record switch
         {
             NetMessageRecord { TypeName: var name } when HostDecidedMessages.Contains(name) => StepRole.Expected,
+            NetMessageRecord { TypeName: var name } when mine => DrivenByClaimRecords.Contains(name) ? StepRole.Info : StepRole.Input,
             NetMessageRecord => StepRole.Input,
             ActionRecord { TypeName: "NetMoveToMapCoordAction" } => StepRole.Expected,
-            ActionRecord when !mine => StepRole.Input,
+            ActionRecord { TypeName: "NetReadyToBeginEnemyTurnAction" } when mine => StepRole.Expected,
+            ActionRecord => StepRole.Input,
             AuxRecord { AuxType: AuxRecord.ActionResumed or AuxRecord.HookAction } => mine ? StepRole.Info : StepRole.Input,
-            _ when mine => single,
             ChoiceRecord => StepRole.Choice,
+            _ when mine => single,
+            AuxRecord { AuxType: AuxRecord.EventOption or AuxRecord.RestOption or AuxRecord.CrystalSphereClick } when recorderAsTeammate => StepRole.Input,
+            AuxRecord a when recorderAsTeammate && IsBlitzPurchase(a) => StepRole.Input,
+            RewardClaimRecord or ShopBuyRecord when recorderAsTeammate => StepRole.Input,
             _ => StepRole.Info,
         };
     }
+
+    /// <summary>
+    /// The viewed player's own messages whose effect the tape also records as reward-claim and purchase records (Cairn
+    /// extension E2). When that player is the replay's local player, those records drive the screens and the messages
+    /// are information.
+    /// </summary>
+    public static readonly IReadOnlySet<string> DrivenByClaimRecords = new HashSet<string>
+    {
+        "RewardSelectedMessage",
+        "RewardSetSkippedMessage",
+        "MerchantEntryPurchasedMessage",
+    };
 
     /// <summary>
     /// Messages only a joining player receives: the host's decision from everyone's inputs. On a joiner's tape they

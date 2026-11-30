@@ -201,6 +201,18 @@ internal static class TapeBrowser
         if (tapes.Count == 0) list.AddItem("No .spgn tapes found. Put copies in " + Path.Combine(WorkDir, "tapes"));
         box.AddChild(list);
 
+        // A co-op tape can be watched from any player's side; the recording player's is the default.
+        var viewRow = new HBoxContainer { Visible = false };
+        viewRow.AddThemeConstantOverride("separation", 8);
+        var viewLabel = new Label { Text = "Watch as:" };
+        viewLabel.AddThemeFontSizeOverride("font_size", 15);
+        viewRow.AddChild(viewLabel);
+        var view = new OptionButton();
+        view.AddThemeFontSizeOverride("font_size", 15);
+        viewRow.AddChild(view);
+        box.AddChild(viewRow);
+        list.ItemSelected += index => FillViewChoices(index >= 0 && index < tapes.Count ? tapes[(int)index] : null, viewRow, view);
+
         var status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         status.AddThemeColorOverride("font_color", new Color(1f, 0.55f, 0.5f));
         box.AddChild(status);
@@ -214,7 +226,8 @@ internal static class TapeBrowser
             if (selected.Length == 0 || selected[0] >= tapes.Count) { status.Text = "Select a tape first."; return; }
             start!.Disabled = true;
             status.Text = "Loading tape…";
-            TaskHelper.RunSafely(StartAsync(tapes[selected[0]], status, start, panel));
+            int? viewSlot = viewRow.Visible && view.Selected >= 0 ? view.GetItemId(view.Selected) : null;
+            TaskHelper.RunSafely(StartAsync(tapes[selected[0]], viewSlot, status, start, panel));
         });
         row.AddChild(start);
         row.AddChild(ReplayOverlay.MakeButton("Open folder", "Open the mod's folder (copies and logs)", () =>
@@ -230,12 +243,48 @@ internal static class TapeBrowser
         _panel = panel;
     }
 
-    private static async Task StartAsync(TapeEntry entry, Label status, Button start, Control panel)
+    /// <summary>
+    /// Lists a co-op tape's players to watch the replay as, the recording player first selected. Hidden for
+    /// single-player tapes, journals and co-op tapes that do not say who recorded them.
+    /// </summary>
+    private static void FillViewChoices(TapeEntry? entry, Control row, OptionButton view)
+    {
+        view.Clear();
+        row.Visible = false;
+        if (entry == null || !entry.Path.EndsWith(".spgn", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            var tape = SpgnTape.Load(entry.Path);
+            if (tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recording) return;
+            var characters = tape.Header.RunParams.Characters;
+            for (int slot = 0; slot < tape.PlayerIds.Count; slot++)
+            {
+                string character = characters.ElementAtOrDefault(slot) is { } c ? Title(c) : "?";
+                bool recorded = tape.PlayerIds[slot] == recording;
+                view.AddItem($"Player {slot + 1}, {character}" + (recorded ? " (recorded this tape)" : ""), slot);
+                if (recorded) view.Selected = slot;
+            }
+            row.Visible = true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException)
+        {
+            // An unreadable tape shows its error when it is started.
+        }
+    }
+
+    /// <summary>CHARACTER.FOOL as Fool.</summary>
+    private static string Title(string id)
+    {
+        string name = id.StartsWith("CHARACTER.", StringComparison.Ordinal) ? id["CHARACTER.".Length..] : id;
+        return string.Join(' ', name.Split('_').Select(w => w.Length == 0 ? w : w[0] + w[1..].ToLowerInvariant()));
+    }
+
+    private static async Task StartAsync(TapeEntry entry, int? viewSlot, Label status, Button start, Control panel)
     {
         try
         {
             string copy = CopyTape(entry.Path);
-            await ReplayController.StartAsync(copy);
+            await ReplayController.StartAsync(copy, viewSlot);
             if (GodotObject.IsInstanceValid(panel)) panel.QueueFree();
         }
         catch (Exception ex)

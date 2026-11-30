@@ -77,7 +77,7 @@ internal static class StateCheck
     /// <paramref name="playerLabel"/> is given and the boundary has per-player states (key 12, Cairn co-op tapes), every
     /// player's state is compared instead, each difference prefixed with the player's label.
     /// </summary>
-    public static List<string> Compare(BoundaryRecord boundary, StateSnapshot actual, Func<ulong, string>? playerLabel = null)
+    public static List<string> Compare(BoundaryRecord boundary, StateSnapshot actual, Func<ulong, string>? playerLabel = null, bool abandonedEnd = false)
     {
         var diffs = new List<string>();
         if (boundary.RunRng is { } runRng)
@@ -102,7 +102,7 @@ internal static class StateCheck
                     diffs.Add(prefix + "not in the replayed run");
                     continue;
                 }
-                ComparePlayer(boundary, state, player, prefix, diffs);
+                ComparePlayer(boundary, state, player, prefix, diffs, abandonedEnd);
             }
             // Turn-start boundaries have per-player RNG counters but no states.
             return diffs;
@@ -111,14 +111,14 @@ internal static class StateCheck
         {
             foreach (var id in rngs.Keys)
                 if (actual.Players.TryGetValue(id, out var player))
-                    ComparePlayer(boundary, null, player, playerLabel(id) + ": ", diffs);
+                    ComparePlayer(boundary, null, player, playerLabel(id) + ": ", diffs, abandonedEnd);
             return diffs;
         }
-        ComparePlayer(boundary, boundary.State, actual.Local, "", diffs);
+        ComparePlayer(boundary, boundary.State, actual.Local, "", diffs, abandonedEnd);
         return diffs;
     }
 
-    private static void ComparePlayer(BoundaryRecord boundary, StateAnchor? s, PlayerSnapshot actual, string prefix, List<string> diffs)
+    private static void ComparePlayer(BoundaryRecord boundary, StateAnchor? s, PlayerSnapshot actual, string prefix, List<string> diffs, bool abandonedEnd)
     {
         if (boundary.PlayerRng is { } playerRng && playerRng.TryGetValue(actual.NetId, out var rng))
         {
@@ -129,7 +129,7 @@ internal static class StateCheck
             }
         }
         if (s == null) return;
-        if (s.Hp is { } hp && actual.Hp != hp) diffs.Add($"{prefix}HP {actual.Hp}, recorded {hp}");
+        if (s.Hp is { } hp && actual.Hp != hp && !(abandonedEnd && hp == 0)) diffs.Add($"{prefix}HP {actual.Hp}, recorded {hp}");
         if (s.MaxHp is { } maxHp && actual.MaxHp != maxHp) diffs.Add($"{prefix}max HP {actual.MaxHp}, recorded {maxHp}");
         if (s.Gold is { } gold && actual.Gold != gold) diffs.Add($"{prefix}gold {actual.Gold}, recorded {gold}");
         // A recorded checksum of 0 means the deck was not captured (the run-start boundary).

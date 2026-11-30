@@ -246,6 +246,10 @@ internal sealed class ReplayController
         try { name = action.ToNetAction().GetType().Name; }
         catch { /* Hook actions have no net form; Spirebird records them as aux hook_action. */ }
         if (name == null) return;
+        // An action paused for a player choice goes through the executor again when it resumes
+        // (GameAction.Execute from ReadyToResumeExecuting). It is not a new action: counting it would shift every
+        // later check by one (seen on 0HMKWXD21573 after a teammate's resume).
+        if (action.State == MegaCrit.Sts2.Core.Entities.Actions.GameActionState.ReadyToResumeExecuting) return;
         _observedActions.Add(name);
         _observedOwners.Add(action.OwnerId);
         Wake();
@@ -381,7 +385,11 @@ internal sealed class ReplayController
         var (reached, snapshot) = await ReachBoundaryAsync(step, type, Describe(boundary));
         if (!reached) return false;
         if (snapshot == null) return true;
-        foreach (string diff in StateCheck.Compare(boundary, snapshot, Script.IsCoop ? PlayerLabel : null))
+        // An abandon kills every player (RunManager.GuaranteeKillAllPlayers), so an abandoned tape's run end records 0
+        // HP; the replay checks the run as it is now, without abandoning.
+        bool abandonedEnd = type == BoundaryType.RunEnd
+            && string.Equals(Script.Source.Result, nameof(TapeResult.Abandoned), StringComparison.OrdinalIgnoreCase);
+        foreach (string diff in StateCheck.Compare(boundary, snapshot, Script.IsCoop ? PlayerLabel : null, abandonedEnd))
             Diverge(step, Describe(boundary), diff, pause: false);
         return true;
     }

@@ -54,9 +54,11 @@ internal static class RunSetup
                 throw new NotSupportedException($"This game has no modifier {id}. Modded modifiers need their mod loaded at the recorded version.");
             modifiers.Add((ModifierModel)model.ToMutable());
         }
-        var recordedMods = source.Mods.Where(m => !RecordingOnlyMods.Contains(m.Id)).ToList();
+        var recordedMods = source.Mods.Where(m => !m.IsRunMetadata && !RecordingOnlyMods.Contains(m.Id)).ToList();
         if (recordedMods.Count > 0)
             notes.Add("Recorded with gameplay mods loaded: " + string.Join(", ", recordedMods.Select(m => $"{m.Id} {m.Version}")) + ". Their effect, if any, is not reproduced unless the same mod versions are loaded now.");
+        if (SpirebirdResetPolicy.From(source.Mods) is { } resetPolicy)
+            notes.Add(resetPolicy.Describe());
 
         var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();
         notes.Add("Unlock state comes from your current profile, not from the time of recording (the recording does not store it). Card, relic and event pools can differ if you unlocked content since.");

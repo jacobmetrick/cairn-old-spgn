@@ -198,7 +198,54 @@ public sealed class TapeHeader
     public IReadOnlyList<string> UnseenEncounters { get; }
 }
 
-public readonly record struct TapeMod(string Id, string Version);
+/// <summary>
+/// One entry of a tape's mods list (header key 3, preamble key 4). Most entries are loaded mods, but a producer can
+/// also put run metadata here: Spirebird Stats 1.3.0 adds <c>["spirebird-reset-policy", "v1:&lt;runId&gt;:…"]</c> to header
+/// key 3 when its floor-reset rules are active.
+/// </summary>
+public readonly record struct TapeMod(string Id, string Version)
+{
+    /// <summary>The id Spirebird Stats 1.3.0 uses for its floor-reset rules entry.</summary>
+    public const string SpirebirdResetPolicyId = "spirebird-reset-policy";
+
+    /// <summary>True when this entry is run metadata a producer wrote, not a mod that was loaded.</summary>
+    public bool IsRunMetadata => string.Equals(Id, SpirebirdResetPolicyId, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Spirebird's floor-reset rules for a run, from its <c>spirebird-reset-policy</c> mods entry:
+/// <c>v1:&lt;runId&gt;:allowed|no_resets:clean|loss</c>. "No resets" is what spirebird.com calls NSQ.
+/// </summary>
+public readonly record struct SpirebirdResetPolicy(string RunId, bool ResetsAllowed, bool Violated)
+{
+    /// <summary>Reads the policy from a tape's mods list, or null when the tape has none or it is not version 1.</summary>
+    public static SpirebirdResetPolicy? From(IEnumerable<TapeMod> mods)
+    {
+        foreach (var mod in mods)
+        {
+            if (!string.Equals(mod.Id, TapeMod.SpirebirdResetPolicyId, StringComparison.OrdinalIgnoreCase)) continue;
+            return Parse(mod.Version);
+        }
+        return null;
+    }
+
+    /// <summary>Parses <c>v1:&lt;runId&gt;:allowed|no_resets:clean|loss</c>; null for anything else.</summary>
+    public static SpirebirdResetPolicy? Parse(string value)
+    {
+        // The run id comes from Spirebird and is not known to be free of colons, so read the two flags from the end.
+        var parts = value.Split(':');
+        if (parts.Length < 4 || parts[0] != "v1") return null;
+        string resets = parts[^2], outcome = parts[^1];
+        if (resets is not ("allowed" or "no_resets") || outcome is not ("clean" or "loss")) return null;
+        string runId = string.Join(':', parts[1..^2]);
+        return new SpirebirdResetPolicy(runId, resets == "allowed", outcome == "loss");
+    }
+
+    /// <summary>A one-line description for the replay notes.</summary>
+    public string Describe() =>
+        (ResetsAllowed ? "Spirebird reset rules: floor resets allowed" : "Spirebird reset rules: no resets (NSQ)") +
+        (Violated ? "; the run broke them." : "; the run kept to them.");
+}
 
 /// <summary>Who wrote a tape, which decides how the numbers it adds to Spirebird's format are read.</summary>
 public enum TapeProducer

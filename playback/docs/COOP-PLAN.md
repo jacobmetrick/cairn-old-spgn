@@ -1,6 +1,6 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.1; run D (0HMKWXD21573, host side) replays in the game to its end with no divergence. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
+Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.3; runs A (GF3JAA623YPV) and D (0HMKWXD21573), host side, replay in the game to their end with no divergence. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
 
@@ -133,11 +133,11 @@ purchases labelled player 0) and Spire Codex co-op journals.
    reward claims, purchases, rest options and aux records are information (effects of their messages); the map move
    is always the host's. Lord's Parasol and Blitz purchase rules apply to the recording player only. Tested on run A
    and run D, both sides (`CoopReplayTests`).
-3. **Driver (built 2026-11-30, 0.7.0; 0.7.1 fixes two false divergences found in the game).** Replaces the old spike: the host approach above,
+3. **Driver (built 2026-11-30, 0.7.0; 0.7.1 to 0.7.3 fix what the game runs turned up: a resumed action counted twice, 0 HP at an abandoned run end, the recording player's undo of an end turn, and each player's own treasure chest).** Replaces the old spike: the host approach above,
    combat and out of combat together. Boundary checks compare every player's key-12 state and per-player RNG
    counters, labelled by slot; executed actions are checked for their owner.
-4. **In-game test (needs the user).** Run D's host Cairn tape replays to its end in the test environment with no divergence (0.7.1, 2026-11-30: 87 steps, both players' combat, choices, resumes, rewards, a shop, a mid-combat save and quit). Next: run A's host tape,
-   then a joiner-side tape (same driver; untested), then 4G3Q4R4AM4TA and ULVJWWA3VLAL
+4. **In-game test (needs the user).** Run D's host Cairn tape replays to its end in the test environment with no divergence (0.7.1, 2026-11-30: 87 steps, both players' combat, choices, resumes, rewards, a shop, a mid-combat save and quit). Run A's host tape replays to its end with no divergence (0.7.3, 210 steps: shop, rest site, events, a shared event vote, the treasure contest, two save and quits, one inside an event's combat). Next:
+   a joiner-side tape (same driver; untested), then 4G3Q4R4AM4TA and ULVJWWA3VLAL
    (3 players, deaths, the refused-pick quirk).
 5. **UI.** The view is the recording player's; the overlay tags each record with its player. Choosing another
    player's view is not built.

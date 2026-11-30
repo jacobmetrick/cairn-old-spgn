@@ -3,7 +3,7 @@ using SpgnWriter;
 using Xunit;
 
 /// <summary>
-/// In-progress tapes (spgn-recorder extension): result 3, every record so far, and integrity key 8 = the anchor of
+/// In-progress tapes (Cairn Recorder extension): result 3, every record so far, and integrity key 8 = the anchor of
 /// the last room-entry boundary, where the game would resume the run.
 /// </summary>
 public class InProgressTests

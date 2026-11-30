@@ -3,13 +3,13 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
 
-namespace SpgnRecorder;
+namespace CairnRecorder;
 
 [ModInitializer(nameof(Initialize))]
 public static class ModEntry
 {
-    public const string HarmonyId = "spgnrecorder.SpgnRecorder";
-    public const string LogPrefix = "[SPGN Recorder]";
+    public const string HarmonyId = "cairnrecorder.CairnRecorder";
+    public const string LogPrefix = "[Cairn Recorder]";
 
     public static void Initialize()
     {

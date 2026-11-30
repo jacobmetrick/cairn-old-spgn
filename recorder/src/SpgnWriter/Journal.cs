@@ -23,7 +23,7 @@ public sealed class JournalWriter : IDisposable
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         _stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read, 1 << 16);
         _queue = new BlockingCollection<byte[]>(queueBound);
-        _thread = new Thread(Run) { IsBackground = true, Name = "spgn-recorder journal" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "cairn-recorder journal" };
         _thread.Start();
     }
 

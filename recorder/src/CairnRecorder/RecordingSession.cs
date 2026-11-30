@@ -22,7 +22,7 @@ using Spgn;
 using RewardType = Spgn.RewardType;
 using SpgnWriter;
 
-namespace SpgnRecorder;
+namespace CairnRecorder;
 
 /// <summary>
 /// Records one run (or one play session of a saved run) into its journal. Game events and Harmony hooks call in

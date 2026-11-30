@@ -33,7 +33,7 @@ public sealed class DiffResult
 }
 
 /// <summary>
-/// Known, intended differences between Spirebird 1.1.0 (spirebird-recorder 0.8.0) and SPGN Recorder tapes of the same
+/// Known, intended differences between Spirebird 1.1.0 (spirebird-recorder 0.8.0) and Cairn Recorder tapes of the same
 /// run. Each rule names the path it covers and why. Everything not covered is reported as unexpected.
 /// </summary>
 public static class ExpectedRules
@@ -41,10 +41,10 @@ public static class ExpectedRules
     private static readonly Dictionary<string, string> HeaderRules = new()
     {
         ["header.6"] = "recorder name and version",
-        ["header.9.2"] = "rollbacks: Spirebird always writes 0 (its scan stops at the preamble); SPGN Recorder counts them",
-        ["header.9.3"] = "discarded decisions: Spirebird always writes 0; SPGN Recorder counts them",
+        ["header.9.2"] = "rollbacks: Spirebird always writes 0 (its scan stops at the preamble); Cairn Recorder counts them",
+        ["header.9.3"] = "discarded decisions: Spirebird always writes 0; Cairn Recorder counts them",
         ["header.9.7"] = "unaudited version: each recorder applies its own list of audited game builds",
-        ["header.5.7"] = "custom-run flag: an SPGN Recorder extension",
+        ["header.5.7"] = "custom-run flag: an Cairn Recorder extension",
         ["header.107"] = "Autoslay flag: written by Spirebird only",
     };
 
@@ -53,18 +53,18 @@ public static class ExpectedRules
         [(0, "6")] = "recorder name and version",
         [(0, "8")] = "start time: each recorder reads its own clock",
         [(0, "11")] = "unaudited version: each recorder applies its own list of audited game builds",
-        [(0, "5.7")] = "custom-run flag: an SPGN Recorder extension",
+        [(0, "5.7")] = "custom-run flag: an Cairn Recorder extension",
         [(4, "2")] = "resume time: each recorder reads its own clock",
-        [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in SPGN Recorder",
-        [(7, "6")] = "combat-state dump (text): on by default in Spirebird, off by default in SPGN Recorder",
-        [(1, "6")] = "game action ID: an SPGN Recorder extension",
-        [(3, "12")] = "per-player state anchors: an SPGN Recorder extension (multiplayer runs)",
-        [(5, "8")] = "game action ID: an SPGN Recorder extension",
-        [(5, "9")] = "hook ID: an SPGN Recorder extension",
-        [(5, "10")] = "game action type: an SPGN Recorder extension",
-        [(8, "9")] = "reward owner: an SPGN Recorder extension",
-        [(9, "8")] = "buyer: an SPGN Recorder extension",
-        [(10, "5")] = "rest-site player: an SPGN Recorder extension",
+        [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in Cairn Recorder",
+        [(7, "6")] = "combat-state dump (text): on by default in Spirebird, off by default in Cairn Recorder",
+        [(1, "6")] = "game action ID: an Cairn Recorder extension",
+        [(3, "12")] = "per-player state anchors: an Cairn Recorder extension (multiplayer runs)",
+        [(5, "8")] = "game action ID: an Cairn Recorder extension",
+        [(5, "9")] = "hook ID: an Cairn Recorder extension",
+        [(5, "10")] = "game action type: an Cairn Recorder extension",
+        [(8, "9")] = "reward owner: an Cairn Recorder extension",
+        [(9, "8")] = "buyer: an Cairn Recorder extension",
+        [(10, "5")] = "rest-site player: an Cairn Recorder extension",
     };
 
     /// <summary>A rule covers its own path and everything inside it (<c>6</c> covers <c>6[0]</c> and <c>6.1</c>).</summary>
@@ -98,11 +98,11 @@ public static class ExpectedRules
         if (onRight && record is FaultRecord f &&
             (f.Message.StartsWith("resumed a saved run with no journal", StringComparison.Ordinal) ||
              f.Message.StartsWith("journal truncated:", StringComparison.Ordinal)))
-            return "SPGN Recorder writes a fault for a resume without a journal or a cut journal tail";
+            return "Cairn Recorder writes a fault for a resume without a journal or a cut journal tail";
         if (onRight && record is NetMessageRecord)
-            return "teammate network messages (kind 13): an SPGN Recorder extension";
+            return "teammate network messages (kind 13): an Cairn Recorder extension";
         if (onRight && record is AuxRecord { AuxType: AuxRecord.ActionResumed })
-            return "action resumes: an SPGN Recorder extension";
+            return "action resumes: an Cairn Recorder extension";
         return null;
     }
 

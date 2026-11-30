@@ -12,7 +12,7 @@ using MegaCrit.Sts2.Core.Timeline;
 using Spgn;
 using SpgnWriter;
 
-namespace SpgnRecorder;
+namespace CairnRecorder;
 
 /// <summary>Reads the facts the recorder writes from the running game.</summary>
 internal static class GameFacts

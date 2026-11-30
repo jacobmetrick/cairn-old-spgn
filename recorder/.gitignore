@@ -8,5 +8,5 @@ artifacts/
 tapes/
 
 # The built DLL is copied here by build.ps1; it is not source.
-content/SpgnRecorder/*.dll
-content/SpgnRecorder-v0111/
+content/CairnRecorder/*.dll
+content/CairnRecorder-v0111/

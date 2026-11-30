@@ -12,7 +12,7 @@ if (maxAt >= 0 && maxAt + 1 < args.Length && int.TryParse(args[maxAt + 1], out i
 if (files.Count != 2)
 {
     Console.Error.WriteLine("Usage: spgn-diff LEFT.spgn RIGHT.spgn [--expected] [--max N]");
-    Console.Error.WriteLine("  LEFT is usually Spirebird's tape and RIGHT SPGN Recorder's tape of the same run.");
+    Console.Error.WriteLine("  LEFT is usually Spirebird's tape and RIGHT Cairn Recorder's tape of the same run.");
     Console.Error.WriteLine("  --expected  also list known, intended differences (summarized by default).");
     Console.Error.WriteLine("  --max N     list at most N differences (default 200).");
     return 2;

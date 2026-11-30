@@ -2,12 +2,15 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Godot;
 
-namespace SpgnRecorder;
+namespace CairnRecorder;
 
-/// <summary>Where the recorder keeps its files: <c>%APPDATA%\SlayTheSpire2\spgn-recorder</c> on Windows.</summary>
+/// <summary>Where the recorder keeps its files: <c>%APPDATA%\SlayTheSpire2\cairn-recorder</c> on Windows.</summary>
 internal static class RecorderPaths
 {
-    public static string Root => Path.Combine(OS.GetUserDataDir(), "spgn-recorder");
+    public static string Root => Path.Combine(OS.GetUserDataDir(), "cairn-recorder");
+
+    /// <summary>The folder used before the rename to Cairn Recorder. Read once, never written.</summary>
+    public static string FormerRoot => Path.Combine(OS.GetUserDataDir(), "spgn-recorder");
     public static string Journals => Path.Combine(Root, "journals");
     public static string Tapes => Path.Combine(Root, "tapes");
     /// <summary>Journals that could not be turned into a tape are moved here instead of being deleted.</summary>
@@ -15,7 +18,43 @@ internal static class RecorderPaths
     public static string ConfigFile => Path.Combine(Root, "config.json");
 }
 
-/// <summary>Settings in <c>spgn-recorder/config.json</c>. A default file is written on first launch.</summary>
+/// <summary>
+/// The first launch after the rename copies the settings and the journals of unfinished runs from the former folder,
+/// so saved runs keep recording into the same journal. Nothing in the former folder is changed or removed, and
+/// its tapes stay where they are.
+/// </summary>
+internal static class FormerFolder
+{
+    public static void CopyOnce()
+    {
+        if (Directory.Exists(RecorderPaths.Root) || !Directory.Exists(RecorderPaths.FormerRoot)) return;
+        try
+        {
+            Directory.CreateDirectory(RecorderPaths.Root);
+            string config = Path.Combine(RecorderPaths.FormerRoot, "config.json");
+            if (File.Exists(config)) File.Copy(config, RecorderPaths.ConfigFile);
+            string journals = Path.Combine(RecorderPaths.FormerRoot, "journals");
+            int copied = 0;
+            if (Directory.Exists(journals))
+            {
+                Directory.CreateDirectory(RecorderPaths.Journals);
+                foreach (string journal in Directory.GetFiles(journals, "*.journal"))
+                {
+                    File.Copy(journal, Path.Combine(RecorderPaths.Journals, Path.GetFileName(journal)));
+                    copied++;
+                }
+            }
+            ModEntry.Log($"Copied settings and {copied} unfinished-run journal(s) from {RecorderPaths.FormerRoot}; " +
+                         "that folder is left as it was.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ModEntry.LogError($"Could not copy from {RecorderPaths.FormerRoot}. {ex.Message}");
+        }
+    }
+}
+
+/// <summary>Settings in <c>cairn-recorder/config.json</c>. A default file is written on first launch.</summary>
 internal sealed class RecorderConfig
 {
     public static RecorderConfig Current { get; private set; } = new();
@@ -46,6 +85,7 @@ internal sealed class RecorderConfig
 
     public static void Load()
     {
+        FormerFolder.CopyOnce();
         try
         {
             Directory.CreateDirectory(RecorderPaths.Root);

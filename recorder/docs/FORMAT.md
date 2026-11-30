@@ -4,7 +4,7 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/SpgnRecorder.Tests`, 56 passing, built against v0.114.0 and v0.111.0)
+## Confirmed by tests (`tests/CairnRecorder.Tests`, 56 passing, built against v0.114.0 and v0.111.0)
 - In-progress tapes (result 3, resume anchor 9.8) parse with a valid CRC, keep every record, put the resume point at
   the last room entry (the echoed one after a resume), and `ReplayScript` discards everything after it
   (`InProgressTests`). The joiner's unfinished A9AG619MXV6L co-op journal and the records of every real tape in
@@ -43,7 +43,7 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
   been seen yet. Seen in that run, not yet known to hold in general: a teammate's reward claims can follow the host's room-exit boundary (the
   floor 8 skip did), and the teammate's event options are only in kind-13 records (no `event_option` aux).
 - This recorder has recorded real runs on v0.113, two of them co-op before the co-op extensions
-  (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`), and one co-op run on v0.114.0.
+  (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`, the folder before the rename), and one co-op run on v0.114.0.
 - No recorded tape has been loaded in the `spgn-replay` mod.
 
 ## Body records
@@ -177,7 +177,7 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 - The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.
 - Rollbacks and discarded decisions are counted (above) where Spirebird writes 0.
 - Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
-- Runs that do not save (for example replays started by SPGN Replay) are not recorded unless `record_unsaved_runs` is on.
+- Runs that do not save (for example replays started by Cairn Playback) are not recorded unless `record_unsaved_runs` is on.
 - Combat-state dumps are off by default.
 - In-progress tapes (result 3, integrity key 9.8), which Spirebird does not write.
 - The co-op extensions ("Co-op" above): kind 13, owner keys on RewardClaim (9), ShopBuy (8) and RestOption (5),
@@ -186,7 +186,10 @@ whether a run was custom. Readers that do not know key 7 ignore it.
   from before only by Action key 6, the `hook_action` keys, `action_resumed` records and the owner keys.
 
 ## Files
-`%APPDATA%\SlayTheSpire2\spgn-recorder\` (Godot's user data folder):
+`%APPDATA%\SlayTheSpire2\cairn-recorder\` (Godot's user data folder). Before the rename to Cairn Recorder (mod ID
+`SpgnRecorder`) it was `spgn-recorder\`. The first launch after the rename copies `config.json` and
+`journals/*.journal` from that folder, so saved runs keep their journal, and changes nothing there. Tapes written
+before the rename stay in `spgn-recorder\tapes`.
 - `journals/<SEED>_<CHARACTER>_<GameMode>_<Ascension>_<game version>.journal`: live journal, concatenated CBOR records, flushed per record.
 - `tapes/<SEED>_<yyyyMMddTHHmmssZ>_<victory|defeat|abandoned>.spgn`: finished tapes. Each is parsed back before the journal is deleted.
 - `tapes/<journal name>_inprogress.spgn`: the tape of a run still in progress (above), removed when the run is finalized.
@@ -222,6 +225,6 @@ recorder subscribes to have the same signatures. The package's `min_game_version
 | Custom-run flag (run params key 7) | `RunState.IsCustomGame` | `GameMode == Custom` (v0.111's `GameMode` is `None, Standard, Daily, Custom`) |
 
 Every other hook target and its parameter names are the same in both versions. No event is skipped on v0.111.
-The v0.111 package (`content/SpgnRecorder-v0111`, generated) has the same mod ID and DLL name, with
+The v0.111 package (`content/CairnRecorder-v0111`, generated) has the same mod ID and DLL name, with
 `min_game_version` 0.111.0. Both game copies use the same user folder (`%APPDATA%\SlayTheSpire2`), so tapes from both
-land in the same `spgn-recorder\tapes`; the header's game version tells them apart.
+land in the same `cairn-recorder\tapes`; the header's game version tells them apart.

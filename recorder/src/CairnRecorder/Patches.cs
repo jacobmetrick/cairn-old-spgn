@@ -17,7 +17,7 @@ using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
-namespace SpgnRecorder;
+namespace CairnRecorder;
 
 // Every hook only observes. Each one catches its own exceptions so the game never sees them.
 // Builds for game v0.111 define STS2_V0111 (build.ps1 -GameTarget v0111); the two builds hook the same events

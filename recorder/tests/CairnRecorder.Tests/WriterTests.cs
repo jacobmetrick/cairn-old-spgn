@@ -65,7 +65,7 @@ public class TapeRoundTripTests
         Seed = "TESTSEED1234",
         GameVersion = "v0.113.0",
         GitCommit = "abc12345",
-        Mods = new() { new("SpgnRecorder", "0.1.0"), new("UltimateCustomRun", "1.99.0") },
+        Mods = new() { new("CairnRecorder", "0.1.0"), new("UltimateCustomRun", "1.99.0") },
         RunParams = new RunParamsInfo
         {
             Characters = new() { "CHARACTER.DEFECT" },
@@ -84,7 +84,7 @@ public class TapeRoundTripTests
     };
 
     private const string IdTable =
-        "# spgn-recorder 0.1.0 net-id table\n# game_version=v0.113.0\n# hash=0xAF1EFD73\n# entry_id_bits=11 max_entry_id=2\n" +
+        "# cairn-recorder 0.1.0 net-id table\n# game_version=v0.113.0\n# hash=0xAF1EFD73\n# entry_id_bits=11 max_entry_id=2\n" +
         "# category_id_bits=4 max_category_id=1\n# epoch_id_bits=3 max_epoch_id=0\n\nCATEGORIES\n0 : CARD\n1 : RELIC\n\nENTRIES\n" +
         "0 : STRIKE\n1 : DEFEND\n2 : ZAP\n\nEPOCHS\n0 : EPOCH.A\n";
 
@@ -170,7 +170,7 @@ public class TapeRoundTripTests
         var h = BuildSample(out _).Header;
         Assert.Equal("TESTSEED1234", h.Seed);
         Assert.Equal("v0.113.0", h.GameVersion);
-        Assert.Equal(new[] { new TapeMod("SpgnRecorder", "0.1.0"), new TapeMod("UltimateCustomRun", "1.99.0") }, h.Mods);
+        Assert.Equal(new[] { new TapeMod("CairnRecorder", "0.1.0"), new TapeMod("UltimateCustomRun", "1.99.0") }, h.Mods);
         Assert.Equal(new[] { "CHARACTER.DEFECT" }, h.RunParams.Characters);
         Assert.Equal(5, h.RunParams.Ascension);
         Assert.Equal(1, h.RunParams.GameMode);
@@ -289,7 +289,7 @@ public class TapeRoundTripTests
     [Fact]
     public void JournalWritesFlushesAndReadsBack()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "spgn-recorder-tests", Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "cairn-recorder-tests", Guid.NewGuid().ToString("N"));
         string path = Path.Combine(dir, "run.journal");
         try
         {
@@ -329,7 +329,7 @@ public class TapeRoundTripTests
     public void SummaryReportsAMissingRunEndBoundary()
     {
         // Recorder 0.1.0 never wrote the run-end boundary; finalizing uses HasRunEnd to mark such tapes incomplete.
-        string dir = Path.Combine(Path.GetTempPath(), "spgn-recorder-tests", Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "cairn-recorder-tests", Guid.NewGuid().ToString("N"));
         string path = Path.Combine(dir, "run.journal");
         try
         {

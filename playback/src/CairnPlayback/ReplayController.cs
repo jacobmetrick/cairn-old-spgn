@@ -216,6 +216,16 @@ internal sealed class ReplayController
         Wake();
     }
 
+    private StateSnapshot? _runEndSnapshot;
+
+    /// <summary>Called from a prefix on <c>RunManager.OnEnded</c>: the state the recorders write as the run end.</summary>
+    internal void ObserveRunEnd()
+    {
+        try { _runEndSnapshot ??= StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me); }
+        catch (Exception ex) { ModEntry.LogError($"Snapshot at the run end failed: {ex.Message}"); }
+        Wake();
+    }
+
     private readonly List<StateSnapshot?> _beforeCombatStart = new();
 
     /// <summary>Called from <c>Hook.BeforeCombatStart</c>: the moment Spire Codex records a combat start.</summary>
@@ -431,8 +441,10 @@ internal sealed class ReplayController
             }
         }
         _consumedBoundaries[type] = wanted;
+        // A run that ended by play is checked as it was when RunManager.OnEnded ran, where the recorders write their
+        // run-end boundary: after a win the game takes the players to 0 HP once the run has ended (0VSKKWZQY9D2).
         var snapshot = type == BoundaryType.RunEnd
-            ? StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me)
+            ? (RunEndIsPlayed(Script.Source.Result) ? _runEndSnapshot : null) ?? StateSnapshot.Capture(RunManager.Instance.DebugOnlyGetState(), Me)
             : _snapshots.GetValueOrDefault(type)?.ElementAtOrDefault(wanted - 1);
         return (true, snapshot);
     }
@@ -519,8 +531,20 @@ internal sealed class ReplayController
                 action = pick;
                 break;
             case NetVoteToMoveToNextActAction:
-                await UiDriver.AdvanceToMapAsync(this);
+            {
+                // After an act boss, the rewards screen's proceed button casts this player's vote itself
+                // (ActChangeSynchronizer). The game ignores a second vote, but sending the recorded one as well would be
+                // counted twice by the action check (0VSKKWZQY9D2, v0.114.0). Use the clicked vote when there is one.
+                ulong mine = me.NetId;
+                bool Voted() => FindObserved(nameof(NetVoteToMoveToNextActAction), mine) >= 0;
+                await UiDriver.AdvanceToMapAsync(this, Voted);
+                if (Voted() || await WaitUntilAsync(Voted, 2))
+                {
+                    Log.Line($"#{record.Index} step {step.Number}: {action} (cast by the proceed button)");
+                    return await WaitForObservedActionAsync(step, record.TypeName, 10);
+                }
                 break;
+            }
         }
         var gameAction = action.ToGameAction(me);
         if (gameAction.ActionType == GameActionType.CombatPlayPhaseOnly || action is NetEndPlayerTurnAction)
@@ -591,6 +615,14 @@ internal sealed class ReplayController
         nameof(NetMoveToMapCoordAction),
         nameof(NetReadyToBeginEnemyTurnAction),
     };
+
+    /// <summary>The first executed action not yet checked with this type and owner, or -1.</summary>
+    private int FindObserved(string typeName, ulong owner)
+    {
+        for (int j = _observedActionCursor; j < _observedActions.Count; j++)
+            if (_observedActions[j] == typeName && _observedOwners[j] == owner) return j;
+        return -1;
+    }
 
     /// <summary>Consumes the next observed action and checks it has the recorded type.</summary>
     internal async Task<bool> WaitForObservedActionAsync(ReplayStep step, string typeName, double timeoutSeconds)

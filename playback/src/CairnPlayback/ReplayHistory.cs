@@ -14,6 +14,13 @@ namespace CairnPlayback;
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.OnEnded))]
 internal static class ReplayHistory
 {
+    /// <summary>The replay's run-end state, taken where the recorders take theirs (see <c>ReplayController.ObserveRunEnd</c>).</summary>
+    [HarmonyPrefix]
+    public static void Prefix(RunManager __instance)
+    {
+        if (!__instance.HasRunEnded) ReplayController.Active?.ObserveRunEnd();
+    }
+
     [HarmonyPostfix]
     public static void Postfix(RunManager __instance, bool isVictory)
     {

@@ -57,13 +57,16 @@ internal static class UiDriver
     /// Leaves the current screen for the map the way a player would: proceed on the rewards screen, the event's
     /// proceed option, or the room's proceed button. Proceed clicks are not recorded on tapes.
     /// </summary>
-    public static async Task AdvanceToMapAsync(ReplayController c)
+    /// <param name="done">Stops early when it holds, for example once the proceed click has cast this player's vote
+    /// to move to the next act (in co-op the map opens only after every player has voted).</param>
+    public static async Task AdvanceToMapAsync(ReplayController c, Func<bool>? done = null)
     {
         c.SetWaiting("Leaving the room for the map");
         var deadline = Time.GetTicksMsec() + 15000;
         while (Time.GetTicksMsec() < deadline)
         {
             if (NMapScreen.Instance?.IsOpen == true) return;
+            if (done?.Invoke() == true) return;
             var top = NOverlayStack.Instance?.Peek();
             if (top is NRewardsScreen rewards)
             {

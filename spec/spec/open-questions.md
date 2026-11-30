@@ -82,3 +82,10 @@ Questions:
 
 1. Should in-progress tapes be a core concept, with a file-name rule that keeps uploaders from picking them up?
 2. Should a producer write its name in the file name or folder, so tools can tell tapes apart without opening them?
+3. **Who may write the reset policy?** Stats 1.3.0's `spirebird-reset-policy` entry (header key 3) says whether floor
+   resets were allowed and whether the run broke that rule. spirebird.com uses it for its "NSQ only" stats ("resets
+   disabled at run start"). Today only Spirebird writes it, because only Spirebird's mod enforces the rule and detects
+   a violation; Cairn does not write it and does not claim NSQ. Questions: should other producers ever write this
+   entry? If so, what exactly counts as a reset or a violation (a save and quit, a resume from an earlier floor, a
+   crash), so that two producers' "clean" means the same thing? And would Spirebird trust the claim from a tape it did
+   not record?

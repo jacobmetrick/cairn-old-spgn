@@ -92,7 +92,8 @@ internal sealed class ReplayController
 
     /// <param name="viewSlot">Co-op tapes: the slot of the player whose view to show (default: the recording player).</param>
     /// <param name="seekFloor">Fast-forward to this floor and pause at its first decision (see <see cref="FastSeek"/>).</param>
-    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null)
+    /// <param name="check">Unattended check (<see cref="BulkCheck"/>): fast-forward to the end, stop when stuck.</param>
+    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null, bool check = false)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         ReplayScript script;
@@ -123,7 +124,9 @@ internal sealed class ReplayController
             await RunSetup.Start(plan);
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
-            if (seekFloor is int floor && floor > 0) controller.BeginSeek(floor);
+            controller.CheckMode = check;
+            if (check) controller.BeginSeek(int.MaxValue);
+            else if (seekFloor is int floor && floor > 0) controller.BeginSeek(floor);
             _ = TaskHelper.RunSafely(controller.RunAsync());
         }
         catch
@@ -147,6 +150,7 @@ internal sealed class ReplayController
         Log.Line($"Replay stopped: {reason}");
         Log.Flush();
         if (Active == this) Active = null;
+        ReportToCheck();
         Wake();
         Changed?.Invoke();
     }
@@ -240,10 +244,28 @@ internal sealed class ReplayController
 
     private void BeginSeek(int floor)
     {
-        _seek = FastSeek.Begin(floor);
+        _seek = FastSeek.Begin(floor, CheckMode ? FastSeek.CheckTimeScale : FastSeek.TimeScale);
         Mode = PlaybackMode.Playing;
-        Log.Line($"Fast-forwarding to floor {floor}: fast mode Instant, game time x{FastSeek.TimeScale}, frame rate uncapped; every check stays on.");
+        string target = floor == int.MaxValue ? "the end of the tape" : $"floor {floor}";
+        Log.Line($"Fast-forwarding to {target}: fast mode Instant, game time x{Engine.TimeScale}, frame rate uncapped; every check stays on.");
         Changed?.Invoke();
+    }
+
+    /// <summary>An unattended check (<see cref="BulkCheck"/>): runs to the end and stops instead of waiting when stuck.</summary>
+    public bool CheckMode { get; private set; }
+
+    private readonly ulong _startedMsec = Time.GetTicksMsec();
+
+    /// <summary>Seconds since the replay was created.</summary>
+    public double ElapsedSeconds => (Time.GetTicksMsec() - _startedMsec) / 1000.0;
+
+    private bool _reportedToCheck;
+
+    private void ReportToCheck()
+    {
+        if (!CheckMode || _reportedToCheck) return;
+        _reportedToCheck = true;
+        BulkCheck.ReplayEnded(this);
     }
 
     /// <summary>Ends a seek and restores the player's settings. At the target, the replay pauses there.</summary>
@@ -442,6 +464,7 @@ internal sealed class ReplayController
             if (!ok)
             {
                 // Stay on this step until the user presses Step (retry) or Skip (move on).
+                if (CheckMode) { Stop($"stuck at step {step.Number}: {Waiting ?? "see the log"}"); break; }
                 EndSeek("stuck on a step", pause: false);
                 Mode = PlaybackMode.Paused;
                 Changed?.Invoke();
@@ -456,7 +479,7 @@ internal sealed class ReplayController
         }
         if (!_stopped)
         {
-            EndSeek($"the tape ended before floor {SeekFloor}", pause: false);
+            EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
             Finished = true;
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
             // An in-progress tape ends at the room the run would resume from; what was recorded after it is undone
@@ -470,6 +493,7 @@ internal sealed class ReplayController
             Log.Line(Status);
             Log.Flush();
             Changed?.Invoke();
+            ReportToCheck();
         }
     }
 
@@ -1182,6 +1206,8 @@ internal sealed class ReplayController
 
     internal async Task SleepAsync(double seconds)
     {
+        // A fast-forward does not wait in real time: the game does not either.
+        if (Seeking) seconds = Math.Min(seconds, 0.02);
         var until = Time.GetTicksMsec() + (ulong)(seconds * 1000);
         while (!_stopped && Time.GetTicksMsec() < until) await NextFrameAsync();
     }

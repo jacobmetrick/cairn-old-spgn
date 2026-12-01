@@ -33,6 +33,7 @@ internal static class TapeBrowser
         // Returning to the main menu ends any replay.
         ReplayController.Active?.Stop("returned to the main menu");
         ReplayOverlay.Hide();
+        BulkCheck.OnMainMenu();
 
         var button = ReplayOverlay.MakeButton("Replay tape…", "Replay a .spgn tape or a Spire Codex journal", () => Open(__instance));
         button.AnchorLeft = 0; button.AnchorTop = 1; button.AnchorRight = 0; button.AnchorBottom = 1;
@@ -307,7 +308,7 @@ internal static class TapeBrowser
     }
 
     /// <summary>Copies a tape into the mod's folder, reading the original only, and returns the copy's path.</summary>
-    private static string CopyTape(string source)
+    internal static string CopyTape(string source)
     {
         string dir = Path.Combine(WorkDir, "tapes");
         Directory.CreateDirectory(dir);

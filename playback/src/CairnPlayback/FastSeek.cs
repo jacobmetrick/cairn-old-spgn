@@ -14,7 +14,7 @@ namespace CairnPlayback;
 /// the waits of nearly every command, return at once, and screen transitions, map travel and effects shorten. In the
 /// v0.114.0 code fast mode only changes timing and effects (and a card's attack delay), never game logic or a random
 /// draw. The game turns Instant into Fast at every launch, so it is not offered in its settings;</item>
-/// <item>game time runs <see cref="TimeScale"/> times faster (tweens, timers and animations the waits do not cover),
+/// <item>game time runs <see cref="TimeScale"/> times faster (<see cref="CheckTimeScale"/> in an unattended check) (tweens, timers and animations the waits do not cover),
 /// and the frame rate is uncapped (the replay waits frame by frame).</item>
 /// </list>
 /// Not used: <c>NonInteractiveMode</c> (the AutoSlayer's), which also changes how actions run and throws where the game
@@ -25,7 +25,11 @@ namespace CairnPlayback;
 /// </summary>
 internal sealed class FastSeek
 {
+    /// <summary>Game time multiplier of a fast-forward watched in the window.</summary>
     public const double TimeScale = 4;
+
+    /// <summary>Game time multiplier of an unattended check (<see cref="BulkCheck"/>), where nothing is watched.</summary>
+    public const double CheckTimeScale = 10;
 
     private readonly FastModeType _fastMode;
     private readonly double _timeScale;
@@ -50,13 +54,13 @@ internal sealed class FastSeek
         _vsync = DisplayServer.WindowGetVsyncMode();
     }
 
-    public static FastSeek Begin(int targetFloor)
+    public static FastSeek Begin(int targetFloor, double timeScale)
     {
         Current?.End();
         var seek = new FastSeek(targetFloor);
         Current = seek;
         SaveManager.Instance.PrefsSave.FastMode = FastModeType.Instant;
-        Engine.TimeScale = TimeScale;
+        Engine.TimeScale = timeScale;
         Engine.MaxFps = 0;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         return seek;

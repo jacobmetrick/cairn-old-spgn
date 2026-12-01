@@ -123,3 +123,8 @@ Second check (0.9.4, windowed, x4): all three clean. 0VSKKWZQY9D2 701 steps in 1
 (host) 210 in 22.3 s, 198 s in all (a normal replay of the three takes about 21 minutes). The window was in the
 background, where the game caps itself at 30 frames a second (`NBackgroundModeHandler`); 0.9.5 keeps the frame rate
 uncapped during a fast-forward. A headless game skips that handler.
+
+Third check (0.9.5, headless, x4): all three clean in 93.8 s: 0VSKKWZQY9D2 701 steps in 71.2 s (about 12x a normal
+replay's 14 minutes), run D (host) 87 in 6.3 s, run A (host) 210 in 12.3 s. The game quit by itself afterwards.
+Still to try: a folder of many tapes, tapes that diverge or get stuck (to see those result lines), and a co-op tape
+watched as another player in check mode (not offered yet: a check replays from the recording player's view).

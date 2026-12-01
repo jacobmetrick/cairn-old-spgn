@@ -29,7 +29,7 @@ internal sealed class FastSeek
     public const double TimeScale = 4;
 
     /// <summary>Game time multiplier of an unattended check (<see cref="BulkCheck"/>), where nothing is watched.</summary>
-    public const double CheckTimeScale = 10;
+    public const double CheckTimeScale = 4;
 
     private readonly FastModeType _fastMode;
     private readonly double _timeScale;
@@ -97,5 +97,23 @@ internal static class PrefsGuard
     public static void Postfix(PrefsSaveManager __instance, FastModeType? __state)
     {
         if (__state is { } during) __instance.Prefs.FastMode = during;
+    }
+}
+
+/// <summary>
+/// No card trails during a fast-forward. <c>NCardTrail</c> adds points along the distance its card moved since the last
+/// frame; when that distance is huge it never stops adding them. An unattended check at game time x10 with an uncapped
+/// frame rate ran the game out of memory this way (0VSKKWZQY9D2, step 583). Trails are only drawn, so a fast-forward
+/// skips them.
+/// </summary>
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NCardTrail), nameof(MegaCrit.Sts2.Core.Nodes.Vfx.NCardTrail._Process))]
+internal static class NoTrailsWhileSeeking
+{
+    [HarmonyPrefix]
+    public static bool Prefix(MegaCrit.Sts2.Core.Nodes.Vfx.NCardTrail __instance)
+    {
+        if (FastSeek.Current == null) return true;
+        if (__instance.GetPointCount() > 0) __instance.ClearPoints();
+        return false;
     }
 }

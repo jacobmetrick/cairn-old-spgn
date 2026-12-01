@@ -107,8 +107,14 @@ replay takes about 12.5 minutes to get there, so about 10x.
 
 Unattended checks (0.9.3, `BulkCheck`): start the game with `--cairn-check PATH` (a tape, a Spire Codex journal, a
 folder of them, or several separated by `;`), optionally with Godot's `--headless`. From the main menu each recording is
-copied into the mod's folder and replayed to its end as a fast-forward with game time x10, the replay's own real-time
+copied into the mod's folder and replayed to its end as a fast-forward with game time x4 (x10 ran the game out of memory, see below), the replay's own real-time
 waits cut to a frame, and every check on; a stuck recording is recorded as stuck instead of waiting. One line per
 recording (result, steps, seconds, file, first divergence or reason) goes to `cairn-playback/checks/check-TIME.txt`,
 then the game quits. The test environment runs it with `.\sts2env.ps1 check PATH [-Headless]` (single-player data).
 Not yet run.
+
+First check (0.9.3, windowed, game time x10): the game ran out of memory at 0VSKKWZQY9D2 step 583. `NCardTrail`
+(the trail behind a flying card) adds points along the distance its card moved since the last frame; a huge or
+infinite jump never ends that loop. It then logged the allocation failure millions of times (the log grew by about
+6 MB/s) and was closed. 0.9.4 skips card trails during any fast-forward (they are only drawn) and checks at game time
+x4, the speed already shown clean.

@@ -128,3 +128,17 @@ Third check (0.9.5, headless, x4): all three clean in 93.8 s: 0VSKKWZQY9D2 701 s
 replay's 14 minutes), run D (host) 87 in 6.3 s, run A (host) 210 in 12.3 s. The game quit by itself afterwards.
 Still to try: a folder of many tapes, tapes that diverge or get stuck (to see those result lines), and a co-op tape
 watched as another player in check mode (not offered yet: a check replays from the recording player's view).
+
+0.9.6, after the UndoAndRedo mod's replay notes (luojiesi/SLS2Mods, v0.107.1), each checked against v0.114.0:
+- Hand cards snap to their place during a fast-forward. `NHandCardHolder.AnimPosition`, `AnimAngle` and `AnimScale`
+  step by `Lerp(target, delta * k)` (k = 7, 10, 8) with no limit on the weight; past a weight of 2 each frame
+  overshoots further, and the card flies off towards infinity. That is very likely what fed the card trail its
+  endless jump at x10. Checks go back to game time x10 to test it (trails stay off).
+- The room fade-in takes the game's Fast path during a fast-forward: with Instant, `NTransition.RoomFadeIn` still
+  plays the full 0.8 s fade plus 0.2 s, and room entry waits for it.
+- Not taken: skipping `PreloadManager.LoadRoomCombatAssets`. It is safe in a full run (an asset not preloaded is
+  loaded on the spot, with an "Asset not cached" warning), but the preload is also what unloads the previous rooms'
+  assets and collects garbage, so a 48-floor run would keep every room's assets. Measure first.
+- Every replay now compares the game's state checksum after each action (`ChecksumTracker.ChecksumGenerated`) with
+  the tape's kind-7 records, by order with the descriptions keeping them in step (`ChecksumCheck`). The first differing
+  checksum is a divergence at that exact action; the log ends with how many were compared and how many differ.

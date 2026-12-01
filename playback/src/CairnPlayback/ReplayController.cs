@@ -327,16 +327,21 @@ internal sealed class ReplayController
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         CombatManager.Instance.TurnStarted -= OnTurnStarted;
         if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
+        if (_checksums is { HasRecords: true } checks) { checks.Detach(); Log.Line(checks.Summary()); }
+        _checksums = null;
         _executor = null;
     }
 
     private MegaCrit.Sts2.Core.GameActions.ActionExecutor? _executor;
+    private ChecksumCheck? _checksums;
 
     private void InstallSelector()
     {
         // The action executor is created per run, so subscribe once the run exists.
         _executor = RunManager.Instance.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
+        _checksums = new ChecksumCheck(this, Script);
+        _checksums.Attach();
         var player = Me ?? throw new InvalidOperationException("No local player in the replay run.");
         // The local selector, not a per-player one: with a per-player selector the game reserves no choice ID, does
         // not pause the action for the choice (so no resume and no new action ID) and reports nothing, unlike the live
@@ -490,6 +495,7 @@ internal sealed class ReplayController
             else if (Script.Source.Result == nameof(TapeResult.InProgress))
                 Status = "End of an in-progress tape with no room entry yet. " + Status;
             Waiting = null;
+            if (_checksums is { HasRecords: true } checks) Log.Line(checks.Summary());
             Log.Line(Status);
             Log.Flush();
             Changed?.Invoke();

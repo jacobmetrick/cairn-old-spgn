@@ -29,7 +29,7 @@ internal sealed class FastSeek
     public const double TimeScale = 4;
 
     /// <summary>Game time multiplier of an unattended check (<see cref="BulkCheck"/>), where nothing is watched.</summary>
-    public const double CheckTimeScale = 4;
+    public const double CheckTimeScale = 10;
 
     private readonly FastModeType _fastMode;
     private readonly double _timeScale;
@@ -131,5 +131,76 @@ internal static class UncappedWhileSeeking
     public static void Postfix()
     {
         if (FastSeek.Current != null) Engine.MaxFps = 0;
+    }
+}
+
+/// <summary>
+/// Hand cards jump straight to their place during a fast-forward. <c>NHandCardHolder</c> moves, turns and scales a card
+/// each frame by <c>Lerp(target, delta * k)</c> (k = 7, 10, 8) with no limit on the weight: once game-time delta * k
+/// passes 2, every frame overshoots further than the last and the card flies off towards infinity. At game time x10 that
+/// happens on ordinary frames, and the card trail behind such a card ran the game out of memory (0VSKKWZQY9D2). The
+/// UndoAndRedo mod (luojiesi/SLS2Mods) snaps hand cards the same way while replaying; this is written independently from
+/// the v0.114.0 code. On arrival the position animation also enables the card's hitbox, so does this.
+/// </summary>
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder))]
+internal static class SnapHandCardsWhileSeeking
+{
+    private static readonly System.Reflection.FieldInfo? TargetAngle =
+        AccessTools.Field(typeof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder), "_targetAngle");
+    private static readonly System.Reflection.FieldInfo? TargetScale =
+        AccessTools.Field(typeof(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder), "_targetScale");
+
+    [HarmonyPatch("AnimPosition")]
+    [HarmonyPrefix]
+    public static bool Position(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder __instance, ref Task __result)
+    {
+        if (FastSeek.Current == null) return true;
+        __instance.Position = __instance.TargetPosition;
+        if (!__instance.Hitbox.IsEnabled) __instance.Hitbox.SetEnabled(enabled: true);
+        __result = Task.CompletedTask;
+        return false;
+    }
+
+    [HarmonyPatch("AnimAngle")]
+    [HarmonyPrefix]
+    public static bool Angle(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder __instance, ref Task __result)
+    {
+        if (FastSeek.Current == null || TargetAngle?.GetValue(__instance) is not float angle) return true;
+        __instance.RotationDegrees = angle;
+        __result = Task.CompletedTask;
+        return false;
+    }
+
+    [HarmonyPatch("AnimScale")]
+    [HarmonyPrefix]
+    public static bool Scale(MegaCrit.Sts2.Core.Nodes.Cards.Holders.NHandCardHolder __instance, ref Task __result)
+    {
+        if (FastSeek.Current == null || TargetScale?.GetValue(__instance) is not Vector2 scale) return true;
+        __instance.Scale = scale;
+        __result = Task.CompletedTask;
+        return false;
+    }
+}
+
+/// <summary>
+/// The room fade-in takes the game's own Fast path during a fast-forward. With fast mode Instant, <c>NTransition.RoomFadeIn</c>
+/// still plays its full 0.8 s fade plus a 0.2 s delay (only Fast shortens it to 0.3 s), and room entry waits for it.
+/// The method reads the fast mode once, before its first wait, so it sees Fast and the seek's Instant comes back as soon
+/// as it returns its task. Its end state (transition hidden, input released) is the game's own.
+/// </summary>
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.NTransition), nameof(MegaCrit.Sts2.Core.Nodes.NTransition.RoomFadeIn))]
+internal static class QuickRoomFadeIn
+{
+    [HarmonyPrefix]
+    public static void Prefix(out bool __state)
+    {
+        __state = FastSeek.Current != null;
+        if (__state) SaveManager.Instance.PrefsSave.FastMode = FastModeType.Fast;
+    }
+
+    [HarmonyPostfix]
+    public static void Postfix(bool __state)
+    {
+        if (__state && FastSeek.Current != null) SaveManager.Instance.PrefsSave.FastMode = FastModeType.Instant;
     }
 }

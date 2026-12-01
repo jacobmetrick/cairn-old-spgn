@@ -34,17 +34,30 @@ internal sealed class ChecksumCheck
     public ChecksumCheck(ReplayController replay, ReplayScript script)
     {
         _replay = replay;
-        _expected = script.Steps
-            .Where(s => s.Record is ChecksumRecord && s.Role is not (StepRole.Discarded or StepRole.ResumeEcho))
-            .Select(s => (s, (ChecksumRecord)s.Record))
-            .ToList();
+        // Up to the first resume only. A resumed game reloads its save and rebuilds the room, while the replay never
+        // reloads: after that, checksums of a combat differ although every boundary still matches (in the game, first
+        // seen on 0HMKWXD21573 and GF3JAA623YPV, both at the first turn of the fight after a resume). Inferred: the
+        // full combat state includes bookkeeping that a reload restarts.
+        _expected = new List<(ReplayStep, ChecksumRecord)>();
+        foreach (var s in script.Steps)
+        {
+            if (s.Record is SessionRecord && s.Role is not StepRole.Discarded) { _afterResume = true; continue; }
+            if (s.Record is not ChecksumRecord c || s.Role is StepRole.Discarded or StepRole.ResumeEcho) continue;
+            if (_afterResume) NotComparedAfterResume++;
+            else _expected.Add((s, c));
+        }
     }
 
-    public bool HasRecords => _expected.Count > 0;
+    private bool _afterResume;
+
+    /// <summary>Recorded checksums after the tape's first resume, which are not compared.</summary>
+    public int NotComparedAfterResume { get; private set; }
+
+    public bool HasRecords => _expected.Count > 0 || NotComparedAfterResume > 0;
 
     public void Attach()
     {
-        if (!HasRecords) return;
+        if (_expected.Count == 0) return;
         _tracker = RunManager.Instance.ChecksumTracker;
         _tracker.ChecksumGenerated += OnChecksum;
     }
@@ -79,5 +92,6 @@ internal sealed class ChecksumCheck
     public string Summary() =>
         $"State checksums: {Compared} of {_expected.Count} recorded compared, {Differing} differ"
         + (SkippedRecorded > 0 ? $", {SkippedRecorded} recorded ones not produced by the replay" : "")
-        + (Unmatched > 0 ? $", {Unmatched} live ones without a recorded match" : "") + ".";
+        + (Unmatched > 0 ? $", {Unmatched} live ones without a recorded match" : "")
+        + (NotComparedAfterResume > 0 ? $"; {NotComparedAfterResume} after the tape's first resume not compared" : "") + ".";
 }

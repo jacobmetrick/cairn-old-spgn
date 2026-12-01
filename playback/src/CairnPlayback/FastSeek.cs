@@ -29,7 +29,7 @@ internal sealed class FastSeek
     public const double TimeScale = 4;
 
     /// <summary>Game time multiplier of an unattended check (<see cref="BulkCheck"/>), where nothing is watched.</summary>
-    public const double CheckTimeScale = 10;
+    public const double CheckTimeScale = 4;
 
     private readonly FastModeType _fastMode;
     private readonly double _timeScale;

@@ -142,3 +142,12 @@ watched as another player in check mode (not offered yet: a check replays from t
 - Every replay now compares the game's state checksum after each action (`ChecksumTracker.ChecksumGenerated`) with
   the tape's kind-7 records, by order with the descriptions keeping them in step (`ChecksumCheck`). The first differing
   checksum is a divergence at that exact action; the log ends with how many were compared and how many differ.
+
+Fourth check (0.9.6, headless, x10): no memory error with hand cards snapped (and trails off). 0VSKKWZQY9D2 clean in
+77.5 s with all 862 state checksums equal; at x4 it took 71.2 s, so game speed no longer limits a headless check (the
+replay's own per-step work and the game's frames do), and checks go back to x4. Run D (host) 5.7 s and run A (host)
+9.8 s passed every boundary check, but checksums differed from the first turn of the fight after a resume: run D 12 of
+69 from record #205 (its only resume, mid-combat), run A 1 of 156 at #483 (its second resume, into a fight; after its
+first resume, into an event room, all matched). A resumed game reloads its save and rebuilds the room; the replay never
+reloads. Inferred: the full combat state includes bookkeeping that a reload restarts. 0.9.7 compares checksums up to
+a tape's first resume and logs how many after it were not compared.

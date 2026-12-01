@@ -147,6 +147,7 @@ internal sealed class ReplayController
         _selectorScope?.Dispose();
         _selectorScope = null;
         _broker.Clear();
+        if (!Finished) foreach (string line in _timings.Report()) Log.Line(line);
         Log.Line($"Replay stopped: {reason}");
         Log.Flush();
         if (Active == this) Active = null;
@@ -255,6 +256,7 @@ internal sealed class ReplayController
     public bool CheckMode { get; private set; }
 
     private readonly ulong _startedMsec = Time.GetTicksMsec();
+    private readonly StepTimings _timings = new();
 
     /// <summary>Seconds since the replay was created.</summary>
     public double ElapsedSeconds => (Time.GetTicksMsec() - _startedMsec) / 1000.0;
@@ -456,8 +458,9 @@ internal sealed class ReplayController
             try
             {
                 _driving++;
+                _timings.BeginStep();
                 try { ok = await ExecuteAsync(step); }
-                finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; }
+                finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; _timings.EndStep(step); }
             }
             catch (Exception ex)
             {
@@ -496,6 +499,7 @@ internal sealed class ReplayController
                 Status = "End of an in-progress tape with no room entry yet. " + Status;
             Waiting = null;
             if (_checksums is { HasRecords: true } checks) Log.Line(checks.Summary());
+            foreach (string line in _timings.Report()) Log.Line(line);
             _checksums?.Detach();
             _checksums = null;
             Log.Line(Status);

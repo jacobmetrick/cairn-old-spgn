@@ -155,3 +155,21 @@ a tape's first resume and logs how many after it were not compared.
 Fifth check (0.9.7, headless, x4): all three clean in 104.8 s. Checksums: 0VSKKWZQY9D2 862 of 862 equal, run D 57 of
 57 (13 after its resume not compared), run A 155 of 155 (1 after its second resume not compared). 0.9.8 only stops the
 checksum summary from being logged twice.
+
+Where a check's time goes (0.9.9, headless, x4). Each replay log now ends with per-step timings: by kind of step, the
+slowest steps, and per 100 steps the frames, garbage collection, managed heap and scene nodes (`StepTimings`).
+Confirmed, from two headless runs:
+- Steps take few frames: a card play 2.6 on average, a turn start 4.6, a combat start 18.6. Few of those frames are
+  spent waiting on game time.
+- The frames themselves are slow with no window: 0VSKKWZQY9D2 averaged 17-22 ms a frame (3,400 frames in 59-75 s),
+  the shorter co-op tapes 10-13 ms. Single frames reach 0.5-0.9 s (combat starts, room entries, some card plays).
+- Garbage collection paused the game 6.4 s of 59 s on 0VSKKWZQY9D2 (56 gen-2 collections, about one a second), 1.6 s
+  of 10 s on GF3JAA623YPV.
+- Nothing piles up: scene nodes stay at 3,300-5,600 and the managed heap at 95-130 MB through the run; act 1 had the
+  slowest frames (27-35 ms), act 3 the fastest (9-16 ms).
+- Run-to-run spread is large: the same tape took 82.4 s and 66.4 s.
+
+Inferred: a check is bound by the work done in each frame (game logic, the replay's checks, garbage collection), not
+by game time, which is why x10 was no faster than x4. UndoAndRedo's x25 replays one fight from a saved room with
+`NonInteractiveMode`, so it does far less work per replayed action. Not yet known: what fills a 17 ms frame with no
+rendering; a CPU profile of a check (for example `dotnet-trace`) would show it.

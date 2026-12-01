@@ -118,3 +118,8 @@ First check (0.9.3, windowed, game time x10): the game ran out of memory at 0VSK
 infinite jump never ends that loop. It then logged the allocation failure millions of times (the log grew by about
 6 MB/s) and was closed. 0.9.4 skips card trails during any fast-forward (they are only drawn) and checks at game time
 x4, the speed already shown clean.
+
+Second check (0.9.4, windowed, x4): all three clean. 0VSKKWZQY9D2 701 steps in 158.6 s, run D (host) 87 in 12.2 s, run A
+(host) 210 in 22.3 s, 198 s in all (a normal replay of the three takes about 21 minutes). The window was in the
+background, where the game caps itself at 30 frames a second (`NBackgroundModeHandler`); 0.9.5 keeps the frame rate
+uncapped during a fast-forward. A headless game skips that handler.

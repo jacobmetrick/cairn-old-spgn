@@ -117,3 +117,19 @@ internal static class NoTrailsWhileSeeking
         return false;
     }
 }
+
+/// <summary>
+/// Keeps the frame rate uncapped during a fast-forward. When the window loses focus, <c>NBackgroundModeHandler</c> caps
+/// the game at 30 frames a second (and restores its own saved cap when focus returns); the replay advances a frame at a
+/// time, so a fast-forward in a background window ran at about half speed (first windowed check, 0.9.4). The handler
+/// does nothing in a headless game.
+/// </summary>
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.NBackgroundModeHandler), nameof(MegaCrit.Sts2.Core.Nodes.NBackgroundModeHandler._Notification))]
+internal static class UncappedWhileSeeking
+{
+    [HarmonyPostfix]
+    public static void Postfix()
+    {
+        if (FastSeek.Current != null) Engine.MaxFps = 0;
+    }
+}

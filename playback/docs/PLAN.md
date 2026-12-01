@@ -151,3 +151,7 @@ replay's own per-step work and the game's frames do), and checks go back to x4. 
 first resume, into an event room, all matched). A resumed game reloads its save and rebuilds the room; the replay never
 reloads. Inferred: the full combat state includes bookkeeping that a reload restarts. 0.9.7 compares checksums up to
 a tape's first resume and logs how many after it were not compared.
+
+Fifth check (0.9.7, headless, x4): all three clean in 104.8 s. Checksums: 0VSKKWZQY9D2 862 of 862 equal, run D 57 of
+57 (13 after its resume not compared), run A 155 of 155 (1 after its second resume not compared). 0.9.8 only stops the
+checksum summary from being logged twice.

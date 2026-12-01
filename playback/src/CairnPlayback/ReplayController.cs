@@ -496,6 +496,8 @@ internal sealed class ReplayController
                 Status = "End of an in-progress tape with no room entry yet. " + Status;
             Waiting = null;
             if (_checksums is { HasRecords: true } checks) Log.Line(checks.Summary());
+            _checksums?.Detach();
+            _checksums = null;
             Log.Line(Status);
             Log.Flush();
             Changed?.Invoke();

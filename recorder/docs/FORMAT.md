@@ -58,8 +58,12 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
   point (Playback reported record #74, the tape's last) made a branched tape copying records 0–11 (the resume room
   entry; 63 discarded records left out), byte-identical to the source after the preamble, with header key 121 and the
   source's CRC, followed by the run's own records (a checksum and a turn start) with continuing anchors. Returning to
-  the menu finalized it as abandoned, not incomplete, and the source tape was unchanged. Not seen yet: Take over in a
-  windowed replay, and a branched run played on to its end.
+  the menu finalized it as abandoned, not incomplete, and the source tape was unchanged. Take over in a windowed replay
+  (same day, same environment): pressed at record #22 (a turn start in the floor 2 fight), it made a branched tape
+  copying records 0–22 byte for byte, then the player's own play (42 actions, 3 choices, 2 reward claims, 27
+  boundaries, 2 `action_resumed`) through a won fight to a death on floor 3: result defeat, not incomplete, 171
+  records, header key 121 with the source's CRC, nothing discarded by the replay script; the source was unchanged.
+  Not seen yet: Take over with a card reward, card removal or shop purchase open (the gap described below).
 
 ## Body records
 

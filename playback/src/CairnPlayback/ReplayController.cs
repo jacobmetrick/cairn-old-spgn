@@ -45,6 +45,7 @@ internal sealed class ReplayController
     private readonly Dictionary<int, DecodedMessage> _messages = new();
     /// <summary>Choices handed to the game per teammate: the next one's live choice ID (see <see cref="TeammateChoice"/>).</summary>
     private readonly Dictionary<ulong, uint> _teammateChoices = new();
+    private readonly Dictionary<ulong, int> _liveResumes = new();
     private readonly ChoiceBroker _broker = new();
     internal ChoiceBroker Broker => _broker;
     private IDisposable? _selectorScope;
@@ -83,6 +84,12 @@ internal sealed class ReplayController
     public bool Finished { get; private set; }
 
     public ReplayStep? Current => Cursor < Script.Steps.Count ? Script.Steps[Cursor] : null;
+
+    /// <summary>True while this replay drives its run (see <see cref="PlaybackStatus.IsReplaying"/>).</summary>
+    internal bool IsDrivingRun => !_stopped && !Finished;
+
+    /// <summary>Index of the last tape record the replay performed, or -1 before the first.</summary>
+    internal int LastPerformedRecordIndex => Cursor > 0 ? Script.Steps[Cursor - 1].Record.Index : -1;
 
     public int CurrentDecision => Current?.Number ?? Script.DecisionCount;
 
@@ -215,7 +222,9 @@ internal sealed class ReplayController
     public void TakeOver()
     {
         if (!CanTakeOver || _stopped) return;
+        int last = LastPerformedRecordIndex;
         Stop("you took over; the run is yours (it is not saved)");
+        PlaybackStatus.RaiseHandedOff(TapePath, last, "the player took over");
     }
 
     /// <summary>
@@ -430,7 +439,12 @@ internal sealed class ReplayController
         // An action paused for a player choice goes through the executor again when it resumes
         // (GameAction.Execute from ReadyToResumeExecuting). It is not a new action: counting it would shift every
         // later check by one (seen on 0HMKWXD21573 after a teammate's resume).
-        if (action.State == MegaCrit.Sts2.Core.Entities.Actions.GameActionState.ReadyToResumeExecuting) return;
+        if (action.State == MegaCrit.Sts2.Core.Entities.Actions.GameActionState.ReadyToResumeExecuting)
+        {
+            _liveResumes[action.OwnerId] = _liveResumes.GetValueOrDefault(action.OwnerId) + 1;
+            Wake();
+            return;
+        }
         _observedActions.Add(name);
         _observedOwners.Add(action.OwnerId);
         Wake();
@@ -506,6 +520,9 @@ internal sealed class ReplayController
             Log.Flush();
             Changed?.Invoke();
             ReportToCheck();
+            // A single-player in-progress tape ends where the saved run would resume: the player plays on from here.
+            if (!CheckMode && !Script.IsCoop && Script.ResumePoint != null)
+                PlaybackStatus.RaiseHandedOff(TapePath, LastPerformedRecordIndex, "the in-progress tape ended at its resume point");
         }
     }
 
@@ -1047,7 +1064,7 @@ internal sealed class ReplayController
             case ActionRecord action:
                 return await TeammateActionAsync(step, action, host);
             case ChoiceRecord choice:
-                return TeammateChoice(step, choice, host);
+                return await TeammateChoiceAsync(step, choice, host);
             case AuxRecord { AuxType: AuxRecord.ActionResumed } resume:
             {
                 Waiting = $"Waiting for {PlayerLabel(resume.Owner)}'s action to pause for their choice";
@@ -1129,6 +1146,7 @@ internal sealed class ReplayController
             Diverge(step, record.TypeName, "combat never returned to the players' turn");
             return false;
         }
+        await WaitForEarlierResumesAsync(step);
         Log.Line($"#{record.Index} step {step.Number}: {who}: {action}");
         host.Deliver(new RequestEnqueueActionMessage
         {
@@ -1141,19 +1159,58 @@ internal sealed class ReplayController
     }
 
     /// <summary>
-    /// A teammate's choice, as their <c>PlayerChoiceMessage</c>. The game numbers each player's choices from 0 and so
-    /// does the tape, but a resumed save starts again at 0 on the tape while the replay, which never reloaded, keeps
-    /// counting. Each player reserves exactly one ID per choice they make, so the live ID is the number of that
-    /// player's choices handed over so far.
+    /// Waits until every action resume the tape records before this step has run in the game. A player's action paused
+    /// for a choice runs again only after the choice and a resume request; another player's action delivered meanwhile
+    /// can run first, which the recording did not do (743C77T9VBXN from the joiner's side: the host's Strike ran before
+    /// the joiner's Survivor finished, and the state checksum differed). Counted per player from the game's own resumed
+    /// actions; it does not wait for resumes that never come (logged).
     /// </summary>
-    private bool TeammateChoice(ReplayStep step, ChoiceRecord record, ReplayHostService host)
+    private async Task WaitForEarlierResumesAsync(ReplayStep step)
+    {
+        var expected = new Dictionary<ulong, int>();
+        for (int i = 0; i < Cursor && i < Script.Steps.Count; i++)
+        {
+            var s = Script.Steps[i];
+            if (s.Role is StepRole.Discarded or StepRole.ResumeEcho) continue;
+            if (s.Record is AuxRecord { AuxType: AuxRecord.ActionResumed } r)
+                expected[r.Owner] = expected.GetValueOrDefault(r.Owner) + 1;
+        }
+        bool Done() => expected.All(e => _liveResumes.GetValueOrDefault(e.Key) >= e.Value);
+        if (Done()) return;
+        if (!await WaitUntilAsync(Done, 5))
+            Log.Line($"#{step.Record.Index}: an earlier recorded action resume has not run in the game; going on.");
+    }
+
+    /// <summary>
+    /// A teammate's choice, as their <c>PlayerChoiceMessage</c>. The ID is the one the game reserved for it. A tape's IDs
+    /// cannot be used: a resumed save starts again at 0 on the tape while the replay, which never reloaded, keeps
+    /// counting. Nor can the recorded choices be counted: the game also reserves an ID for a choice it settles by itself
+    /// (<c>CardSelectCmd.FromHand</c> with no more cards than must be picked, as Survivor with one card left), which no
+    /// tape records (743C77T9VBXN). So the replay waits until the game has reserved an ID for this player that has not
+    /// been answered yet and answers the latest one; if none comes, it falls back to the count of answered choices.
+    /// </summary>
+    private async Task<bool> TeammateChoiceAsync(ReplayStep step, ChoiceRecord record, ReplayHostService host)
     {
         if (!_choices.TryGetValue(record.Index, out var decoded) || !decoded.Ok)
         {
             Diverge(step, "choice", $"payload does not decode in this build: {decoded?.Error}");
             return false;
         }
-        uint id = _teammateChoices.GetValueOrDefault(record.Owner);
+        uint next = _teammateChoices.GetValueOrDefault(record.Owner);
+        uint Reserved()
+        {
+            var state = RunManager.Instance.DebugOnlyGetState();
+            var player = state?.GetPlayer(record.Owner);
+            if (state == null || player == null) return 0;
+            int slot = state.GetPlayerSlotIndex(player);
+            var ids = RunManager.Instance.PlayerChoiceSynchronizer.ChoiceIds;
+            return slot >= 0 && slot < ids.Count ? ids[slot] : 0;
+        }
+        await WaitUntilAsync(() => Reserved() > next, 3);
+        uint reserved = Reserved();
+        uint id = reserved > next ? reserved - 1 : next;
+        if (reserved > next + 1)
+            Log.Line($"#{record.Index}: the game reserved {reserved - next - 1} choice ID(s) of {PlayerLabel(record.Owner)} that it settled by itself.");
         _teammateChoices[record.Owner] = id + 1;
         Log.Line($"#{record.Index} step {step.Number}: {PlayerLabel(record.Owner)} chooses {Summarize(decoded.Result!.Value)} (choice {id}, recorded as {record.ChoiceId})");
         host.Deliver(new PlayerChoiceMessage { choiceId = id, result = decoded.Result!.Value }, record.Owner);

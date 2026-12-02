@@ -167,6 +167,18 @@ purchases labelled player 0) and Spire Codex co-op journals.
    (exact in single player; the union in co-op). ULVJWWA3VLAL predates E9 and its union has every Fool epoch, so it
    still diverges at Neow without help.
 
+   **First tape with per-player unlocks (confirmed, 2026-12-01, 743C77T9VBXN).** A 2-player test run (host Ironclad
+   with all 66 epochs, joiner Silent with 21: no character bundles 2-7, Colorless 2-5, Relic 2-5 or Potion 2), saved
+   and quit at floor 11. Both sides' tapes record E9 for both players (66 and 21). With 0.9.10 both replay to the
+   resume point with every boundary and all 138 state checksums matching, so each player's card offers came from that
+   player's own unlocks. Two replayer bugs showed up first and are fixed in 0.9.10:
+   - A teammate's choice used the count of recorded choices as its ID, but the game also reserves an ID for a choice
+     it settles by itself (`CardSelectCmd.FromHand` when no more cards are in hand than must be picked: Survivor with
+     one card left), which no tape records; every later choice of that player was answered with the wrong ID and the
+     action never finished. The replay now answers the ID the game reserved.
+   - A teammate's action could run before the local player's action resumed after a choice (host's Strike before the
+     joiner's Survivor finished); the replay now waits for every resume the tape records before the step.
+
    **Re-creating ULVJWWA3VLAL (2026-11-30, 0.7.9 to 0.7.12).** The idea: replay the old tape with each player's unlocks
    worked out, with Cairn Recorder (E9 build) recording the replay (`record_unsaved_runs`), and keep that tape as the
    run's recording. A recorded replay is a faithful copy: the re-recording of the single-player 0VSKKWZQY9D2 matches

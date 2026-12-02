@@ -74,6 +74,11 @@ public sealed class PreambleInfo
     /// only the run's merged unlock state, which in co-op is the union of every player's.
     /// </summary>
     public Dictionary<ulong, PlayerUnlockInfo> PlayerUnlocks { get; init; } = new();
+    /// <summary>
+    /// Set on a branched tape: the replayed tape its first records were copied from (preamble key 21, header key 121;
+    /// an extension). See <see cref="TapeBranch"/>.
+    /// </summary>
+    public BranchInfo? BranchedFrom { get; init; }
 }
 
 /// <summary>
@@ -124,7 +129,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -167,6 +172,8 @@ public static class TapeRecords
         if (p.FirstRunProfile) map.Add(14, true);
         // Key 20, an extension: each player's own unlocks, keyed by net ID.
         if (p.PlayerUnlocks.Count > 0) map.Add(20, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
+        // Key 21, an extension: the tape this one branched from.
+        if (p.BranchedFrom != null) map.Add(21, p.BranchedFrom.ToCbor());
         return map;
     }
 
@@ -190,6 +197,7 @@ public static class TapeRecords
         UnseenEncounters = raw.Strings(13),
         FirstRunProfile = raw.Bool(14) ?? false,
         PlayerUnlocks = PlayerUnlockInfo.MapFromCbor(raw.Map(20)),
+        BranchedFrom = BranchInfo.FromCbor(raw.Map(21)),
     };
 
     public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };

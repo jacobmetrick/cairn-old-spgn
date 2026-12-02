@@ -4,7 +4,7 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/CairnRecorder.Tests`, 56 passing, built against v0.114.0 and v0.111.0)
+## Confirmed by tests (`tests/CairnRecorder.Tests`, 87 passing, built against v0.114.0; the v0.111.0 build was not rebuilt for 0.2.0)
 - In-progress tapes (result 3, resume anchor 9.8) parse with a valid CRC, keep every record, put the resume point at
   the last room entry (the echoed one after a resume), and `ReplayScript` discards everything after it
   (`InProgressTests`). The joiner's unfinished A9AG619MXV6L co-op journal and the records of every real tape in
@@ -22,6 +22,12 @@ This recorder was written from those descriptions and from the tapes themselves.
   through the reader, and a `RewardSelectedMessage` serialized by the game's `PacketWriter` (v0.114.0) and stored in a
   kind-13 record deserializes back into the game's message (`CoopTests`). Records written without the extensions
   keep Spirebird's key layout (`CoopTests.RecordsWithoutTheNewArgumentsKeepTheirOldKeys`).
+- Branched tapes ("Replays and branched tapes"): the copied records are the source's bytes, the source is not changed,
+  anchors go on after the highest one since the last session record, an in-progress tape's undone tail is left out,
+  preamble key 21 becomes header key 121, and the player's records after the prefix make a valid tape that a replayer
+  reads as one run (`BranchTests`, including branching every real tape in `tapes/` at four points). The decision to
+  record or not, and the reflection link to Cairn Playback's `PlaybackStatus` (read against a stand-in type of the same
+  shape), are tested in `ReplayAwarenessTests`.
 - Every record kind the recorder writes reads back through the reader library (`src/Spgn`, copied from `spgn-replay`)
   as its typed record, with a valid CRC (`TapeRoundTripTests`).
 - The CBOR encoder reproduces all four Spirebird tapes in `tapes/` **byte for byte**: 4,878 records plus the
@@ -45,6 +51,9 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 - This recorder has recorded real runs on v0.113, two of them co-op before the co-op extensions
   (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`, the folder before the rename), and one co-op run on v0.114.0.
 - No recorded tape has been loaded in the `spgn-replay` mod.
+- Nothing about replays and hand-offs has run in the game: that `RunStarted` already sees `IsReplaying` true, that
+  the hand-off event arrives on the game thread, that `Type.GetType` or the loaded-assembly scan finds Cairn Playback,
+  and that the branched run keeps recording after Take over.
 
 ## Body records
 
@@ -120,7 +129,7 @@ as teammate ShopBuy records already were; a replayer that drives one player must
 
 ## Header
 
-Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). Key 6 (and preamble key 6) is `["cairn-recorder", "0.1.0"]`.
+Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.2.0"`.
 Tapes written before the rename (up to commit c617d78, including the three co-op test tapes) say `["spgn-recorder", "0.1.0"]`;
 both names mean this recorder. Spirebird writes `["spirebird-recorder", <version>]`. The numbers this recorder adds
 (record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys, per-player unlocks) are its own
@@ -177,7 +186,7 @@ whether a run was custom. Readers that do not know key 7 ignore it.
 - The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.
 - Rollbacks and discarded decisions are counted (above) where Spirebird writes 0.
 - Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
-- Runs that do not save (for example replays started by Cairn Playback) are not recorded unless `record_unsaved_runs` is on.
+- Runs that do not save are not recorded unless `record_unsaved_runs` is on. A Cairn Playback replay is never recorded, whatever that setting says; a run it hands over is recorded as a branched tape (below).
 - Combat-state dumps are off by default.
 - In-progress tapes (result 3, integrity key 9.8), which Spirebird does not write.
 - The co-op extensions ("Co-op" above): kind 13, owner keys on RewardClaim (9), ShopBuy (8) and RestOption (5),
@@ -193,6 +202,7 @@ before the rename stay in `spgn-recorder\tapes`.
 - `journals/<SEED>_<CHARACTER>_<GameMode>_<Ascension>_<game version>.journal`: live journal, concatenated CBOR records, flushed per record.
 - `tapes/<SEED>_<yyyyMMddTHHmmssZ>_<victory|defeat|abandoned>.spgn`: finished tapes. Each is parsed back before the journal is deleted.
 - `tapes/<journal name>_inprogress.spgn`: the tape of a run still in progress (above), removed when the run is finalized.
+- `journals/<journal key>_branch_<yyyyMMddTHHmmssZ>.journal`: the journal of a run a replay handed over (below). Its in-progress tape is named after it the same way.
 - `failed/`: journals that could not be finalized (kept, never deleted).
 - `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30), `write_in_progress_tapes` (true).
 
@@ -204,6 +214,8 @@ before the rename stay in `spgn-recorder\tapes`.
 - **Resume:** a session record, then the run-start boundary. A resumed run with no journal starts a new journal marked incomplete.
 - **Run end** (victory, defeat, abandon): run-end boundary, then the journal is turned into a tape off the game thread
   and the in-progress tape is removed.
+- **Replay** (Cairn Playback): nothing is written, and existing journals and in-progress tapes are left as they are.
+- **Hand-off** (the replay ends, the player plays on): a branched journal starts with the replayed records (below).
 - **Launch:** journals untouched for `stale_journal_days` are finalized as abandoned and incomplete.
 
 ## Game versions
@@ -242,3 +254,49 @@ player's card pools: for example the Fool's pool drops its Fool2/5/7 epoch cards
 A replay that uses the wrong unlocks gets different card offers (seen in the game: a Scroll Boxes bundle came out
 Ki Whip instead of Ki Hop). The unlocks do not change during a run; the session record repeats them so a reader of a
 resumed journal can check them.
+
+## Replays and branched tapes (extension)
+
+**While a replay runs, nothing is written.** Cairn Playback 0.9.10 exposes `CairnPlayback.PlaybackStatus`, which the
+recorder reads by reflection (no reference to that mod; without it the recorder behaves as before):
+`IsReplaying` (true from before the replayed run starts until the replay stops, finishes or hands off) and the event
+`HandedOff(tape path, index of the last record the replay performed, reason)`, raised after `IsReplaying` turns false.
+When a run starts with `IsReplaying` true, the recorder opens no journal and writes no in-progress or final tape.
+This matters even though replays run with `shouldSave: false` (and so were already skipped by default): with
+`record_unsaved_runs` on, a replay of a saved run has the same journal key (seed, character, mode, ascension, version)
+as the real run, and starting a session would have finalized the real run's journal as abandoned and rewritten its
+in-progress tape. Confirmed: the contract, from Cairn Playback's source (`PlaybackStatus.cs`, `ReplayController.cs`).
+
+**When the replay hands the run over, the rest is recorded as a new run that starts with the replayed tape.** That is
+when the player presses Take over (single player), or a single-player in-progress tape's replay reaches its resume
+point. Co-op replays never hand off.
+- **Journal:** `journals/<journal key>_branch_<UTC time>.journal`, so the original run's journal and in-progress tape
+  are never touched. Before recording goes on, it gets the replayed tape's records 0 to the performed index, copied
+  byte for byte from Cairn Playback's copy of the tape (the original file is not read or changed), except:
+  - The preamble gains **key 21** = where the tape came from: 1 = source file name, 2 = source CRC-32C as stored in its
+    last four bytes, 3 = index of the last record copied, 4 = index of the last record the replay reported performed,
+    5 = the replayer's reason, 6 = branch time (Unix seconds). The header copies it to **key 121**. A branch of a
+    branch keeps only the latest source.
+  - Records at the end of that range that `ReplayScript` marks discarded are left out. The replay never performed them;
+    at the end of an in-progress tape Cairn Playback reports the tape's last record as performed, which includes the
+    tail after the resume point.
+  - A source with no preamble record gets the preamble of the live run (marked resumed), and a fault record says so. A
+    source that is not an `.spgn` tape (a Spire Codex journal) contributes no records: the journal starts with the live
+    preamble, an ID table and a fault record, and the tape is incomplete.
+- **No boundary or session record is written at the hand-off.** The game does not reload anything, so the records
+  before it stay valid; a session record would make `ReplayScript` discard the room so far.
+- **Anchors** go on from the highest anchor since the copied records' last session record.
+- **Afterwards** the branched run records like any run: the in-progress tape is written at once and after each room
+  entry, and the final tape (usual name, new time) when the run ends. A source that was marked incomplete, or failed
+  its CRC, makes the branched tape incomplete.
+- **Quit without ending:** the replayed run is not saved (Cairn Playback sets it up with `shouldSave: false`), so it
+  cannot be resumed. On `RunManager.CleanUp` the branched journal is finalized at once as abandoned instead of being
+  kept for a resume.
+- **If the player stops the replay without a hand-off, nothing is written.**
+
+Inferred, not confirmed in the game:
+- Taking over mid-room loses the room's pending context: a card reward, card removal or shop purchase that the replay
+  opened and the player completes is recorded without its reward-claim or shop-buy record (the aux records still
+  appear). The context lives in game objects the tape cannot rebuild; it is cleared at the next room boundary.
+- The game state at the hand-off is exactly what the copied records produced. That holds when the replay had no
+  divergence; after a divergence the copied records describe the tape's run, not the one the player continues.

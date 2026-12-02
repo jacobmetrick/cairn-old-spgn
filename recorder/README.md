@@ -6,7 +6,7 @@ It was called SPGN Recorder (mod ID `SpgnRecorder`, folder `%APPDATA%\SlayTheSpi
 launch after the rename copies that folder's settings and unfinished-run journals and leaves the folder and its tapes
 as they were.
 
-Status: 0.1.0, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
+Status: 0.2.0, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
 In co-op, one player's tape also records the teammate's decisions, rewards, purchases and state (see "Co-op" in
 docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checked on one recorded v0.114.0 run, from the host's side.
 
@@ -19,6 +19,10 @@ docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checke
    rewritten at each room entry and on save and quit, and removed when the final tape is written.
 3. Replay a tape with Cairn Playback (formerly SPGN Replay); its README says which folders it lists. SPGN Replay 0.1.0
    listed only `%APPDATA%\SlayTheSpire2\spgn-replay\tapes` and Spirebird's outbox, so with that version copy the tape there.
+
+While Cairn Playback (0.9.10 or later) replays a run, nothing is recorded. If you press Take over, or an in-progress
+tape's replay reaches its resume point, the rest of the run is recorded as a new tape that starts with the replayed
+tape's records up to that point (see "Replays and branched tapes" in docs/FORMAT.md). The replayed tape is never changed.
 
 If Spirebird Stats is also loaded, both mods record; the log says so. This mod never writes to Spirebird's folders.
 Settings are in `%APPDATA%\SlayTheSpire2\cairn-recorder\config.json`.

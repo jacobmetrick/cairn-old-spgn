@@ -40,6 +40,8 @@ internal sealed class RecordingSession
     private readonly JournalWriter _journal;
     private readonly PacketWriter _packet = new();
     private readonly bool _startedIncomplete;
+    // Started from a replay's hand-off: the run is not saved, so it can never be resumed.
+    private readonly bool _branched;
     private long _anchor;
     private bool _disarmed;
     private bool _ended;
@@ -66,16 +68,43 @@ internal sealed class RecordingSession
 
     private sealed record PendingShopBuy(MerchantEntry Entry, ShopEntryKind Kind, int Slot, string? Model, int Price, bool? Upgraded);
 
-    private RecordingSession(RunState state, JournalWriter journal, bool startedIncomplete)
+    private RecordingSession(RunState state, JournalWriter journal, bool startedIncomplete, bool branched = false)
     {
         _state = state;
         _journal = journal;
         _startedIncomplete = startedIncomplete;
+        _branched = branched;
     }
 
     public string JournalPath => _journal.Path;
 
     // ------------------------------------------------------------------ lifecycle
+
+    // Cairn Playback's status, found by reflection (null while that mod is not loaded).
+    private static PlaybackLink? _playback;
+    private static readonly Action<string, int, string> HandOffHandler = OnHandedOff;
+    // The run a replay drives, seen at its start; a hand-off branches a recording from it. Game thread only.
+    private static RunState? _replayedRun;
+
+    /// <summary>Looks for Cairn Playback once per call until found, and listens for its hand-offs.</summary>
+    internal static void LinkPlayback()
+    {
+        if (_playback != null) return;
+        try
+        {
+            var link = PlaybackLink.For(PlaybackLink.Locate());
+            if (link == null) return;
+            _playback = link;
+            bool listening = link.Subscribe(HandOffHandler);
+            ModEntry.Log(listening
+                ? "Cairn Playback found: replays are not recorded, and a run a replay hands over is recorded as a branch of its tape."
+                : "Cairn Playback found without hand-off support: replays are not recorded.");
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read Cairn Playback's status (recording is unaffected): {ex.Message}");
+        }
+    }
 
     public static void OnRunStarted(RunState state)
     {
@@ -86,12 +115,22 @@ internal sealed class RecordingSession
                 ModEntry.Log("A new run started while a session was open; closing the old journal for resume.");
                 Current.CloseForResume();
             }
+            _replayedRun = null;
+            LinkPlayback();
             var config = RecorderConfig.Current;
-            if (!config.Enabled) return;
-            if (!RunManager.Instance.ShouldSave && !config.RecordUnsavedRuns)
+            switch (RecordingPolicy.OnRunStarted(config.Enabled, _playback?.IsReplaying, RunManager.Instance.ShouldSave, config.RecordUnsavedRuns))
             {
-                ModEntry.Log("This run does not save (for example a replay), so it is not recorded.");
-                return;
+                case RecordDecision.Disabled:
+                    return;
+                case RecordDecision.Replay:
+                    // Nothing is written: no journal, no in-progress tape, and existing ones (the same seed and
+                    // character as the replayed run) are neither finalized nor rewritten.
+                    _replayedRun = state;
+                    ModEntry.Log("Cairn Playback is replaying this run, so it is not recorded.");
+                    return;
+                case RecordDecision.Unsaved:
+                    ModEntry.Log("This run does not save, so it is not recorded.");
+                    return;
             }
             WarnIfSpirebirdLoaded();
             Current = Start(state);
@@ -101,6 +140,89 @@ internal sealed class RecordingSession
             ModEntry.LogError($"Could not start recording; the run is unaffected. {ex}");
             Current = null;
         }
+    }
+
+    /// <summary>Called before <c>RunManager.CleanUp</c>: the run, recorded or replayed, is torn down.</summary>
+    public static void OnRunCleanUp()
+    {
+        _replayedRun = null;
+        Current?.CloseForResume();
+    }
+
+    /// <summary>
+    /// Cairn Playback handed the replayed run to the player. The player's play is recorded as a new run whose tape
+    /// starts with the replayed tape's records up to the hand-off (see <see cref="TapeBranch"/>).
+    /// </summary>
+    private static void OnHandedOff(string tapePath, int lastRecordIndex, string reason)
+    {
+        try
+        {
+            var state = _replayedRun;
+            _replayedRun = null;
+            if (!RecordingPolicy.BranchOnHandOff(RecorderConfig.Current.Enabled, state != null, Current != null))
+            {
+                ModEntry.Log($"A replay handed over its run ({reason}); not recorded" +
+                             (Current != null ? " because a recording is already open." : "."));
+                return;
+            }
+            Current = StartBranch(state!, tapePath, lastRecordIndex, reason);
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not start recording the handed-over run; the run is unaffected. {ex}");
+            Current = null;
+        }
+    }
+
+    private static RecordingSession StartBranch(RunState state, string tapePath, int lastRecordIndex, string reason)
+    {
+        Directory.CreateDirectory(RecorderPaths.Journals);
+        var now = DateTimeOffset.UtcNow;
+        // A key of its own: the original run's journal and in-progress tape (same seed and character) stay untouched.
+        string path = Path.Combine(RecorderPaths.Journals, $"{JournalKey(state)}_branch_{now:yyyyMMdd'T'HHmmss'Z'}.journal");
+        for (int i = 2; File.Exists(path); i++)
+            path = Path.Combine(RecorderPaths.Journals, $"{JournalKey(state)}_branch_{now:yyyyMMdd'T'HHmmss'Z'}_{i}.journal");
+        string sourceName = Path.GetFileName(tapePath);
+        var fallback = GameFacts.Preamble(state, resumed: true);
+        TapePrefix prefix;
+        string? sourceProblem = null;
+        try
+        {
+            prefix = TapeBranch.FromTape(File.ReadAllBytes(tapePath), sourceName, lastRecordIndex, reason, now.ToUnixTimeSeconds(), fallback);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException or UnauthorizedAccessException
+                                       or InvalidCastException or ArgumentException or IndexOutOfRangeException)
+        {
+            // A Spire Codex journal, or a tape that cannot be read: the branch starts at the hand-off.
+            sourceProblem = ex.Message;
+            prefix = TapeBranch.Empty(sourceName, lastRecordIndex, reason, now.ToUnixTimeSeconds(), fallback);
+        }
+        // The prefix goes to disk before the journal writer opens the file for appending.
+        using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        {
+            foreach (byte[] record in prefix.Records) file.Write(record);
+            file.Flush(flushToDisk: true);
+        }
+
+        var session = new RecordingSession(state, new JournalWriter(path), prefix.SourceIncomplete, branched: true)
+        {
+            _anchor = prefix.LastAnchor,
+        };
+        if (sourceProblem != null)
+        {
+            session.Emit(TapeRecords.NetIdTable(session.NextAnchor(), GameFacts.NetIdTableText()));
+            session.Emit(TapeRecords.Fault(session.NextAnchor(), $"branched from {sourceName}, which could not be read as a tape ({sourceProblem}); the run before the hand-off is missing"));
+        }
+        else if (!prefix.HasSourcePreamble)
+        {
+            session.Emit(TapeRecords.Fault(session.NextAnchor(), $"branched from {sourceName}, which has no preamble record; the preamble describes the run at the hand-off"));
+        }
+        session.Subscribe();
+        session.ScheduleInProgressTape();
+        ModEntry.Log($"Recording the handed-over run as a branch of {sourceName}: {Path.GetFileName(path)} starts with " +
+                     $"{prefix.Records.Count} record(s) copied up to record #{prefix.Branch.LastCopiedIndex}" +
+                     (prefix.DroppedTail > 0 ? $" ({prefix.DroppedTail} discarded record(s) after it left out)" : "") + ".");
+        return session;
     }
 
     private static void WarnIfSpirebirdLoaded()
@@ -268,6 +390,14 @@ internal sealed class RecordingSession
     public void CloseForResume()
     {
         if (_ended) return;
+        bool resumable = true;
+        try { resumable = !_branched || RunManager.Instance.ShouldSave; }
+        catch { /* keep the journal, as for any run */ }
+        if (!resumable)
+        {
+            CloseUnresumable();
+            return;
+        }
         _ended = true;
         Unsubscribe();
         if (Current == this) Current = null;
@@ -284,7 +414,37 @@ internal sealed class RecordingSession
         ModEntry.Log($"Run closed without ending; {Path.GetFileName(journal.Path)} is kept for resume.");
     }
 
-    internal sealed record RunEndInfo(TapeResult Result, int Floor, int Score, int Act, int Faults, bool Incomplete);
+    /// <summary>
+    /// A branched run left without ending (quit to the menu): the game did not save it, so there is nothing to resume.
+    /// Its tape is finalized now as abandoned instead of waiting for the stale-journal sweep.
+    /// </summary>
+    private void CloseUnresumable()
+    {
+        _ended = true;
+        Unsubscribe();
+        if (Current == this) Current = null;
+        var end = new RunEndInfo(TapeResult.Abandoned, _state.TotalFloor, 0, _state.CurrentActIndex, _faults,
+            _disarmed || _startedIncomplete || _journal.Degraded, HasRunEnd: false);
+        var journal = _journal;
+        Task.Run(() =>
+        {
+            try
+            {
+                journal.Drain(TimeSpan.FromSeconds(30));
+                bool degraded = journal.Degraded;
+                journal.Dispose();
+                FinalizeJournalFile(journal.Path, end with { Incomplete = end.Incomplete || degraded });
+            }
+            catch (Exception ex)
+            {
+                ModEntry.LogError($"Finalizing {Path.GetFileName(journal.Path)} failed; the journal is kept. {ex}");
+            }
+        });
+        ModEntry.Log($"The handed-over run was left without ending and is not saved; finalizing {Path.GetFileName(journal.Path)} as abandoned.");
+    }
+
+    /// <param name="HasRunEnd">False when the run is finalized without a run-end boundary on purpose (an unsaved branched run left early).</param>
+    internal sealed record RunEndInfo(TapeResult Result, int Floor, int Score, int Act, int Faults, bool Incomplete, bool HasRunEnd = true);
 
     internal readonly record struct SerializableRunScore(int Score, int? Floor, int? Act);
 
@@ -314,7 +474,7 @@ internal sealed class RecordingSession
         }
         var (bytes, tape) = TapeBuilder.FromJournal(journal, summary =>
         {
-            bool missingRunEnd = endInfo != null && !summary.HasRunEnd;
+            bool missingRunEnd = endInfo is { HasRunEnd: true } && !summary.HasRunEnd;
             if (missingRunEnd) ModEntry.LogError($"{Path.GetFileName(journalPath)} ended without a run-end boundary; the tape is marked incomplete.");
             return new FinalizeInfo
             {

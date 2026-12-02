@@ -66,6 +66,8 @@ public static class TapeBuilder
         map.AddIf(107, f.Autoslay);
         // Key 120, an extension: each player's own unlocks, keyed by net ID (preamble key 20).
         if (p.PlayerUnlocks.Count > 0) map.Add(120, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
+        // Key 121, an extension: the replayed tape this one branched from (preamble key 21).
+        if (p.BranchedFrom != null) map.Add(121, p.BranchedFrom.ToCbor());
         return map;
     }
 

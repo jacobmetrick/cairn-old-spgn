@@ -61,7 +61,7 @@ internal static class RunCleanUpPatch
     // A prefix, so the session unsubscribes before cleanup tears down combat and fires its events.
     private static void Prefix()
     {
-        try { RecordingSession.Current?.CloseForResume(); }
+        try { RecordingSession.OnRunCleanUp(); }
         catch (Exception ex) { ModEntry.LogError($"Cleanup hook failed (game unaffected): {ex}"); }
     }
 }

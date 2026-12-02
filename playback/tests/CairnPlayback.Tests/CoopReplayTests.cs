@@ -288,6 +288,35 @@ public class CoopReplayTests
         }, sent);
     }
 
+    /// <summary>
+    /// UKZK8EKNGQ67 (co-op Blitz, 2026-12-01): the host's Blitz card-rewards purchase is written after the two card
+    /// rewards it offered, on both tapes (on the joiner's, after the host's reward messages). From every seat that
+    /// drives it (the host's own view, and the host as the recording player watched from the joiner's seat), the
+    /// purchase comes first, ahead of every choice, message and claim of the host's that it led to.
+    /// </summary>
+    [Theory]
+    [InlineData("host", false)]
+    [InlineData("host", true)]
+    [InlineData("joiner", true)]
+    public void BlitzCardRewardsPurchaseComesBeforeItsRewardsFromEverySeat(string side, bool viewHost)
+    {
+        if (Find("UKZK8EKNGQ67", side, "inprogress") is not { } path) return;
+        var tape = SpgnTape.Load(path);
+        ulong host = tape.PlayerIds[0];
+        var script = ReplayScript.Build(tape, viewHost ? host : tape.PlayerIds[1]);
+        var steps = script.Steps.Select(s => s.Record).ToList();
+        int buy = steps.FindIndex(r => ReplayScript.BlitzEntryType(r) == "BlitzMerchantCardRewardsEntry" && ReplayScript.OwnerOf(r) == host);
+        // The host's floor-4 Taunt (an earlier Taunt came from a combat reward).
+        int taunt = steps.FindIndex(r => r is RewardClaimRecord { Model: "CARD.TAUNT" } c && c.Owner == host && c.Index > 300);
+        Assert.InRange(buy, 0, taunt);
+        // Everything of the host's written after the previous purchase (the card transform) now follows this one.
+        int transform = steps.Last(r => ReplayScript.BlitzEntryType(r) == "BlitzMerchantCardTransformEntry" && ReplayScript.OwnerOf(r) == host && r.Index < steps[buy].Index).Index;
+        for (int i = buy - 1; i >= 0 && !ReplayScript.IsBlitzPurchase(steps[i]); i--)
+            Assert.False(ReplayScript.OwnerOf(steps[i]) == host && steps[i].Index > transform && steps[i] is ChoiceRecord or RewardClaimRecord,
+                $"{side}: #{steps[i].Index} {steps[i].Describe()} is still before the purchase");
+        Assert.Equal(StepRole.Input, script.Steps[buy].Role);
+    }
+
     /// <summary>Spirebird's co-op tapes lack teammates' decisions and are refused with a reason.</summary>
     [CoopRunTheory]
     [MemberData(nameof(CairnTapes))]

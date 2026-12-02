@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -64,13 +65,16 @@ internal static class RunSetup
             ? MapGameModeName(name, notes)
             : MapGameMode(source.GameVersion, source.GameModeValue ?? 1, notes);
 
+        var history = FindRunHistory(source.Seed);
         var modifiers = new List<ModifierModel>();
         foreach (string id in source.Modifiers)
         {
             var model = ModelDb.GetByIdOrNull<ModifierModel>(ModelId.Deserialize(id));
             if (model == null)
                 throw new NotSupportedException($"This game has no modifier {id}. Modded modifiers need their mod loaded at the recorded version.");
-            modifiers.Add((ModifierModel)model.ToMutable());
+            var mutable = (ModifierModel)model.ToMutable();
+            ApplyModifierProps(mutable, id, history?.Root, notes);
+            modifiers.Add(mutable);
         }
         var recordedMods = source.Mods.Where(m => !m.IsRunMetadata && !RecordingOnlyMods.Contains(m.Id)).ToList();
         if (recordedMods.Count > 0)
@@ -81,7 +85,7 @@ internal static class RunSetup
         var playerIds = multiplayer ? script.PlayerIds : new[] { SingleplayerNetId };
         var playerUnlocks = RunUnlocks.For(script, playerIds, notes);
 
-        var acts = FindActsInRunHistory(source.Seed, notes);
+        var acts = ActsFromRunHistory(history, notes);
         if (acts == null)
         {
             // The lobby picks the acts from the union of every player's unlocks (StartRunLobby.GetUnlockState).
@@ -173,7 +177,8 @@ internal static class RunSetup
     }
 
     /// <summary>Looks for a run-history file with the tape's seed in every profile, read-only.</summary>
-    private static List<ActModel>? FindActsInRunHistory(string seed, List<string> notes)
+    /// <summary>The game's run-history file for this seed (its name and root object), or null.</summary>
+    private static (string Name, JsonElement Root)? FindRunHistory(string seed)
     {
         foreach (string path in RunHistoryFiles())
         {
@@ -183,23 +188,73 @@ internal static class RunSetup
                 if (!text.Contains($"\"{seed}\"", StringComparison.Ordinal)) continue;
                 using var doc = JsonDocument.Parse(text);
                 if (doc.RootElement.GetProperty("seed").GetString() != seed) continue;
-                var acts = doc.RootElement.GetProperty("acts").EnumerateArray()
-                    .Select(a => ModelDb.GetByIdOrNull<ActModel>(ModelId.Deserialize(a.GetString()!)))
-                    .ToList();
-                if (acts.Any(a => a == null))
-                {
-                    notes.Add($"Act order: {Path.GetFileName(path)} lists an act this build does not have; ignoring it.");
-                    return null;
-                }
-                notes.Add($"Act order from run history {Path.GetFileName(path)}: {string.Join(", ", acts.Select(a => a!.Id))}.");
-                return acts!;
+                return (Path.GetFileName(path), doc.RootElement.Clone());
             }
-            catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
                 // Unreadable or older-format history files are skipped.
             }
         }
         return null;
+    }
+
+    private static List<ActModel>? ActsFromRunHistory((string Name, JsonElement Root)? history, List<string> notes)
+    {
+        if (history is not { } h) return null;
+        try
+        {
+            var acts = h.Root.GetProperty("acts").EnumerateArray()
+                .Select(a => ModelDb.GetByIdOrNull<ActModel>(ModelId.Deserialize(a.GetString()!)))
+                .ToList();
+            if (acts.Any(a => a == null))
+            {
+                notes.Add($"Act order: {h.Name} lists an act this build does not have; ignoring it.");
+                return null;
+            }
+            notes.Add($"Act order from run history {h.Name}: {string.Join(", ", acts.Select(a => a!.Id))}.");
+            return acts!;
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A modifier's saved settings, which the tape does not record: a custom run's "character cards" modifier names the
+    /// character whose cards it adds (confirmed on 25_11_2026_1P: <c>CharacterModel</c> = Regent, in the run-history
+    /// file's <c>modifiers[].props.model_ids</c> only). Those model-ID properties are copied from the run history. A
+    /// modifier that needs one the history cannot give stops the replay with the reason.
+    /// </summary>
+    private static void ApplyModifierProps(ModifierModel modifier, string id, JsonElement? history, List<string> notes)
+    {
+        if (history is { } root && root.TryGetProperty("modifiers", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in list.EnumerateArray())
+            {
+                if (!entry.TryGetProperty("id", out var eid) || eid.GetString() != id) continue;
+                if (!entry.TryGetProperty("props", out var props) || !props.TryGetProperty("model_ids", out var ids)) break;
+                foreach (var prop in ids.EnumerateArray())
+                {
+                    string? name = prop.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    string? value = prop.TryGetProperty("value", out var v) ? v.GetString() : null;
+                    var property = name == null ? null : modifier.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (property?.CanWrite != true || property.PropertyType != typeof(ModelId) || value == null) continue;
+                    property.SetValue(modifier, ModelId.Deserialize(value));
+                    notes.Add($"Modifier {id}: {name} = {value}, from the run history.");
+                }
+                break;
+            }
+        }
+        if (modifier is MegaCrit.Sts2.Core.Models.Modifiers.CharacterCards cards)
+        {
+            try { _ = cards.CharacterModel; }
+            catch (InvalidOperationException)
+            {
+                throw new NotSupportedException($"This custom run's {id} modifier adds another character's cards, and the tape does not say whose. " +
+                    "The game's run-history file for this seed has it; replay on the computer that played the run.");
+            }
+        }
     }
 
     private static IEnumerable<string> RunHistoryFiles()

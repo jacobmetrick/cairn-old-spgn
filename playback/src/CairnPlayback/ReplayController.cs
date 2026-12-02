@@ -1026,6 +1026,24 @@ internal sealed class ReplayController
 
     // ---------------------------------------------------------------- teammates (co-op)
 
+    /// <summary>The next record of this player after the current step, skipping discarded ones.</summary>
+    internal TapeRecord? NextRecordOf(ulong owner) => NextRecordsOf(owner).FirstOrDefault();
+
+    private IEnumerable<TapeRecord> NextRecordsOf(ulong owner)
+    {
+        for (int i = Cursor + 1; i < Script.Steps.Count; i++)
+        {
+            var s = Script.Steps[i];
+            if (s.Role is StepRole.Discarded or StepRole.ResumeEcho) continue;
+            if (ReplayScript.OwnerOf(s.Record) == owner) yield return s.Record;
+        }
+    }
+
+    /// <summary>The card the player takes from the card reward of their next choices, if a card claim follows them.</summary>
+    private string? NextCardClaimModel(ulong owner) =>
+        (NextRecordsOf(owner).SkipWhile(r => r is ChoiceRecord).FirstOrDefault() as RewardClaimRecord) is { Type: RewardType.Card, Skipped: false } claim
+            ? claim.Model : null;
+
     /// <summary>The player's last record before the current step in script order, ignoring discarded ones, or null.</summary>
     internal TapeRecord? PreviousRecordOf(ulong owner)
     {
@@ -1197,6 +1215,11 @@ internal sealed class ReplayController
             return false;
         }
         uint next = _teammateChoices.GetValueOrDefault(record.Owner);
+        // Watching another player: the recording player's card reward they opened and skipped has no claim right
+        // after the choice (see CoopView.OpenCardRewardForChoice), so open it here.
+        if (Script.IsRecordingPlayersAsTeammate(record) && decoded.Result!.Value.type == PlayerChoiceType.Index
+            && NextRecordOf(record.Owner) is not RewardClaimRecord { Type: RewardType.Card, Skipped: false })
+            CoopView.OpenCardRewardForChoice(this, step, host, record.Owner, NextCardClaimModel(record.Owner));
         uint Reserved()
         {
             var state = RunManager.Instance.DebugOnlyGetState();
@@ -1206,11 +1229,16 @@ internal sealed class ReplayController
             var ids = RunManager.Instance.PlayerChoiceSynchronizer.ChoiceIds;
             return slot >= 0 && slot < ids.Count ? ids[slot] : 0;
         }
-        await WaitUntilAsync(() => Reserved() > next, 3);
+        // The recording player's pick from a card reward, watched as a teammate, comes before the claim that opens the
+        // reward (CoopView.RewardClaimAsync): its ID is the one the opening will reserve, not the latest one reserved,
+        // which may be one the game settled by itself (UKZK8EKNGQ67's joiner tape watched as the host, floor 8).
+        bool beforeItsReward = Script.IsRecordingPlayersAsTeammate(record) && decoded.Result!.Value.type == PlayerChoiceType.Index
+            && NextRecordOf(record.Owner) is RewardClaimRecord { Type: RewardType.Card, Skipped: false };
+        if (!beforeItsReward) await WaitUntilAsync(() => Reserved() > next, 3);
         uint reserved = Reserved();
-        uint id = reserved > next ? reserved - 1 : next;
-        if (reserved > next + 1)
-            Log.Line($"#{record.Index}: the game reserved {reserved - next - 1} choice ID(s) of {PlayerLabel(record.Owner)} that it settled by itself.");
+        uint id = beforeItsReward ? Math.Max(reserved, next) : reserved > next ? reserved - 1 : next;
+        if (id > next)
+            Log.Line($"#{record.Index}: the game reserved {id - next} choice ID(s) of {PlayerLabel(record.Owner)} that it settled by itself.");
         _teammateChoices[record.Owner] = id + 1;
         Log.Line($"#{record.Index} step {step.Number}: {PlayerLabel(record.Owner)} chooses {Summarize(decoded.Result!.Value)} (choice {id}, recorded as {record.ChoiceId})");
         host.Deliver(new PlayerChoiceMessage { choiceId = id, result = decoded.Result!.Value }, record.Owner);

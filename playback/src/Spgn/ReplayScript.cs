@@ -199,18 +199,22 @@ public sealed class ReplayScript
     public static List<int> MovePurchasesBeforeTheirEffects(IReadOnlyList<TapeRecord> records, StepRole[] roles, ulong? local = null)
     {
         var order = Enumerable.Range(0, records.Count).ToList();
-        int previous = -1;
-        // On a co-op tape only the recording player's purchases are driven this way (a teammate's arrives as a
-        // message), and only that player's records are its effects.
-        bool Mine(TapeRecord r) => local == null || OwnerOf(r) is not { } o || o == local;
+        var previous = new Dictionary<ulong, int>();
+        // On a co-op tape only purchases the replay drives are moved: the viewed player's, and the recording player's
+        // when another player is viewed (sent as their message). A teammate's purchase arrives as their own message
+        // in recorded order. Only the buyer's own records are its effects.
+        bool Driven(int i) => local == null || OwnerOf(records[i]) is not { } o || o == local || roles[i] == StepRole.Input;
         for (int p = 0; p < order.Count; p++)
         {
             int original = order[p];
-            if (!IsBlitzPurchase(records[original]) || !Mine(records[original])) continue;
-            // Only the records written after the previous purchase can belong to this one.
+            if (!IsBlitzPurchase(records[original]) || !Driven(original)) continue;
+            ulong buyer = OwnerOf(records[original]) ?? 0;
+            bool Same(TapeRecord r) => local == null || OwnerOf(r) is not { } o || o == buyer;
+            // Only the records written after the buyer's previous purchase can belong to this one.
+            int last = previous.GetValueOrDefault(buyer, -1);
             int start = p;
-            while (start > 0 && order[start - 1] > previous && IsPurchaseEffect(records[order[start - 1]]) && Mine(records[order[start - 1]])) start--;
-            previous = original;
+            while (start > 0 && order[start - 1] > last && IsPurchaseEffect(records[order[start - 1]]) && Same(records[order[start - 1]])) start--;
+            previous[buyer] = original;
             if (start == p) continue;
             order.RemoveAt(p);
             order.Insert(start, original);
@@ -221,6 +225,8 @@ public sealed class ReplayScript
     private static bool IsPurchaseEffect(TapeRecord r) => r switch
     {
         RewardClaimRecord or ChoiceRecord or ChecksumRecord or RestOptionRecord => true,
+        // On a joiner's tape the host's reward picks and the purchase itself are the host's messages (UKZK8EKNGQ67).
+        NetMessageRecord { TypeName: "RewardSelectedMessage" or "RewardSetSkippedMessage" or "MerchantEntryPurchasedMessage" } => true,
         AuxRecord { AuxType: AuxRecord.CardSelect or AuxRecord.RewardObtained or AuxRecord.RewardSkipped or AuxRecord.HookAction } => true,
         _ => false,
     };

@@ -16,7 +16,8 @@ internal static class BulkCheck
 {
     public const string Argument = "--cairn-check";
 
-    private static Queue<string>? _queue;
+    private static Queue<(string Path, int? Slot, string Label)>? _queue;
+    private static string _currentLabel = "";
     private static string? _output;
     private static ulong _started;
     private static int _total, _clean;
@@ -41,20 +42,40 @@ internal static class BulkCheck
         {
             if (_output != null || RequestedPaths() is not { Length: > 0 } paths) return;
             var tapes = Expand(paths).ToList();
-            _queue = new Queue<string>(tapes);
+            _queue = new Queue<(string, int?, string)>(tapes);
             _total = tapes.Count;
             _started = Time.GetTicksMsec();
             string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
             Directory.CreateDirectory(dir);
             _output = Path.Combine(dir, $"check-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-            Write($"Cairn Playback check of {tapes.Count} recording(s) from {paths}; fast-forward, every check on.");
+            Write($"Cairn Playback check of {tapes.Select(t => t.Path).Distinct().Count()} recording(s), {tapes.Count} replay(s) (co-op tapes from every player's seat) from {paths}; fast-forward, every check on.");
             Write("result\tsteps\tseconds\trecording\tfirst divergence or reason");
         }
         // Start from a fresh frame: the main menu is still being built.
-        Callable.From(() => TaskHelper.RunSafely(NextAsync())).CallDeferred();
+        Callable.From(() => { TaskHelper.RunSafely(NextAsync()); }).CallDeferred();
     }
 
-    private static IEnumerable<string> Expand(string paths)
+    /// <summary>
+    /// Every recording, and a co-op tape once from each player's seat: first the recording player's, then each
+    /// other player's ("Watch as"), which runs the replay's other path for the recording player's own decisions.
+    /// </summary>
+    private static IEnumerable<(string Path, int? Slot, string Label)> Expand(string paths)
+    {
+        foreach (string file in Files(paths))
+        {
+            yield return (file, null, Path.GetFileName(file));
+            if (!file.EndsWith(".spgn", StringComparison.OrdinalIgnoreCase)) continue;
+            Spgn.SpgnTape? tape = null;
+            try { tape = Spgn.SpgnTape.Load(file); } catch (Exception) { }
+            // Only a tape that says who recorded it can be watched from another seat (not Spirebird's, which is refused).
+            if (tape == null || tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recorder) continue;
+            int recording = tape.SlotOf(recorder);
+            for (int slot = 0; slot < tape.PlayerIds.Count; slot++)
+                if (slot != recording) yield return (file, slot, $"{Path.GetFileName(file)} as player {slot + 1}");
+        }
+    }
+
+    private static IEnumerable<string> Files(string paths)
     {
         foreach (string raw in paths.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -79,15 +100,23 @@ internal static class BulkCheck
             ((SceneTree)Engine.GetMainLoop()).Quit();
             return;
         }
-        string tape = _queue.Dequeue();
+        var (tape, slot, label) = _queue.Dequeue();
+        _currentLabel = label;
         try
         {
             string copy = TapeBrowser.CopyTape(tape);
-            await ReplayController.StartAsync(copy, check: true);
+            await ReplayController.StartAsync(copy, viewSlot: slot, check: true);
         }
         catch (Exception ex)
         {
-            Write($"refused\t-\t-\t{Path.GetFileName(tape)}\t{ex.Message}");
+            Write($"refused\t-\t-\t{label}\t{ex.Message}");
+            // A start that failed after the run was created leaves it set, and every later start would fail with
+            // "State is already set": go back to the main menu, which starts the next tape.
+            if (MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() != null)
+            {
+                Callable.From(() => { TaskHelper.RunSafely(NGame.Instance!.ReturnToMainMenu()); }).CallDeferred();
+                return;
+            }
             await NextAsync();
         }
     }
@@ -99,8 +128,8 @@ internal static class BulkCheck
         string result = c.Finished ? (c.Divergences.Count == 0 ? "clean" : $"{c.Divergences.Count}-divergences") : "stuck";
         if (c.Finished && c.Divergences.Count == 0) _clean++;
         string detail = c.Divergences.Count > 0 ? c.Divergences[0].ToString() : c.Finished ? "" : c.Status;
-        Write($"{result}\t{c.CurrentDecision}/{c.Script.DecisionCount}\t{c.ElapsedSeconds:0.0}\t{Path.GetFileName(c.TapePath)}\t{detail}");
-        Callable.From(() => TaskHelper.RunSafely(NGame.Instance!.ReturnToMainMenu())).CallDeferred();
+        Write($"{result}\t{c.CurrentDecision}/{c.Script.DecisionCount}\t{c.ElapsedSeconds:0.0}\t{_currentLabel}\t{detail}");
+        Callable.From(() => { TaskHelper.RunSafely(NGame.Instance!.ReturnToMainMenu()); }).CallDeferred();
     }
 
     private static void Write(string line)

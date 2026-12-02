@@ -273,3 +273,30 @@ matching. Two replayer bugs showed up on the host's side, both in the recording 
   (the boundary deck checks did not see it; the state checksum at the turn start did). A card reward is now opened
   by the card the tape says was taken from it.
 The joiner's side, where those buys are the teammate's messages, replayed clean before either fix.
+
+## Every tape from every seat (0.9.12, 2026-12-01)
+
+Unattended checks now replay each Cairn co-op tape once per player: as the recording player, then watched as each
+other player. On the four co-op runs (GF3JAA623YPV, 0HMKWXD21573, 743C77T9VBXN, UKZK8EKNGQ67; host and joiner tapes)
+that is 16 replays. On 0.9.11, 13 were clean. The failures all involved the recording player's decisions when they
+are sent as a teammate's messages, or the viewed player's driven from another player's tape.
+
+Confirmed (from the tapes and the replay logs):
+- **A card reward skipped on its own screen has no claim record after its choice.** The skipped claim is written
+  only after the map vote. When the recording player is watched as a teammate, nothing opened that card reward, so
+  the skip's choice ID went to their next choice (743C77T9VBXN's joiner tape, watched as the host: a rest-site Smith
+  got the index result, and the game threw). An index choice of theirs with no card claim right after it now opens
+  their card reward first.
+- **A Blitz card-rewards purchase is written after the rewards it offered, on both sides.** On the joiner's tape, the
+  host's reward picks and the purchase itself also appear as the host's messages before the aux record. The script
+  moved a purchase in front of its effects only for the viewed player. It now does so for every purchase the replay
+  drives (also the recording player's, watched from another seat), over that buyer's records only. It also moves past
+  the buyer's `RewardSelectedMessage`, `RewardSetSkippedMessage` and `MerchantEntryPurchasedMessage` records.
+- **The recording player's card reward is opened by the card taken from it**, as for the local player (0.9.11). With
+  two card rewards from one Blitz purchase, the first on the list is not always the one the player took.
+- **A reward claim sent as a teammate's message completes asynchronously.** The joiner's map vote 30 ms later left
+  floor 8 before Tools of the Trade was in their deck, and the deck checksum differed (UKZK8EKNGQ67's joiner tape,
+  watched as the host). The replay now waits, up to 5 s, until the game marks the reward taken.
+
+Spirebird co-op tapes do not say who recorded them, so they are not expanded into other seats; they are refused once
+with the usual reason.

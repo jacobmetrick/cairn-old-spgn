@@ -20,8 +20,7 @@ namespace CairnPlayback;
 /// <item>The viewed player's event options, shared-event votes and chest openings are on the tape only as that player's
 /// messages. They are performed through the game's screens, as for the recording player.</item>
 /// </list>
-/// Combat is the same for every player. Not supported yet as the recording player's: Crystal Sphere clicks and Blitz
-/// merchant purchases.
+/// Combat is the same for every player.
 /// </summary>
 internal static class CoopView
 {
@@ -236,6 +235,39 @@ internal static class CoopView
     private static readonly Dictionary<ulong, HashSet<int>> SkippedSets = new();
 
     /// <summary>
+    /// Opens the recording player's card reward for an index choice that no card claim follows: a card reward they
+    /// opened and skipped on its own screen. Its skipped claim is recorded only after the map vote, so nothing else
+    /// opens it, and the choice ID it reserves would otherwise go to that player's next choice (743C77T9VBXN watched as
+    /// the host: a rest site Smith got the skip's index result and the game threw). True when one was opened.
+    /// </summary>
+    internal static bool OpenCardRewardForChoice(ReplayController c, ReplayStep step, ReplayHostService host, ulong owner, string? model)
+    {
+        var player = RunManager.Instance.DebugOnlyGetState()?.GetPlayer(owner);
+        if (player == null || CurrentRewardsSet(player) is not { } set) return false;
+        int i = CardRewardIndex(set, model);
+        if (i < 0) return false;
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: {c.PlayerLabel(owner)} opens their card reward (set {set.Id}, reward {i}) for this choice");
+        host.Deliver(new RewardSelectedMessage { setId = set.Id, rewardIndex = i, location = Location }, owner);
+        return true;
+    }
+
+    /// <summary>
+    /// The first unselected card reward in the set, preferring one that offers <paramref name="model"/> (a Blitz
+    /// card-rewards purchase offers two, and the player may take them in either order), or -1.
+    /// </summary>
+    private static int CardRewardIndex(RewardsSet set, string? model)
+    {
+        int first = -1;
+        for (int i = 0; i < set.Rewards.Count; i++)
+        {
+            if (set.Rewards[i] is not CardReward card || card.SuccessfullySelected) continue;
+            if (model != null && card.Cards.Any(x => x.Id.ToString() == model)) return i;
+            if (first < 0) first = i;
+        }
+        return first;
+    }
+
+    /// <summary>
     /// A reward claim, as <c>RewardSelectedMessage</c> for the first unselected reward of its kind in the player's
     /// current set. A skipped reward is the player leaving the set: <c>RewardSetSkippedMessage</c>, once per set. A card
     /// reward recorded right after that player's choice was opened and then picked or skipped on its own screen, so it
@@ -271,6 +303,7 @@ internal static class CoopView
         {
             var set = CurrentRewardsSet(player);
             if (set == null) return -1;
+            if (claim.Type == RewardType.Card) return CardRewardIndex(set, claim.Model);
             for (int i = 0; i < set.Rewards.Count; i++)
                 if (!set.Rewards[i].SuccessfullySelected && UiDriver.Matches(set.Rewards[i], claim.Type, claim.Model)) return i;
             return -1;
@@ -285,7 +318,17 @@ internal static class CoopView
         var current = CurrentRewardsSet(player)!;
         int index = Index();
         c.Log.Line($"#{claim.Index} step {step.Number}: {who} takes {claim.Type} {claim.Model} (set {current.Id}, reward {index})");
+        var reward = current.Rewards[index];
         host.Deliver(new RewardSelectedMessage { setId = current.Id, rewardIndex = index, location = Location }, owner);
+        // The reward is taken asynchronously (a card reward by the choice already sent); let it land before the
+        // player's next input, or a map vote right after can leave the room before the card is in the deck
+        // (UKZK8EKNGQ67's joiner tape watched as the host: floor 8 RoomExit deck checksum).
+        if (claim.Type != RewardType.Card || openedCard)
+        {
+            c.SetWaiting($"Waiting for {who}'s {claim.Type} reward to be taken");
+            if (!await c.WaitUntilAsync(() => reward.SuccessfullySelected, 5))
+                c.Log.Line($"#{claim.Index}: {who}'s {claim.Type} reward was not taken within 5 s; going on.");
+        }
         return true;
     }
 

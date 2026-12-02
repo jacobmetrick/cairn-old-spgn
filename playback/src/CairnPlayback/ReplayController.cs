@@ -370,9 +370,36 @@ internal sealed class ReplayController
     // that comes before CombatEnded, a combat's worth of Rewards RNG early (0VSKKWZQY9D2). So a won combat's end is
     // captured at CombatWon, which this handler sees first; a lost combat has none and is captured at CombatEnded.
     private StateSnapshot? _combatWon;
-    private void OnCombatWon(MegaCrit.Sts2.Core.Rooms.CombatRoom _) => _combatWon = CaptureNow("combat won");
-    private void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom _)
+    private MegaCrit.Sts2.Core.Rooms.CombatRoom? _wonRoom, _endedByFallback;
+    private ulong _wonAt;
+    private void OnCombatWon(MegaCrit.Sts2.Core.Rooms.CombatRoom room)
     {
+        _combatWon = CaptureNow("combat won");
+        _wonRoom = room;
+        _wonAt = Time.GetTicksMsec();
+    }
+    private void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom room)
+    {
+        _wonRoom = null;
+        if (ReferenceEquals(room, _endedByFallback)) { _endedByFallback = null; return; }
+        Observe(BoundaryType.CombatEnd, _combatWon);
+        _combatWon = null;
+    }
+
+    /// <summary>
+    /// A fight an event starts without leaving the event (Battleworn Dummy: <c>EnterCombatWithoutExitingEvent</c>) is won
+    /// (CombatWon, "has won against encounter" in the game log) and the event screen comes back, but CombatEnded is not
+    /// raised in the replay, while the recorders wrote a combat end there (9LJM56441HVB and ER0ZY92QYFGU floor 45/38:
+    /// every state checksum of the fight matched, then the replay waited for the end forever). So while the replay waits
+    /// for a combat end, a combat won a second ago and over since then counts as ended, with the CombatWon snapshot; a
+    /// CombatEnded raised later for that same room is ignored.
+    /// </summary>
+    private void EndWonCombatWithoutEndedEvent()
+    {
+        if (_wonRoom == null || Time.GetTicksMsec() - _wonAt < 1000 || CombatManager.Instance.IsInProgress) return;
+        Log.Line($"Combat won with no CombatEnded from the game ({_wonRoom.Encounter?.Id}); counting its end from the win.");
+        _endedByFallback = _wonRoom;
+        _wonRoom = null;
         Observe(BoundaryType.CombatEnd, _combatWon);
         _combatWon = null;
     }
@@ -641,7 +668,11 @@ internal sealed class ReplayController
         {
             Waiting = $"Waiting for the game to reach {description}";
             Changed?.Invoke();
-            if (!await WaitUntilAsync(() => _observedBoundaries.GetValueOrDefault(type) >= wanted, TimeoutFor(type)))
+            if (!await WaitUntilAsync(() =>
+                {
+                    if (type == BoundaryType.CombatEnd) EndWonCombatWithoutEndedEvent();
+                    return _observedBoundaries.GetValueOrDefault(type) >= wanted;
+                }, TimeoutFor(type)))
             {
                 Diverge(step, description, "the game did not reach this point");
                 return (false, null);
@@ -1013,8 +1044,11 @@ internal sealed class ReplayController
                 Log.Line($"#{s.Record.Index}: started early because choice #{choiceStep.Record.Index} belongs to it.");
                 return true;
             }
-            // A card reward may also be taken before a later skip or map vote; keep looking past actions.
-            if (s.Role == StepRole.Input && s.Record is not ActionRecord) return false;
+            // A card reward may also be taken before a later skip or map vote; keep looking past actions. Any other
+            // input ends the search, but a skipped card reward may still be on screen (below): 0QMW9DE588F4 floor 42
+            // skipped its card reward, then discarded a potion for the next reward, and the skip's claim follows the
+            // map vote.
+            if (s.Role == StepRole.Input && s.Record is not ActionRecord) break;
         }
         // Card rewards that the player skipped are recorded only after the map vote; open one if it is on screen.
         if (!await UiDriver.OpenCardRewardAsync(this)) return false;

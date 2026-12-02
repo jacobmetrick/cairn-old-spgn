@@ -173,3 +173,50 @@ Inferred: a check is bound by the work done in each frame (game logic, the repla
 by game time, which is why x10 was no faster than x4. UndoAndRedo's x25 replays one fight from a saved room with
 `NonInteractiveMode`, so it does far less work per replayed action. Not yet known: what fills a 17 ms frame with no
 rendering; a CPU profile of a check (for example `dotnet-trace`) would show it.
+
+## 5. Checking every v0.114 tape (0.9.12 and 0.9.13, 2026-12-02)
+
+Every v0.114 tape the user had (23, copied into `tapes/v114/`) went through unattended headless checks. Of the 20
+single-player tapes, 16 play to their end with no divergence (GG5MCDR9KWVH counts, but it has no steps: it was
+abandoned at the start). Three more play to their end with only an RNG-counter note (below): 9LJM56441HVB,
+ER0ZY92QYFGU and U8212Q653QEF. One is refused with a reason: the custom run 25_11_2026_1P (below). Of the three co-op
+tapes, 38CBQLMJ31XH and MTL5GLDY9GEF are refused because they do not say who recorded them. The three-player tape
+ULVJWWA3VLAL (spgn-recorder 0.1.0) diverges right after Neow from every seat; not investigated.
+
+Fixed (confirmed by re-running the tapes):
+- **Shop relics that pick cards on pickup** (Gnarled Hammer: three cards; Punch Dagger: one). The deck choice is
+  written before the ShopBuy record, and only a card removal was bought ahead of its choice. Relic buys are now
+  started early too (29NTCMDF6R1Q, 2Q8ER2S6B9XM, 9LJM56441HVB, D6GZXMY4FSE9, F93W0Y8BBTWQ, U8212Q653QEF).
+- **The Future of Potions** offers one option per potion held, all with the key `POTION`. The replay took the first
+  and traded the wrong potion (29DK4U7SKR7L). When several usable options share the key, the recorded index decides.
+- **A card reward skipped on its own screen, then a potion discarded for the next reward** (0QMW9DE588F4 floor 42):
+  the look-ahead for what a choice belongs to stopped at the potion claim and never opened the card reward on screen.
+- **The Battleworn Dummy fight** (an event starts it without leaving the event). In the replay the game raises
+  CombatWon ("has won against encounter" in its log) and returns to the event, but not CombatEnded, where the replay
+  waited for the recorded combat end. Every state checksum of the fight matched (9LJM56441HVB floor 45). A won combat
+  that is over a second later now counts as ended. Both tapes with the event then play to their end.
+- **A custom run's "character cards" modifier** needs the character whose cards it adds. Only the game's run-history
+  file has it (`modifiers[].props.model_ids`, `CharacterModel`); the tape does not. It is read from there; without the
+  file the replay refuses with that reason. The test copy has no such file, so 25_11_2026_1P is refused there.
+- **A start that failed after the run was created** left it set, and every later tape in the check run was refused
+  with "State is already set". The check now goes back to the main menu first.
+
+The game crashed twice in long check runs: after 12 replays in one launch and after about 8. Windows logged an access
+violation in coreclr from the finalizer thread (`GodotObject.Finalize` → `Dispose`), both times mid-replay. Not
+confirmed as the cause, but changed: the replay's scene-tree searches used `Node.GetChildren()`, which allocates a
+Godot array per node that nobody disposed, several whole-tree searches a frame while the replay polls. They now use
+`GetChildCount`/`GetChild`. Afterwards, the co-op folder (20 replays) and all 20 single-player tapes ran in one launch
+each with no crash.
+
+Two slow replays (20 and 42 minutes for tapes that take 2 to 6) were the PC in Modern Standby: the System log's
+Kernel-Power 506/507 events match the stalled steps exactly. Not a replay problem.
+
+Open:
+- At an act boss's CombatEnd (floors 17 and 33) the player's Rewards RNG counter is 11 to 16 lower than recorded
+  (9LJM56441HVB, U8212Q653QEF). Every state checksum after it matches. Inference: the boss's rewards are rolled at a
+  different point than a normal combat's, so the CombatWon snapshot is too early or too late there.
+- ER0ZY92QYFGU: entering the Battleworn Dummy fight the Shuffle counter is 3 higher than recorded; the run still plays
+  to its end.
+- Leaving a room for the map: the map screen sometimes never opens during a replay (a rewards screen whose proceed
+  button is clicked but stays up, or an event or merchant room with no usable proceed). The vote is accepted without
+  it, so a fast-forward now gives up after 3 s instead of 15. Why the map does not open is not known.

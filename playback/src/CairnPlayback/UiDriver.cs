@@ -42,7 +42,11 @@ internal static class UiDriver
         {
             if (!GodotObject.IsInstanceValid(n)) return;
             if (n is T t) found.Add(t);
-            foreach (var child in n.GetChildren()) Walk(child);
+            // Not GetChildren(): it allocates a Godot array per node, which nobody disposes, so every walk (several a
+            // frame while the replay polls) left thousands of finalizable Godot objects for the finalizer thread. Two
+            // long check runs crashed there (access violation in GodotObject.Dispose called from Finalize).
+            int count = n.GetChildCount();
+            for (int i = 0; i < count; i++) Walk(n.GetChild(i));
         }
         if (start != null) Walk(start);
         return found;
@@ -62,7 +66,11 @@ internal static class UiDriver
     public static async Task AdvanceToMapAsync(ReplayController c, Func<bool>? done = null)
     {
         c.SetWaiting("Leaving the room for the map");
-        var deadline = Time.GetTicksMsec() + 15000;
+        // Some rooms never open the map during a replay: a rewards screen whose proceed button is clicked and stays up,
+        // or an event or merchant room with no usable proceed (BHZSEBQ0SHYG, 9LJM56441HVB). The vote is accepted
+        // without the map, so a fast-forward waits 3 s for it instead of 15 (21 votes cost 5 minutes of a check).
+        ulong wait = c.Seeking ? 3000UL : 15000UL;
+        var deadline = Time.GetTicksMsec() + wait;
         while (Time.GetTicksMsec() < deadline)
         {
             if (NMapScreen.Instance?.IsOpen == true) return;
@@ -88,6 +96,10 @@ internal static class UiDriver
             await c.SleepAsync(0.4);
         }
         // The vote is enqueued anyway; the game accepts it without the map screen.
+        var map = NMapScreen.Instance;
+        c.Log.Line($"Leaving the room: no map screen after {wait / 1000} s (map {(map == null ? "none" : $"open {map.IsOpen}, visible {map.IsVisibleInTree()}, traveling {map.IsTraveling}")}; " +
+            $"top overlay {NOverlayStack.Instance?.Peek()?.GetType().Name ?? "none"}; usable proceed buttons {FindAll<NProceedButton>(RunNode).Count(Usable)}; " +
+            $"room {RunManager.Instance.DebugOnlyGetState()?.CurrentRoom?.GetType().Name}).");
     }
 
     // ---------------------------------------------------------------- treasure
@@ -125,7 +137,13 @@ internal static class UiDriver
         {
             var buttons = FindAll<NEventOptionButton>(RunNode).Where(b => GodotObject.IsInstanceValid(b) && b.IsVisibleInTree()).ToList();
             var usable = buttons.Where(b => b.IsEnabled && !b.Option.IsLocked).ToList();
-            target = usable.FirstOrDefault(b => key != null && b.Option.TextKey == key)
+            bool HasKey(NEventOptionButton b) => key != null && (b.Option.TextKey == key || b.Option.TextKey.EndsWith("." + key, StringComparison.Ordinal));
+            // Several options can share a key: The Future of Potions offers one "POTION" option per potion held
+            // (29DK4U7SKR7L traded the wrong potion by taking the first). The recorded index tells them apart.
+            if (optionIndex is { } at && at < buttons.Count && usable.Contains(buttons[at]) && HasKey(buttons[at])
+                && usable.Count(HasKey) > 1)
+                target = buttons[at];
+            target ??= usable.FirstOrDefault(b => key != null && b.Option.TextKey == key)
                 ?? usable.FirstOrDefault(b => key != null && b.Option.TextKey.EndsWith("." + key, StringComparison.Ordinal));
             if (target == null && usable.Count > 0 && optionIndex is { } idx && idx < buttons.Count && buttons[idx].IsEnabled)
             {
@@ -447,8 +465,9 @@ internal static class UiDriver
 
     public static async Task<bool> BuyAsync(ReplayController c, ReplayStep step, ShopBuyRecord buy, bool quiet = false)
     {
-        // Only a card removal asks for a choice, so only it is started early.
-        if (quiet && buy.EntryKind != ShopEntryKind.CardRemoval) return false;
+        // A card removal asks for a choice, and so does a relic whose pickup picks cards (Gnarled Hammer, Punch Dagger:
+        // 29NTCMDF6R1Q and 2Q8ER2S6B9XM write the deck choice before the purchase), so only those are started early.
+        if (quiet && buy.EntryKind is not (ShopEntryKind.CardRemoval or ShopEntryKind.Relic)) return false;
         c.SetWaiting($"Waiting for the shop ({buy.EntryKind} {buy.Model})");
         MerchantInventory? inventory = null;
         if (!await c.WaitUntilAsync(() => (inventory = TryInventory()) != null, quiet ? 2 : 15))

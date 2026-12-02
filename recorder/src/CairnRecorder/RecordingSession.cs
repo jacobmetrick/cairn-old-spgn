@@ -221,7 +221,7 @@ internal sealed class RecordingSession
         session.ScheduleInProgressTape();
         ModEntry.Log($"Recording the handed-over run as a branch of {sourceName}: {Path.GetFileName(path)} starts with " +
                      $"{prefix.Records.Count} record(s) copied up to record #{prefix.Branch.LastCopiedIndex}" +
-                     (prefix.DroppedTail > 0 ? $" ({prefix.DroppedTail} discarded record(s) after it left out)" : "") + ".");
+                     (prefix.DroppedTail > 0 ? $" ({prefix.DroppedTail} record(s) after it left out as not performed)" : "") + ".");
         return session;
     }
 

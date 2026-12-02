@@ -4,7 +4,7 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/CairnRecorder.Tests`, 87 passing, built against v0.114.0; the v0.111.0 build was not rebuilt for 0.2.0)
+## Confirmed by tests (`tests/CairnRecorder.Tests`, 88 passing, built against v0.114.0; the v0.111.0 build was not rebuilt since 0.1.0)
 - In-progress tapes (result 3, resume anchor 9.8) parse with a valid CRC, keep every record, put the resume point at
   the last room entry (the echoed one after a resume), and `ReplayScript` discards everything after it
   (`InProgressTests`). The joiner's unfinished A9AG619MXV6L co-op journal and the records of every real tape in
@@ -66,7 +66,7 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
   With Playback's deferred Take over (pressed, resumed, pressed again, then a card played), the hand-off came from
   the card play after record #31, and the branched tape's first new record (#32) is that play's action, followed by
   its checksum; records 0–31 byte-identical, defeat, 77 records, source unchanged.
-  Not seen yet: Take over with a card reward, card removal or shop purchase open (the gap described below).
+  Take over in a shop: see "Replays and branched tapes" below. Not seen yet: Take over with a card reward open.
 
 ## Body records
 
@@ -142,7 +142,7 @@ as teammate ShopBuy records already were; a replayer that drives one player must
 
 ## Header
 
-Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.2.0"`.
+Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.2.1"`.
 Tapes written before the rename (up to commit c617d78, including the three co-op test tapes) say `["spgn-recorder", "0.1.0"]`;
 both names mean this recorder. Spirebird writes `["spirebird-recorder", <version>]`. The numbers this recorder adds
 (record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys, per-player unlocks) are its own
@@ -295,6 +295,11 @@ replays never hand off.
   - Records at the end of that range that `ReplayScript` marks discarded are left out. The replay never performed them;
     at the end of an in-progress tape Cairn Playback reports the tape's last record as performed, which includes the
     tail after the resume point.
+  - A last `shop_purchase` aux whose ShopBuy follows it uncopied is left out too. The recorder writes a purchase as the
+    aux summary and then the ShopBuy; a replay steps past the summary (an Info step) before it performs the ShopBuy,
+    so a hand-off between them would keep the summary of a purchase the game never made. Confirmed in the game
+    (2026-12-02): Take over in a shop, Playback reported record #73 (the summary of a card purchase) while its log
+    shows the replay paused before #74 (that purchase's ShopBuy); 0.2.0 copied #73, 0.2.1 stops at #72.
   - A source with no preamble record gets the preamble of the live run (marked resumed), and a fault record says so. A
     source that is not an `.spgn` tape (a Spire Codex journal) contributes no records: the journal starts with the live
     preamble, an ID table and a fault record, and the tape is incomplete.
@@ -309,9 +314,15 @@ replays never hand off.
   kept for a resume.
 - **If the player stops the replay without a hand-off, nothing is written.**
 
+Purchases after Take over in a shop are recorded whole (confirmed in the game, 2026-12-02): a card (aux summary and
+ShopBuy with slot and price) and a card removal (the deck pick's choice, the summary and the ShopBuy with its deck
+index). Cairn Playback's move guard hooks `MerchantSynchronizer.PurchaseLocalEntry`, which runs before the recorder's
+`MerchantEntry.OnTryPurchaseUnsynchronized` prefix, so the branched session exists when the purchase starts.
+
 Inferred, not confirmed in the game:
-- Taking over mid-room loses the room's pending context: a card reward, card removal or shop purchase that the replay
-  opened and the player completes is recorded without its reward-claim or shop-buy record (the aux records still
-  appear). The context lives in game objects the tape cannot rebuild; it is cleared at the next room boundary.
+- A card reward or reward card removal that the replay opened before the hand-off and the player completes would be
+  recorded without its reward-claim record (the choice record still appears): its pending context lives in game
+  objects the tape cannot rebuild. With Cairn Playback's deferred Take over this needs the replay to have claimed the
+  reward and the player to make the pick as their first move.
 - The game state at the hand-off is exactly what the copied records produced. That holds when the replay had no
   divergence; after a divergence the copied records describe the tape's run, not the one the player continues.

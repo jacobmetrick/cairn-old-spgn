@@ -179,6 +179,14 @@ purchases labelled player 0) and Spire Codex co-op journals.
    - A teammate's action could run before the local player's action resumed after a choice (host's Strike before the
      joiner's Survivor finished); the replay now waits for every resume the tape records before the step.
 
+   **Control: the same tapes with full unlocks for both players (confirmed, 2026-12-01).** Giving player 2 the 45
+   epochs it did not have (an `unlocks/743C77T9VBXN.json` adjustment, removed afterwards), so both players had the
+   host's full set, desynced at once from both sides: the first state checksum after Neow differs (record #11), player
+   2's deck differs from floor 1 on (the Neow card offer), a potion reward differs on floor 5 (Ghost in a Jar instead of
+   Attack Potion), and neither replay reaches floor 11 (host side gave up at floor 7, joiner side at floor 5). So the
+   recorded per-player unlocks are what make this run replay. Side note: the joiner's profile, trimmed to 21 epochs
+   before the run, had 60 again afterwards (inferred: the game re-reveals epochs whose conditions are already met).
+
    **Re-creating ULVJWWA3VLAL (2026-11-30, 0.7.9 to 0.7.12).** The idea: replay the old tape with each player's unlocks
    worked out, with Cairn Recorder (E9 build) recording the replay (`record_unsaved_runs`), and keep that tape as the
    run's recording. A recorded replay is a faithful copy: the re-recording of the single-player 0VSKKWZQY9D2 matches

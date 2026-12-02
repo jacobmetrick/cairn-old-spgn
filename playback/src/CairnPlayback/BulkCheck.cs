@@ -74,9 +74,9 @@ internal static class BulkCheck
         foreach (string file in Files(paths))
         {
             yield return (file, null, Path.GetFileName(file));
-            if (!file.EndsWith(".spgn", StringComparison.OrdinalIgnoreCase)) continue;
             Spgn.SpgnTape? tape = null;
-            try { tape = Spgn.SpgnTape.Load(file); } catch (Exception) { }
+            // A co-op Spire Codex journal with the action stream translates into a tape, so it is checked from every seat too.
+            try { tape = Spgn.Recording.Load(file).Tape; } catch (Exception) { }
             // Only a tape that says who recorded it can be watched from another seat (not Spirebird's, which is refused).
             if (tape == null || tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recorder) continue;
             int recording = tape.SlotOf(recorder);

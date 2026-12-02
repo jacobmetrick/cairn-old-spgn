@@ -20,6 +20,28 @@ public sealed class SpgnTape
     }
 
     /// <summary>
+    /// A tape translated in memory from a Spire Codex co-op journal (<see cref="Codex.CodexCoopTape"/>): its records
+    /// carry no payloads; each action, choice and message is decoded from the journal line it was made from.
+    /// </summary>
+    internal SpgnTape(TapeHeader header, IReadOnlyList<TapeRecord> records, IReadOnlyList<ulong> playerIds, ulong localPlayerId,
+        Codex.CodexJournal journal, IReadOnlyDictionary<int, Codex.CodexLine> journalLines)
+    {
+        Header = header;
+        Records = records;
+        CrcValid = true;
+        PlayerIds = playerIds;
+        LocalPlayerId = localPlayerId;
+        Journal = journal;
+        JournalLines = journalLines;
+    }
+
+    /// <summary>The Spire Codex journal this tape was translated from, or null for a tape read from a file.</summary>
+    public Codex.CodexJournal? Journal { get; }
+
+    /// <summary>For a translated journal: the journal line each action, choice and message record was made from, by record index.</summary>
+    public IReadOnlyDictionary<int, Codex.CodexLine>? JournalLines { get; }
+
+    /// <summary>
     /// The run's players by net ID, in the order the first boundary lists them: the per-player states (key 12, co-op
     /// tapes from spgn-recorder) or else the per-player RNG counters (key 4). Empty when the tape has neither.
     /// </summary>
@@ -301,7 +323,10 @@ public static class TapeProducers
     /// The names our recorder writes in header key 6: <c>spgn-recorder</c> on every tape before the rename to Cairn
     /// Recorder, <c>cairn-recorder</c> from recorder commit 915dbc8 on.
     /// </summary>
-    public static readonly IReadOnlyList<string> OurNames = new[] { "spgn-recorder", "cairn-recorder" };
+    public static readonly IReadOnlyList<string> OurNames = new[] { "spgn-recorder", "cairn-recorder", CodexJournalName };
+
+    /// <summary>The recorder name of a tape translated in memory from a Spire Codex co-op journal; it uses our extension keys.</summary>
+    public const string CodexJournalName = "spire-codex-journal";
 
     public static TapeProducer FromName(string? name) =>
         name == null ? TapeProducer.Unknown

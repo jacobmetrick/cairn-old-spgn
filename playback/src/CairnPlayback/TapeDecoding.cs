@@ -134,6 +134,16 @@ internal static class TapeDecoder
     {
         var actions = new List<DecodedAction>();
         var choices = new List<DecodedChoice>();
+        if (tape.JournalLines != null)
+        {
+            // A Spire Codex co-op journal translated into a tape: the payloads are the journal's JSON.
+            foreach (var record in tape.Records)
+            {
+                if (record is ActionRecord a) actions.Add(JournalDecoder.DecodeAction(tape, a));
+                else if (record is ChoiceRecord c) choices.Add(JournalDecoder.DecodeChoice(tape, c));
+            }
+            return (actions, choices);
+        }
         if (tape.NetIds == null)
             throw new InvalidDataException("The tape has no net-ID table (record kind 11), so its payloads cannot be decoded.");
         using (new TapeIdScope(tape.NetIds))
@@ -167,6 +177,8 @@ internal static class TapeDecoder
     public static List<DecodedMessage> DecodeMessages(SpgnTape tape)
     {
         var messages = new List<DecodedMessage>();
+        if (tape.JournalLines != null)
+            return tape.Records.OfType<NetMessageRecord>().Select(m => JournalDecoder.DecodeMessage(tape, m)).ToList();
         if (tape.NetIds == null)
             throw new InvalidDataException("The tape has no net-ID table (record kind 11), so its payloads cannot be decoded.");
         using (new TapeIdScope(tape.NetIds))

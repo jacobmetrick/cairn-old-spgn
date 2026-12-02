@@ -34,6 +34,7 @@ internal sealed class ChecksumCheck
     public ChecksumCheck(ReplayController replay, ReplayScript script)
     {
         _replay = replay;
+        _journal = script.Tape?.Journal != null;
         // Up to the first resume only. A resumed game reloads its save and rebuilds the room, while the replay never
         // reloads: after that, checksums of a combat differ although every boundary still matches (in the game, first
         // seen on 0HMKWXD21573 and GF3JAA623YPV, both at the first turn of the fight after a resume). Inferred: the
@@ -49,6 +50,7 @@ internal sealed class ChecksumCheck
     }
 
     private bool _afterResume;
+    private readonly bool _journal;
 
     /// <summary>Recorded checksums after the tape's first resume, which are not compared.</summary>
     public int NotComparedAfterResume { get; private set; }
@@ -85,7 +87,8 @@ internal sealed class ChecksumCheck
         if (data.checksum == record.Value) return;
         Differing++;
         if (Differing == 1)
-            _replay.Diverge(step, "state checksum", $"after {Normalize(context)} the game's state differs from the recording (checksum {data.checksum}, recorded {record.Value}, record #{record.Index}); later differences are counted in the log", pause: false);
+            _replay.Diverge(step, "state checksum", $"after {Normalize(context)} the game's state differs from the recording (checksum {data.checksum}, recorded {record.Value}, record #{record.Index}); later differences are counted in the log"
+                + (_journal && Compared == 1 ? ". A Spire Codex journal does not record the players' net IDs, which every checksum includes: its checksums match only on a run whose players had IDs 1 and 1000 on (a --fastmp test lobby)" : ""), pause: false);
     }
 
     /// <summary>One line for the replay log.</summary>

@@ -16,7 +16,8 @@ namespace CairnPlayback;
 /// epochs and unseen encounters against this build. In single player that is the player's own state (number of runs
 /// known only as zero or not); in co-op it is the union, given to every player, which can differ from a player who
 /// had fewer unlocks (confirmed on ULVJWWA3VLAL: the Fool's Scroll Boxes bundle).</item>
-/// <item>Spire Codex journals: the current profile's, as before.</item>
+/// <item>Spire Codex journals: the header's <c>unlock_state</c>, which is the local player's own (in co-op v10, each
+/// player's <c>players[].unlock_state</c>). Journals without it: the current profile's.</item>
 /// </list>
 /// </summary>
 internal static class RunUnlocks
@@ -24,6 +25,15 @@ internal static class RunUnlocks
     /// <summary>The unlocks of each player in <paramref name="netIds"/> (slot order), with a note on where they came from.</summary>
     public static List<UnlockState> For(ReplayScript script, IReadOnlyList<ulong> netIds, List<string> notes)
     {
+        var codex = script.Source.SlotUnlocks;
+        if (script.Tape is null && codex.Count >= netIds.Count && codex.Take(netIds.Count).All(u => u != null))
+        {
+            // Spire Codex journals: the header's unlock_state (the local player's own) or players[].unlock_state (co-op).
+            var own = codex.Take(netIds.Count).Select(u => FromRecorded(u!)).ToList();
+            notes.Add(netIds.Count > 1 ? "Unlocks: each player's own, as the journal records them." : "Unlocks: the player's own, as the journal records them (unlock_state).");
+            ApplyAdjustments(script.Source.Seed, own, notes);
+            return own;
+        }
         var profile = SaveManager.Instance.GenerateUnlockStateFromProgress();
         if (script.Tape is not { } tape)
         {

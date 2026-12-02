@@ -18,4 +18,8 @@
     <Reference Include="GodotSharp"><HintPath>$(GameDataPath)/GodotSharp.dll</HintPath></Reference>
     <Reference Include="0Harmony"><HintPath>$(GameDataPath)/0Harmony.dll</HintPath></Reference>
   </ItemGroup>
+  <ItemGroup>
+    <!-- spgn-spec test vectors (CC0): synthetic tapes, no user data. -->
+    <None Include="Vectors/*.spgn" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

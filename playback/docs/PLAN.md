@@ -174,7 +174,7 @@ by game time, which is why x10 was no faster than x4. UndoAndRedo's x25 replays 
 `NonInteractiveMode`, so it does far less work per replayed action. Not yet known: what fills a 17 ms frame with no
 rendering; a CPU profile of a check (for example `dotnet-trace`) would show it.
 
-## 5. Checking every v0.114 tape (0.9.12 to 0.9.14, 2026-12-02)
+## 5. Checking every v0.114 tape (0.9.12 to 0.9.15, 2026-12-02)
 
 Every v0.114 tape the user had (23, copied into `tapes/v114/`) went through unattended headless checks. Of the 20
 single-player tapes, 16 play to their end with no divergence (GG5MCDR9KWVH counts, but it has no steps: it was
@@ -198,6 +198,11 @@ Fixed (confirmed by re-running the tapes):
 - **A custom run's "character cards" modifier** needs the character whose cards it adds. Only the game's run-history
   file has it (`modifiers[].props.model_ids`, `CharacterModel`); the tape does not. It is read from there; without the
   file the replay refuses with that reason. The test copy has no such file, so 25_11_2026_1P is refused there.
+  From 0.9.15 the recording comes first: Cairn Recorder 0.2.0 tapes carry every modifier's settings (run params key 8,
+  spgn-spec E10) and Spire Codex journals a `modifier_props` list; the run history is the fallback for older recordings.
+  All settings (not only model IDs) are applied with the game's own `SavedProperties.Fill`. Spire Codex journals also
+  give the player their recorded `unlock_state` (the local player's own) instead of the current profile's. Not yet
+  confirmed in the game: no tape or journal with recorded settings exists yet (tests use the spgn-spec vector).
 - **A start that failed after the run was created** left it set, and every later tape in the check run was refused
   with "State is already set". The check now goes back to the main menu first.
 
@@ -238,3 +243,6 @@ interactive replay does, to test a recorder's hand-off headless. Take over now p
 controls up; the player's first own move ends the replay and hands the run over before that move runs, and Resume
 replay goes back to the replay (moves are refused again). A run handed over this way now gets its run history, so the
 game-over screen no longer shows the debug death quote.
+
+Versions: two branches each called themselves 0.9.14 (this one, and `claude/modifier-props` with the recorded modifier
+settings and Codex unlocks). Neither was published. They are merged as 0.9.15; 0.9.14 above means this branch's part.

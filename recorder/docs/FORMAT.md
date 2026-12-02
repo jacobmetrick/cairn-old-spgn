@@ -63,6 +63,9 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
   copying records 0–22 byte for byte, then the player's own play (42 actions, 3 choices, 2 reward claims, 27
   boundaries, 2 `action_resumed`) through a won fight to a death on floor 3: result defeat, not incomplete, 171
   records, header key 121 with the source's CRC, nothing discarded by the replay script; the source was unchanged.
+  With Playback's deferred Take over (pressed, resumed, pressed again, then a card played), the hand-off came from
+  the card play after record #31, and the branched tape's first new record (#32) is that play's action, followed by
+  its checksum; records 0–31 byte-identical, defeat, 77 records, source unchanged.
   Not seen yet: Take over with a card reward, card removal or shop purchase open (the gap described below).
 
 ## Body records
@@ -278,8 +281,10 @@ as the real run, and starting a session would have finalized the real run's jour
 in-progress tape. Confirmed: the contract, from Cairn Playback's source (`PlaybackStatus.cs`, `ReplayController.cs`).
 
 **When the replay hands the run over, the rest is recorded as a new run that starts with the replayed tape.** That is
-when the player presses Take over (single player), or a single-player in-progress tape's replay reaches its resume
-point. Co-op replays never hand off.
+when the player makes their first own move after pressing Take over (single player; from Cairn Playback 0.9.14 Take
+over only pauses the replay, Resume replay cancels it, and the hand-off is raised just before that move runs, so the
+move is the branch's first new record), or a single-player in-progress tape's replay reaches its resume point. Co-op
+replays never hand off.
 - **Journal:** `journals/<journal key>_branch_<UTC time>.journal`, so the original run's journal and in-progress tape
   are never touched. Before recording goes on, it gets the replayed tape's records 0 to the performed index, copied
   byte for byte from Cairn Playback's copy of the tape (the original file is not read or changed), except:

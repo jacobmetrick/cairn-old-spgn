@@ -67,13 +67,17 @@ internal static class RunSetup
 
         var history = FindRunHistory(source.Seed);
         var modifiers = new List<ModifierModel>();
-        foreach (string id in source.Modifiers)
+        for (int i = 0; i < source.Modifiers.Count; i++)
         {
+            string id = source.Modifiers[i];
             var model = ModelDb.GetByIdOrNull<ModifierModel>(ModelId.Deserialize(id));
             if (model == null)
                 throw new NotSupportedException($"This game has no modifier {id}. Modded modifiers need their mod loaded at the recorded version.");
             var mutable = (ModifierModel)model.ToMutable();
-            ApplyModifierProps(mutable, id, history?.Root, notes);
+            // The k-th modifier with this ID: a custom run can hold one modifier more than once with different settings.
+            int occurrence = source.Modifiers.Take(i).Count(m => m == id);
+            var recorded = i < source.ModifierProps.Count ? source.ModifierProps[i] : null;
+            ApplyModifierProps(mutable, id, recorded, occurrence, history, source.Label, notes);
             modifiers.Add(mutable);
         }
         var recordedMods = source.Mods.Where(m => !m.IsRunMetadata && !RecordingOnlyMods.Contains(m.Id)).ToList();
@@ -221,40 +225,62 @@ internal static class RunSetup
     }
 
     /// <summary>
-    /// A modifier's saved settings, which the tape does not record: a custom run's "character cards" modifier names the
-    /// character whose cards it adds (confirmed on 25_11_2026_1P: <c>CharacterModel</c> = Regent, in the run-history
-    /// file's <c>modifiers[].props.model_ids</c> only). Those model-ID properties are copied from the run history. A
-    /// modifier that needs one the history cannot give stops the replay with the reason.
+    /// A modifier's saved settings: a custom run's "character cards" modifier names the character whose cards it adds
+    /// (confirmed on 25_11_2026_1P: <c>CharacterModel</c> = Regent). Taken from the recording when it has them (Cairn
+    /// Recorder 0.2.0 tapes, run params key 8; Spire Codex <c>modifier_props</c>), else from the game's run-history file
+    /// (<c>modifiers[].props</c>, the same shape). Applied with the game's own <c>SavedProperties.Fill</c>, as the game
+    /// does when it loads a save. A modifier that needs a setting neither source gives stops the replay with the reason.
     /// </summary>
-    private static void ApplyModifierProps(ModifierModel modifier, string id, JsonElement? history, List<string> notes)
+    private static void ApplyModifierProps(ModifierModel modifier, string id, TapeModifierProps? recorded, int occurrence,
+        (string Name, JsonElement Root)? history, string label, List<string> notes)
     {
-        if (history is { } root && root.TryGetProperty("modifiers", out var list) && list.ValueKind == JsonValueKind.Array)
+        var props = recorded;
+        string from = $"from the {label}";
+        if (props == null && history is { } h && HistoryProps(h.Root, id, occurrence) is { } fromHistory)
         {
-            foreach (var entry in list.EnumerateArray())
-            {
-                if (!entry.TryGetProperty("id", out var eid) || eid.GetString() != id) continue;
-                if (!entry.TryGetProperty("props", out var props) || !props.TryGetProperty("model_ids", out var ids)) break;
-                foreach (var prop in ids.EnumerateArray())
-                {
-                    string? name = prop.TryGetProperty("name", out var n) ? n.GetString() : null;
-                    string? value = prop.TryGetProperty("value", out var v) ? v.GetString() : null;
-                    var property = name == null ? null : modifier.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (property?.CanWrite != true || property.PropertyType != typeof(ModelId) || value == null) continue;
-                    property.SetValue(modifier, ModelId.Deserialize(value));
-                    notes.Add($"Modifier {id}: {name} = {value}, from the run history.");
-                }
-                break;
-            }
+            props = fromHistory;
+            from = $"from run history {h.Name}";
+        }
+        if (props != null)
+        {
+            ToSavedProperties(props).Fill(modifier);
+            notes.Add($"Modifier {id}: {props.Describe()}, {from}.");
+            if (props.Omitted.Count > 0)
+                notes.Add($"Modifier {id}: the recording left out {string.Join(", ", props.Omitted)}; those settings are the game's defaults.");
         }
         if (modifier is MegaCrit.Sts2.Core.Models.Modifiers.CharacterCards cards)
         {
             try { _ = cards.CharacterModel; }
             catch (InvalidOperationException)
             {
-                throw new NotSupportedException($"This custom run's {id} modifier adds another character's cards, and the tape does not say whose. " +
-                    "The game's run-history file for this seed has it; replay on the computer that played the run.");
+                throw new NotSupportedException($"This custom run's {id} modifier adds another character's cards, and the recording does not say whose " +
+                    "(Cairn Recorder writes it from 0.2.0). The game's run-history file for this seed has it; replay on the computer that played the run.");
             }
         }
+    }
+
+    /// <summary>The <paramref name="occurrence"/>-th <c>props</c> of modifier <paramref name="id"/> in a run-history file.</summary>
+    private static TapeModifierProps? HistoryProps(JsonElement root, string id, int occurrence)
+    {
+        if (!root.TryGetProperty("modifiers", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var entries = list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("id", out var eid) && eid.GetString() == id).ToList();
+        if (occurrence >= entries.Count) return null;
+        return entries[occurrence].TryGetProperty("props", out var props) ? TapeModifierProps.FromJson(props) : null;
+    }
+
+    /// <summary>The game's <c>SavedProperties</c> for <paramref name="p"/>, ready for <c>Fill</c>.</summary>
+    internal static MegaCrit.Sts2.Core.Saves.Runs.SavedProperties ToSavedProperties(TapeModifierProps p)
+    {
+        static List<MegaCrit.Sts2.Core.Saves.Runs.SavedProperties.SavedProperty<T>>? Group<TIn, T>(IReadOnlyDictionary<string, TIn> values, Func<TIn, T> convert) =>
+            values.Count == 0 ? null : values.Select(kv => new MegaCrit.Sts2.Core.Saves.Runs.SavedProperties.SavedProperty<T>(kv.Key, convert(kv.Value))).ToList();
+        return new MegaCrit.Sts2.Core.Saves.Runs.SavedProperties
+        {
+            ints = Group(p.Ints, v => v),
+            bools = Group(p.Bools, v => v),
+            strings = Group(p.Strings, v => v),
+            intArrays = Group(p.IntArrays, v => v.ToArray()),
+            modelIds = Group(p.ModelIds, ModelId.Deserialize),
+        };
     }
 
     private static IEnumerable<string> RunHistoryFiles()

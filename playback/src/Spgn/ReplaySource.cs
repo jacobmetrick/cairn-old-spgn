@@ -21,6 +21,16 @@ public sealed class ReplaySource
     public string? GameModeName { get; init; }
     /// <summary>Modifier model IDs such as <c>MODIFIER.SEALED_DECK</c>.</summary>
     public required IReadOnlyList<string> Modifiers { get; init; }
+    /// <summary>
+    /// Each modifier's saved settings, same order as <see cref="Modifiers"/>; null where the modifier has none or the
+    /// recording does not say (Cairn E10, run params key 8; Spire Codex <c>modifier_props</c>). Empty when not recorded.
+    /// </summary>
+    public IReadOnlyList<TapeModifierProps?> ModifierProps { get; init; } = Array.Empty<TapeModifierProps?>();
+    /// <summary>
+    /// Each player's own unlocks by player slot, from a Spire Codex journal's <c>unlock_state</c> (null where missing).
+    /// Empty for tapes, whose unlocks are keyed by net ID in <see cref="TapeHeader.PlayerUnlocks"/>.
+    /// </summary>
+    public IReadOnlyList<TapePlayerUnlocks?> SlotUnlocks { get; init; } = Array.Empty<TapePlayerUnlocks?>();
     public required IReadOnlyList<TapeMod> Mods { get; init; }
     /// <summary>Recorded outcome as text (victory, defeat, abandoned), when known.</summary>
     public string? Result { get; init; }
@@ -43,6 +53,7 @@ public sealed class ReplaySource
             Ascension = h.RunParams.Ascension,
             GameModeValue = h.RunParams.GameMode,
             Modifiers = h.RunParams.Modifiers,
+            ModifierProps = h.RunParams.ModifierProps,
             Mods = h.Mods,
             Result = h.Result?.ToString(),
             Multiplayer = h.Multiplayer,

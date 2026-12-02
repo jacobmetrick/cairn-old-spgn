@@ -198,6 +198,11 @@ Fixed (confirmed by re-running the tapes):
 - **A custom run's "character cards" modifier** needs the character whose cards it adds. Only the game's run-history
   file has it (`modifiers[].props.model_ids`, `CharacterModel`); the tape does not. It is read from there; without the
   file the replay refuses with that reason. The test copy has no such file, so 25_11_2026_1P is refused there.
+  From 0.9.14 the recording comes first: Cairn Recorder 0.2.0 tapes carry every modifier's settings (run params key 8,
+  spgn-spec E10) and Spire Codex journals a `modifier_props` list; the run history is the fallback for older recordings.
+  All settings (not only model IDs) are applied with the game's own `SavedProperties.Fill`. Spire Codex journals also
+  give the player their recorded `unlock_state` (the local player's own) instead of the current profile's. Not yet
+  confirmed in the game: no tape or journal with recorded settings exists yet (tests use the spgn-spec vector).
 - **A start that failed after the run was created** left it set, and every later tape in the check run was refused
   with "State is already set". The check now goes back to the main menu first.
 

@@ -84,11 +84,58 @@ public sealed class CodexJournal
 
     public string GameMode => Header.Str("game_mode") ?? "standard";
 
-    public IReadOnlyList<string> Modifiers => Header.Array("modifiers")
-        .Select(m => m.ValueKind == JsonValueKind.String ? m.GetString() : m.TryGetProperty("id", out var id) ? id.GetString() : null)
-        .Where(m => !string.IsNullOrEmpty(m))
-        .Select(m => Prefixed("MODIFIER.", m!))
-        .ToList();
+    public IReadOnlyList<string> Modifiers => ModifierEntries().Select(e => e.Id).ToList();
+
+    /// <summary>
+    /// Each modifier's saved settings, same order as <see cref="Modifiers"/>: the header's <c>modifier_props</c> (a
+    /// list beside <c>modifiers</c>, each entry the game's <c>props</c> JSON or null), or a <c>props</c> object on a
+    /// <c>modifiers</c> entry written as <c>{"id", "props"}</c>.
+    /// </summary>
+    public IReadOnlyList<TapeModifierProps?> ModifierProps => ModifierEntries().Select(e => e.Props).ToList();
+
+    private IEnumerable<(string Id, TapeModifierProps? Props)> ModifierEntries()
+    {
+        var props = Header.Array("modifier_props").ToList();
+        int i = -1;
+        foreach (var m in Header.Array("modifiers"))
+        {
+            i++;
+            string? id = m.ValueKind == JsonValueKind.String ? m.GetString() : m.ValueKind == JsonValueKind.Object && m.TryGetProperty("id", out var mid) ? mid.GetString() : null;
+            if (string.IsNullOrEmpty(id)) continue;
+            JsonElement? raw = i < props.Count ? props[i] : m.ValueKind == JsonValueKind.Object && m.TryGetProperty("props", out var own) ? own : null;
+            yield return (Prefixed("MODIFIER.", id), raw is { } r ? TapeModifierProps.FromJson(r) : null);
+        }
+    }
+
+    /// <summary>
+    /// Each player's own unlocks by player slot: in co-op the header's <c>players[].unlock_state</c> (v10), in single
+    /// player the header's top-level <c>unlock_state</c>, which is the local player's own. Null where it is missing.
+    /// </summary>
+    public IReadOnlyList<TapePlayerUnlocks?> SlotUnlocks
+    {
+        get
+        {
+            var players = Header.Array("players").Where(p => p.ValueKind == JsonValueKind.Object).ToList();
+            if (players.Count == 0)
+                return new[] { Header.Json.TryGetProperty("unlock_state", out var own) ? ReadUnlocks(own) : null };
+            var result = new TapePlayerUnlocks?[Math.Max(PlayerCount, players.Count)];
+            foreach (var p in players)
+                if (p.TryGetProperty("player_slot", out var s) && s.TryGetInt32(out int slot) && slot >= 0 && slot < result.Length
+                    && p.TryGetProperty("unlock_state", out var u))
+                    result[slot] = ReadUnlocks(u);
+            return result;
+        }
+    }
+
+    /// <summary>An <c>unlock_state</c> object; null when it lacks the epoch list (the writer omits what it cannot read).</summary>
+    private static TapePlayerUnlocks? ReadUnlocks(JsonElement u)
+    {
+        if (u.ValueKind != JsonValueKind.Object || !u.TryGetProperty("unlocked_epochs", out var epochs) || epochs.ValueKind != JsonValueKind.Array) return null;
+        static List<string> Strings(JsonElement list) => list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
+        var seen = u.TryGetProperty("encounters_seen", out var e) && e.ValueKind == JsonValueKind.Array ? Strings(e) : new List<string>();
+        int runs = u.TryGetProperty("number_of_runs", out var n) && n.TryGetInt32(out int r) ? r : 0;
+        return new TapePlayerUnlocks(Strings(epochs), seen, runs);
+    }
 
     public IReadOnlyList<TapeMod> Mods => Header.Array("mods")
         .Select(m => new TapeMod(m.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "", m.TryGetProperty("version", out var v) ? v.GetString() ?? "" : ""))
@@ -148,6 +195,8 @@ public sealed class CodexJournal
         Ascension = Ascension,
         GameModeName = GameMode,
         Modifiers = Modifiers,
+        ModifierProps = ModifierProps,
+        SlotUnlocks = SlotUnlocks,
         Mods = Mods,
         Result = Result,
         Multiplayer = PlayerCount > 1,

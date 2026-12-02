@@ -51,7 +51,7 @@ public sealed class BranchInfo
 /// <param name="LastAnchor">The anchor the next record follows (anchors restart at each session record).</param>
 /// <param name="SourceIncomplete">The source was marked incomplete, failed its CRC, or was not an .spgn tape.</param>
 /// <param name="HasSourcePreamble">The preamble is the source's own (false: the caller's fallback was used).</param>
-/// <param name="DroppedTail">Records up to the performed index left out because the replay had discarded them.</param>
+/// <param name="DroppedTail">Records up to the reported index left out because the game never performed them.</param>
 public sealed record TapePrefix(List<byte[]> Records, long LastAnchor, bool SourceIncomplete, bool HasSourcePreamble,
     int DroppedTail, BranchInfo Branch);
 
@@ -62,7 +62,8 @@ public static class TapeBranch
     /// Copies records 0..<paramref name="lastPerformedIndex"/> of <paramref name="source"/> byte for byte, except the
     /// preamble, which gains key 21 (<see cref="BranchInfo"/>). Records at the end of that range that the replay
     /// script marks <see cref="StepRole.Discarded"/> are left out: the game never performed them (an in-progress tape's
-    /// tail after its resume point, or a room undone by a save and quit whose session record was not reached). When
+    /// tail after its resume point, or a room undone by a save and quit whose session record was not reached). So is a
+    /// last <c>shop_purchase</c> summary whose ShopBuy was not performed. When
     /// the source has no preamble record, <paramref name="fallbackPreamble"/> is put first. The source is only read.
     /// </summary>
     public static TapePrefix FromTape(byte[] source, string sourceName, int lastPerformedIndex, string reason, long unix,
@@ -76,6 +77,11 @@ public static class TapeBranch
         {
             var roles = ReplayScript.Build(tape).Steps.Select(s => s.Role).ToArray();
             while (last >= 0 && roles[last] == StepRole.Discarded && tape.Records[last].Kind != RecordKind.Preamble) last--;
+            // A purchase is written as an aux shop_purchase summary (an Info step) and then its ShopBuy (the Input a
+            // replay performs). A replay steps past the summary before it buys, so a hand-off between the two leaves a
+            // summary of a purchase the game never made (seen in the game: Take over in a shop, 2026-12-02).
+            while (last >= 1 && tape.Records[last] is AuxRecord { AuxType: AuxRecord.ShopPurchase }
+                   && last + 1 < tape.Records.Count && tape.Records[last + 1] is ShopBuyRecord) last--;
         }
 
         var branch = new BranchInfo

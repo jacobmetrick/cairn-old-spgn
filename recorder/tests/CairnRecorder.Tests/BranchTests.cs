@@ -130,6 +130,28 @@ public class BranchTests
     }
 
     [Fact]
+    public void APurchaseSummaryWithoutItsBuyIsLeftOut()
+    {
+        // As in the game (Take over in a shop): the replay stepped past the summary of the next purchase (#5, Info)
+        // and stopped before its ShopBuy (#6, the Input that buys), so the game never made that purchase.
+        byte[] source = FinalTape(
+            Preamble(),
+            Enter(1, 4),
+            TapeRecords.Aux(2, AuxRecord.ShopPurchase, Me, "CARD.A", "card", gold: 50),
+            TapeRecords.ShopBuy(3, ShopEntryKind.CharacterCard, 1, "CARD.A", 50, false, null, Me),
+            TapeRecords.Aux(4, AuxRecord.ShopPurchase, Me, "CARD.B", "card", gold: 52),
+            TapeRecords.ShopBuy(5, ShopEntryKind.CharacterCard, 2, "CARD.B", 52, false, null, Me));
+        var prefix = TapeBranch.FromTape(source, "shop.spgn", 4, "the player took over", 0, Fallback);
+        Assert.Equal(4, prefix.Records.Count);
+        Assert.Equal(3, prefix.Branch.LastCopiedIndex);
+        Assert.Equal(4, prefix.Branch.LastPerformedIndex);
+        Assert.Equal(1, prefix.DroppedTail);
+        Assert.Equal(3, prefix.LastAnchor);
+        // A completed purchase (summary and ShopBuy both performed) is kept whole.
+        Assert.Equal(4, TapeBranch.FromTape(source, "shop.spgn", 3, "r", 0, Fallback).Records.Count);
+    }
+
+    [Fact]
     public void ATapeWithoutAPreambleGetsTheFallback()
     {
         byte[] source = TapeBuilder.Build(new CMap { { 1, "NOPRE" } }, Run[1..5].Select(r => CborEncoder.Encode(r)).ToList());

@@ -37,7 +37,9 @@ internal static class ReplayInputGuard
     private static bool Refuse(string what, bool replayUsesThisPath = false)
     {
         if (ReplayController.Active is not { } c || c.Finished || c.IsStuck) return false;
-        if (replayUsesThisPath && c.IsDriving) return false;
+        // After Take over the replay is paused, so the grace period after its last step no longer covers a move: only a
+        // step still in progress is the replay's own (a card pick right after Take over went through as the replay's).
+        if (replayUsesThisPath && (c.TakeOverPending ? c.IsPerformingStep : c.IsDriving)) return false;
         // After Take over, the player's first own move ends the replay here, before the move runs, and goes through.
         if (c.TakeOverPending)
         {
@@ -101,6 +103,17 @@ internal static class ReplayInputGuard
         __result = Task.FromResult(false);
         return false;
     }
+
+    // A card reward's screen: the replay answers it through the screen's completion source (UiDriver.ResolveCardReward),
+    // never through these, so any call is the player's. Unguarded, a pick after Take over went through without handing
+    // off (the recorder missed it).
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NCardRewardSelectionScreen), "SelectCard")]
+    [HarmonyPrefix]
+    public static bool BeforeCardRewardPick() => !Refuse("pick a card");
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NCardRewardSelectionScreen), "OnAlternateRewardSelected")]
+    [HarmonyPrefix]
+    public static bool BeforeCardRewardAlternative() => !Refuse("pick a card reward option");
 
     [HarmonyPatch(typeof(NRewardsScreen), "OnProceedButtonPressed")]
     [HarmonyPrefix]

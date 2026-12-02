@@ -188,6 +188,9 @@ internal sealed class ReplayController
     /// <summary>True while the replay performs a step, and shortly after (see <see cref="TakeoverGraceMs"/>).</summary>
     internal bool IsDriving => _driving > 0 || Time.GetTicksMsec() < _drivenUntil;
 
+    /// <summary>True only while the replay is inside a step (no grace period after it).</summary>
+    internal bool IsPerformingStep => _driving > 0;
+
     /// <summary>Queues an action for the local player as the replay (not as the player taking over).</summary>
     private void Issue(GameAction action)
     {

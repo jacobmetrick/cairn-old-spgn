@@ -246,3 +246,8 @@ game-over screen no longer shows the debug death quote.
 
 Versions: two branches each called themselves 0.9.14 (this one, and `claude/modifier-props` with the recorded modifier
 settings and Codex unlocks). Neither was published. They are merged as 0.9.15; 0.9.14 above means this branch's part.
+
+0.9.16: a card reward's own screen had no move guard, so the player could pick a card during a replay (and after Take
+over the pick did not hand off; the recorder's branched tape missed it). Picking a card or a card reward option there
+is now refused during a replay and hands off after Take over. After Take over, only a step still in progress counts
+as the replay's own move (not the 1.5 s grace after it). Found by the recorder session in the game.

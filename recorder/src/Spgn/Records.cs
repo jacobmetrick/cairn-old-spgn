@@ -32,6 +32,16 @@ public class TapeRecord
         Anchor = raw.Long(1) ?? -1;
     }
 
+    /// <summary>A record that does not come from a .spgn body (for example one built from a Spire Codex journal).</summary>
+    protected TapeRecord(int index)
+    {
+        Index = index;
+        Offset = -1;
+        Raw = new CborMap(new Dictionary<object, object?>());
+        KindValue = -1;
+        Anchor = -1;
+    }
+
     /// <summary>Position of this record in the tape body (0-based).</summary>
     public int Index { get; }
 
@@ -42,7 +52,20 @@ public class TapeRecord
 
     public int KindValue { get; }
 
-    public RecordKind? Kind => Enum.IsDefined(typeof(RecordKind), KindValue) ? (RecordKind)KindValue : null;
+    /// <summary>The kind, or null for a kind this reader does not know from the tape's producer (kind 13 is ours only).</summary>
+    public RecordKind? Kind =>
+        !Enum.IsDefined(typeof(RecordKind), KindValue) ? null
+        : KindValue == (int)RecordKind.NetMessage && Producer != TapeProducer.Ours ? null
+        : (RecordKind)KindValue;
+
+    /// <summary>
+    /// Who wrote the tape (header key 6). Numbers our recorder added (kind 13, boundary key 12, owner keys, aux and
+    /// action extension keys) are read only when it is <see cref="TapeProducer.Ours"/>; otherwise they read as absent.
+    /// </summary>
+    public TapeProducer Producer { get; private set; } = TapeProducer.Unknown;
+
+    /// <summary>True when the tape comes from our recorder, so its extension keys mean what our format says.</summary>
+    protected bool Ours => Producer == TapeProducer.Ours;
 
     /// <summary>Spirebird's monotonically increasing anchor counter.</summary>
     public long Anchor { get; }
@@ -51,7 +74,14 @@ public class TapeRecord
 
     public override string ToString() => $"#{Index} {Describe()}";
 
-    internal static TapeRecord Create(int index, int offset, CborMap raw) => (RecordKind?)raw.Int(0) switch
+    internal static TapeRecord Create(int index, int offset, CborMap raw, TapeProducer producer)
+    {
+        var record = CreateRecord(index, offset, raw, producer);
+        record.Producer = producer;
+        return record;
+    }
+
+    private static TapeRecord CreateRecord(int index, int offset, CborMap raw, TapeProducer producer) => (RecordKind?)raw.Int(0) switch
     {
         RecordKind.Action => new ActionRecord(index, offset, raw),
         RecordKind.Choice => new ChoiceRecord(index, offset, raw),
@@ -65,7 +95,8 @@ public class TapeRecord
         RecordKind.RestOption => new RestOptionRecord(index, offset, raw),
         RecordKind.NetIdTable => new NetIdTableRecord(index, offset, raw),
         RecordKind.PlayResolved => new PlayResolvedRecord(index, offset, raw),
-        RecordKind.NetMessage => new NetMessageRecord(index, offset, raw),
+        // Kind 13 is ours; from another producer it is an unknown kind, kept as a plain record and skipped.
+        RecordKind.NetMessage when producer == TapeProducer.Ours => new NetMessageRecord(index, offset, raw),
         _ => new TapeRecord(index, offset, raw),
     };
 }
@@ -82,7 +113,6 @@ public sealed class ActionRecord : TapeRecord
         Owner = (ulong)(raw.Long(3) ?? 0);
         Payload = raw.Bytes(4) ?? Array.Empty<byte>();
         TypeName = raw.String(5) ?? "";
-        GameActionId = raw.Long(6);
     }
 
     /// <summary>The recording build's action type ID. IDs shift between builds; prefer <see cref="TypeName"/>.</summary>
@@ -92,7 +122,7 @@ public sealed class ActionRecord : TapeRecord
     /// <summary>The net action type name, e.g. <c>NetPlayCardAction</c>.</summary>
     public string TypeName { get; }
     /// <summary>The game's <c>GameAction.Id</c> (key 6; written by spgn-recorder, not by Spirebird).</summary>
-    public long? GameActionId { get; }
+    public long? GameActionId => Ours ? Raw.Long(6) : null;
 
     public override string Describe() => $"Action {TypeName} ({Payload.Length} bytes)";
 }
@@ -157,9 +187,9 @@ public sealed class BoundaryRecord : TapeRecord
         RestOptions = raw.Has(11) ? raw.Strings(11) : null;
         if (raw.Map(12) is { } states)
         {
-            PlayerStates = new Dictionary<ulong, StateAnchor>();
+            _playerStates = new Dictionary<ulong, StateAnchor>();
             foreach (var (k, _) in states.Raw)
-                if (k is long id && states.Map(id) is { } st2) PlayerStates[(ulong)id] = new StateAnchor(st2);
+                if (k is long id && states.Map(id) is { } st2) _playerStates[(ulong)id] = new StateAnchor(st2);
         }
     }
 
@@ -182,7 +212,8 @@ public sealed class BoundaryRecord : TapeRecord
     /// State anchor per player, keyed by net ID (key 12; spgn-recorder extension, multiplayer runs only).
     /// <see cref="State"/> stays the local player's anchor.
     /// </summary>
-    public Dictionary<ulong, StateAnchor>? PlayerStates { get; }
+    public Dictionary<ulong, StateAnchor>? PlayerStates => Ours ? _playerStates : null;
+    private readonly Dictionary<ulong, StateAnchor>? _playerStates;
 
     public override string Describe()
     {
@@ -226,11 +257,11 @@ public sealed class SessionRecord : TapeRecord
     {
         ResumedAtUnix = raw.Long(2) ?? 0;
         RunRng = raw.LongMap(3);
-        PlayerUnlocks = TapePlayerUnlocks.ReadMap(raw.Map(20));
     }
 
-    /// <summary>Cairn extension (key 20): each player's unlocks as the resumed save holds them.</summary>
-    public IReadOnlyDictionary<ulong, TapePlayerUnlocks> PlayerUnlocks { get; }
+    /// <summary>Cairn extension E9 (key 20): each player's unlocks as the resumed save holds them. Empty without it.</summary>
+    public IReadOnlyDictionary<ulong, TapePlayerUnlocks> PlayerUnlocks =>
+        Ours ? TapePlayerUnlocks.ReadMap(Raw.Map(20)) : new Dictionary<ulong, TapePlayerUnlocks>();
 
     /// <summary>Unix time of the resume (key 2). Anchors restart at 1 after this record.</summary>
     public long ResumedAtUnix { get; }
@@ -263,10 +294,14 @@ public sealed class AuxRecord : TapeRecord
         OptionIndex = raw.Int(5);
         Data2 = raw.Get(6);
         Gold = raw.Int(7);
-        GameActionId = raw.Long(8);
-        HookId = raw.Long(9);
-        ActionType = raw.String(10);
     }
+
+    /// <summary>The game's <c>GameAction.Id</c> for <c>hook_action</c> and <c>action_resumed</c> (key 8, spgn-recorder extension).</summary>
+    public long? GameActionId => Ours ? Raw.Long(8) : null;
+    /// <summary>The hook ID of a <c>hook_action</c> (<c>GenericHookGameAction.HookId</c>, key 9, spgn-recorder extension).</summary>
+    public long? HookId => Ours ? Raw.Long(9) : null;
+    /// <summary>The <c>GameActionType</c> name of a <c>hook_action</c> (key 10, spgn-recorder extension).</summary>
+    public string? ActionType => Ours ? Raw.String(10) : null;
 
     public string AuxType { get; }
     public ulong Owner { get; }
@@ -274,12 +309,6 @@ public sealed class AuxRecord : TapeRecord
     public int? OptionIndex { get; }
     public object? Data2 { get; }
     public int? Gold { get; }
-    /// <summary>The game's <c>GameAction.Id</c> for <c>hook_action</c> and <c>action_resumed</c> (key 8, spgn-recorder extension).</summary>
-    public long? GameActionId { get; }
-    /// <summary>The hook ID of a <c>hook_action</c> (<c>GenericHookGameAction.HookId</c>, key 9, spgn-recorder extension).</summary>
-    public long? HookId { get; }
-    /// <summary>The <c>GameActionType</c> name of a <c>hook_action</c> (key 10, spgn-recorder extension).</summary>
-    public string? ActionType { get; }
 
     public string? DataText => Data as string;
     public string? Data2Text => Data2 as string;
@@ -357,11 +386,10 @@ public sealed class RewardClaimRecord : TapeRecord
         Skipped = raw.Bool(6) ?? false;
         Gold = raw.Int(7);
         DeckIndices = raw.List(8)?.OfType<long>().Select(l => (int)l).ToList();
-        Owner = raw.Long(9) is { } o ? (ulong)o : null;
     }
 
     /// <summary>The reward owner's net ID (key 9, spgn-recorder extension). Null on tapes without it.</summary>
-    public ulong? Owner { get; }
+    public ulong? Owner => Ours && Raw.Long(9) is { } o ? (ulong)o : null;
     public int SetIndex { get; }
     public RewardType Type { get; }
     public string? Model { get; }
@@ -393,11 +421,10 @@ public sealed class ShopBuyRecord : TapeRecord
         Price = raw.Int(5);
         Upgraded = raw.Bool(6) ?? false;
         DeckIndices = raw.List(7)?.OfType<long>().Select(l => (int)l).ToList();
-        Owner = raw.Long(8) is { } o ? (ulong)o : null;
     }
 
     /// <summary>The buyer's net ID (key 8, spgn-recorder extension). Null on tapes without it.</summary>
-    public ulong? Owner { get; }
+    public ulong? Owner => Ours && Raw.Long(8) is { } o ? (ulong)o : null;
     public ShopEntryKind EntryKind { get; }
     public int Slot { get; }
     public string? Model { get; }
@@ -415,11 +442,10 @@ public sealed class RestOptionRecord : TapeRecord
         Option = raw.String(2) ?? "";
         DeckIndices = raw.List(3)?.OfType<long>().Select(l => (int)l).ToList();
         Success = raw.Bool(4);
-        Owner = raw.Long(5) is { } o ? (ulong)o : null;
     }
 
     /// <summary>The player's net ID (key 5, spgn-recorder extension). Null on tapes without it.</summary>
-    public ulong? Owner { get; }
+    public ulong? Owner => Ours && Raw.Long(5) is { } o ? (ulong)o : null;
 
     /// <summary>HEAL, SMITH, DIG, LIFT, COOK, CLONE, KINDLE, HATCH or MEND.</summary>
     public string Option { get; }
@@ -458,11 +484,12 @@ public sealed class PlayResolvedRecord : TapeRecord
 }
 
 /// <summary>
-/// spgn-recorder extension (kind 13): a network message from another player, recorded when the game hands it to
-/// its handlers (<c>RunLocationTargetedMessageBuffer.CallHandlersOfType</c>). This is how a co-op teammate's
-/// out-of-combat decisions reach the local game: reward picks and skips, shop purchases, event options and votes,
-/// rest-site skips, chest openings. <see cref="Payload"/> is the message's own <c>PacketWriter</c> serialization,
-/// without the message bus header (type byte and sender).
+/// spgn-recorder extension (kind 13): a network message from another player, recorded when the game hands it to its
+/// handlers (<c>RunLocationTargetedMessageBuffer.CallHandlersOfType</c>). This is how a co-op teammate's out-of-combat
+/// decisions reach the local game: reward picks and skips, shop purchases, event options and votes, rest-site skips,
+/// chest openings. <see cref="Payload"/> is the message's own <c>PacketWriter</c> serialization, without the message
+/// bus header (type byte and sender). Every kind-13 record is a teammate's: the local player's own messages never pass
+/// through that buffer. Format from spgn-recorder's <c>docs/FORMAT.md</c> ("Co-op"); reader ported from its 386346d.
 /// </summary>
 public sealed class NetMessageRecord : TapeRecord
 {

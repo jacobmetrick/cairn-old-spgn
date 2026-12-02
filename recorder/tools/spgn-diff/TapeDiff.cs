@@ -44,9 +44,11 @@ public static class ExpectedRules
         ["header.9.2"] = "rollbacks: Spirebird always writes 0 (its scan stops at the preamble); Cairn Recorder counts them",
         ["header.9.3"] = "discarded decisions: Spirebird always writes 0; Cairn Recorder counts them",
         ["header.9.7"] = "unaudited version: each recorder applies its own list of audited game builds",
-        ["header.5.7"] = "custom-run flag: an Cairn Recorder extension",
+        ["header.5.7"] = "custom-run flag: a Cairn Recorder extension",
         ["header.107"] = "Autoslay flag: written by Spirebird only",
         ["header.120"] = "each player's own unlocks: a Cairn Recorder extension",
+        ["header.5.8"] = "modifier settings: a Cairn Recorder extension (spgn-spec E10)",
+        ["header.121"] = "branched-tape source: a Cairn Recorder extension (spgn-spec E11)",
     };
 
     private static readonly Dictionary<(int Kind, string Key), string> RecordRules = new()
@@ -54,20 +56,22 @@ public static class ExpectedRules
         [(0, "6")] = "recorder name and version",
         [(0, "8")] = "start time: each recorder reads its own clock",
         [(0, "11")] = "unaudited version: each recorder applies its own list of audited game builds",
-        [(0, "5.7")] = "custom-run flag: an Cairn Recorder extension",
+        [(0, "5.7")] = "custom-run flag: a Cairn Recorder extension",
         [(0, "20")] = "each player's own unlocks: a Cairn Recorder extension",
+        [(0, "5.8")] = "modifier settings: a Cairn Recorder extension (spgn-spec E10)",
+        [(0, "21")] = "branched-tape source: a Cairn Recorder extension (spgn-spec E11)",
         [(4, "2")] = "resume time: each recorder reads its own clock",
         [(4, "20")] = "each player's own unlocks: a Cairn Recorder extension",
         [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in Cairn Recorder",
         [(7, "6")] = "combat-state dump (text): on by default in Spirebird, off by default in Cairn Recorder",
-        [(1, "6")] = "game action ID: an Cairn Recorder extension",
-        [(3, "12")] = "per-player state anchors: an Cairn Recorder extension (multiplayer runs)",
-        [(5, "8")] = "game action ID: an Cairn Recorder extension",
-        [(5, "9")] = "hook ID: an Cairn Recorder extension",
-        [(5, "10")] = "game action type: an Cairn Recorder extension",
-        [(8, "9")] = "reward owner: an Cairn Recorder extension",
-        [(9, "8")] = "buyer: an Cairn Recorder extension",
-        [(10, "5")] = "rest-site player: an Cairn Recorder extension",
+        [(1, "6")] = "game action ID: a Cairn Recorder extension",
+        [(3, "12")] = "per-player state anchors: a Cairn Recorder extension (multiplayer runs)",
+        [(5, "8")] = "game action ID: a Cairn Recorder extension",
+        [(5, "9")] = "hook ID: a Cairn Recorder extension",
+        [(5, "10")] = "game action type: a Cairn Recorder extension",
+        [(8, "9")] = "reward owner: a Cairn Recorder extension",
+        [(9, "8")] = "buyer: a Cairn Recorder extension",
+        [(10, "5")] = "rest-site player: a Cairn Recorder extension",
     };
 
     /// <summary>A rule covers its own path and everything inside it (<c>6</c> covers <c>6[0]</c> and <c>6.1</c>).</summary>
@@ -103,9 +107,9 @@ public static class ExpectedRules
              f.Message.StartsWith("journal truncated:", StringComparison.Ordinal)))
             return "Cairn Recorder writes a fault for a resume without a journal or a cut journal tail";
         if (onRight && record is NetMessageRecord)
-            return "teammate network messages (kind 13): an Cairn Recorder extension";
+            return "teammate network messages (kind 13): a Cairn Recorder extension";
         if (onRight && record is AuxRecord { AuxType: AuxRecord.ActionResumed })
-            return "action resumes: an Cairn Recorder extension";
+            return "action resumes: a Cairn Recorder extension";
         return null;
     }
 

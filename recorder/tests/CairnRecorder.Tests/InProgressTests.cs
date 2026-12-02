@@ -109,6 +109,10 @@ public class InProgressTests
         {
             var (bytes, tape) = TapeBuilder.InProgressFromJournal(journal, incomplete: false);
             Assert.True(SpgnTape.Parse(bytes).CrcValid, name);
+            Assert.Equal((int)TapeResult.InProgress, tape.Header.ResultValue);
+            // The header takes key 6 from the source's preamble. A Spirebird tape's records keep Spirebird's name, and the
+            // reader reads result 3 and the resume anchor only on this recorder's tapes (spgn-spec core 9.3).
+            if (tape.Header.Producer != TapeProducer.Ours) continue;
             Assert.Equal(TapeResult.InProgress, tape.Header.Result);
             var lastEnter = tape.Records.OfType<BoundaryRecord>().Last(b => b.Type == BoundaryType.RoomEnter);
             Assert.Equal(lastEnter.Anchor, tape.Header.ResumeAnchor);

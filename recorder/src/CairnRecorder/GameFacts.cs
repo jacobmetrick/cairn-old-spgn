@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.Timeline;
 using Spgn;
 using SpgnWriter;
@@ -66,6 +67,7 @@ internal static class GameFacts
                 Ascension = state.AscensionLevel,
                 GameMode = (int)state.GameMode,
                 Modifiers = state.Modifiers.Select(m => m.Id.ToString()).ToList(),
+                ModifierProps = state.Modifiers.Select(ModifierProps).ToList(),
                 Daily = RunManager.Instance.DailyTime.HasValue,
                 PlayerCount = state.Players.Count,
 #if STS2_V0111
@@ -85,6 +87,32 @@ internal static class GameFacts
             FirstRunProfile = firstRun,
             PlayerUnlocks = PlayerUnlocks(state),
         };
+    }
+
+    /// <summary>
+    /// A modifier's saved settings (its <c>[SavedProperty]</c> members), as the game writes them into the run save and
+    /// run history (<c>SavedProperties.From</c>); null when it has none or they cannot be read. In v0.114.0 only the
+    /// custom-run "character cards" modifier has one: the character whose cards it adds.
+    /// </summary>
+    public static ModifierPropsInfo? ModifierProps(ModifierModel modifier)
+    {
+        try
+        {
+            if (SavedProperties.From(modifier) is not { } saved) return null;
+            // Card properties are a whole SerializableCard; not recorded (spgn-spec E10), only named.
+            return ModifierPropsInfo.FromGroups(
+                saved.ints?.Select(p => (p.name, p.value)),
+                saved.bools?.Select(p => (p.name, p.value)),
+                saved.strings?.Select(p => (p.name, (string?)p.value)),
+                saved.intArrays?.Select(p => (p.name, (int[]?)p.value)),
+                saved.modelIds?.Select(p => (p.name, (string?)p.value?.ToString())),
+                (saved.cards?.Select(p => p.name) ?? []).Concat(saved.cardArrays?.Select(p => p.name) ?? []));
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the settings of modifier {modifier.Id} (left out): {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>

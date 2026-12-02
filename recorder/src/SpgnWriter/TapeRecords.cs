@@ -20,6 +20,12 @@ public sealed class RunParamsInfo
     /// apart from <c>GameMode</c>, so <c>GameMode</c> alone no longer says whether a run was custom.
     /// </summary>
     public bool? IsCustom { get; init; }
+    /// <summary>
+    /// Each modifier's saved settings, same order as <see cref="Modifiers"/>, null where it has none. Written as key 8,
+    /// an extension of this recorder (spgn-spec E10), only when at least one modifier has settings: a custom run's
+    /// "character cards" modifier cannot be set up without the character it names.
+    /// </summary>
+    public List<ModifierPropsInfo?> ModifierProps { get; init; } = new();
 
     public CMap ToCbor()
     {
@@ -33,6 +39,8 @@ public sealed class RunParamsInfo
             { 6, PlayerCount },
         };
         map.AddIf(7, IsCustom);
+        if (ModifierProps.Any(p => p is { IsEmpty: false }))
+            map.Add(8, Modifiers.Select((_, i) => i < ModifierProps.Count && ModifierProps[i] is { IsEmpty: false } p ? p.ToCbor() : null).ToList());
         return map;
     }
 
@@ -47,7 +55,71 @@ public sealed class RunParamsInfo
             Daily = raw.Bool(5) ?? false,
             PlayerCount = raw.Int(6) ?? 1,
             IsCustom = raw.Bool(7),
+            ModifierProps = TapeModifierProps.ReadList(raw.List(8), raw.Strings(4).Count)
+                .Select(p => p == null ? null : ModifierPropsInfo.From(p)).ToList(),
         };
+}
+
+/// <summary>
+/// A modifier's saved settings (run params key 8 entry, spgn-spec E10): the game's <c>SavedProperties</c> grouped by
+/// type, each group a map from the game's property name to its value. Card and card-array properties are not
+/// recorded; their names go in key 6.
+/// </summary>
+public sealed class ModifierPropsInfo
+{
+    public SortedDictionary<string, int> Ints { get; } = new(StringComparer.Ordinal);
+    public SortedDictionary<string, bool> Bools { get; } = new(StringComparer.Ordinal);
+    public SortedDictionary<string, string> Strings { get; } = new(StringComparer.Ordinal);
+    public SortedDictionary<string, List<int>> IntArrays { get; } = new(StringComparer.Ordinal);
+    /// <summary>Model IDs as <c>CATEGORY.ENTRY</c>.</summary>
+    public SortedDictionary<string, string> ModelIds { get; } = new(StringComparer.Ordinal);
+    public List<string> Omitted { get; } = new();
+
+    public bool IsEmpty => Ints.Count == 0 && Bools.Count == 0 && Strings.Count == 0 && IntArrays.Count == 0 && ModelIds.Count == 0 && Omitted.Count == 0;
+
+    public CMap ToCbor()
+    {
+        var map = new CMap();
+        if (Ints.Count > 0) map.Add(1, Ints);
+        if (Bools.Count > 0) map.Add(2, Bools);
+        if (Strings.Count > 0) map.Add(3, Strings);
+        if (IntArrays.Count > 0) map.Add(4, IntArrays);
+        if (ModelIds.Count > 0) map.Add(5, ModelIds);
+        if (Omitted.Count > 0) map.Add(6, Omitted);
+        return map;
+    }
+
+    /// <summary>
+    /// Settings from the game's <c>SavedProperties</c> lists (name, value), one argument per list; null lists are
+    /// empty. <paramref name="omitted"/> names the card and card-array properties, which are not recorded. Null when
+    /// nothing is left.
+    /// </summary>
+    public static ModifierPropsInfo? FromGroups(
+        IEnumerable<(string Name, int Value)>? ints, IEnumerable<(string Name, bool Value)>? bools,
+        IEnumerable<(string Name, string? Value)>? strings, IEnumerable<(string Name, int[]? Value)>? intArrays,
+        IEnumerable<(string Name, string? Value)>? modelIds, IEnumerable<string>? omitted)
+    {
+        var info = new ModifierPropsInfo();
+        foreach (var (n, v) in ints ?? []) info.Ints[n] = v;
+        foreach (var (n, v) in bools ?? []) info.Bools[n] = v;
+        foreach (var (n, v) in strings ?? []) if (v != null) info.Strings[n] = v;
+        foreach (var (n, v) in intArrays ?? []) if (v != null) info.IntArrays[n] = v.ToList();
+        foreach (var (n, v) in modelIds ?? []) if (v != null) info.ModelIds[n] = v;
+        info.Omitted.AddRange(omitted ?? []);
+        return info.IsEmpty ? null : info;
+    }
+
+    public static ModifierPropsInfo From(TapeModifierProps p)
+    {
+        var info = new ModifierPropsInfo();
+        foreach (var (k, v) in p.Ints) info.Ints[k] = v;
+        foreach (var (k, v) in p.Bools) info.Bools[k] = v;
+        foreach (var (k, v) in p.Strings) info.Strings[k] = v;
+        foreach (var (k, v) in p.IntArrays) info.IntArrays[k] = v.ToList();
+        foreach (var (k, v) in p.ModelIds) info.ModelIds[k] = v;
+        info.Omitted.AddRange(p.Omitted);
+        return info;
+    }
 }
 
 /// <summary>Everything the preamble record (kind 0) stores about a run when recording starts.</summary>

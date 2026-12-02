@@ -4,7 +4,10 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/CairnRecorder.Tests`, 87 passing, built against v0.114.0; the v0.111.0 build was not rebuilt for 0.2.0)
+## Confirmed by tests (`tests/CairnRecorder.Tests`, 91 passing, built against v0.114.0; the v0.111.0 build was not rebuilt for 0.2.0)
+- Modifier settings (run params key 8, below) round-trip through preamble, header and the reader, are left out when no
+  modifier has any, and map the game's `SavedProperties` groups (`ModifierPropsTests`). The reader library in
+  `src/Spgn` was re-synced from Cairn Playback 0.9.14 (branch `claude/modifier-props`), which reads key 8.
 - In-progress tapes (result 3, resume anchor 9.8) parse with a valid CRC, keep every record, put the resume point at
   the last room entry (the echoed one after a resume), and `ReplayScript` discards everything after it
   (`InProgressTests`). The joiner's unfinished A9AG619MXV6L co-op journal and the records of every real tape in
@@ -180,6 +183,16 @@ be resumed.
 **Extension:** run params (header and preamble key 5) carry key 7 = the game's custom-run flag (`RunState.IsCustomGame`).
 v0.113 keeps that flag apart from `GameMode` (`None, Standard, Daily, Dread, Blitz`), so `GameMode` alone no longer says
 whether a run was custom. Readers that do not know key 7 ignore it.
+
+**Extension (0.2.0):** run params key 8 = each modifier's saved settings, an array beside key 4 (same order and
+length), `null` for a modifier without settings. Each entry is the game's `SavedProperties` for the modifier
+(`SavedProperties.From`, what the run save and run history write as `modifiers[].props`), grouped by type: key 1 ints,
+2 bools, 3 strings, 4 int arrays, 5 model IDs (`CATEGORY.ENTRY`), each a map from the game's property name to the
+value; key 6 names card and card-array properties, which are not recorded. Written only when at least one modifier has
+settings. **Why:** the custom-run "character cards" modifier (`MODIFIER.CHARACTER_CARDS`) cannot be set up without the
+character whose cards it adds (`CharacterModel`; the game throws without it), and before this only the game's
+run-history file had it. Confirmed from the v0.114.0 game code: `CharacterCards` is the only modifier with a saved
+property. Specified as spgn-spec E10; tested (`ModifierPropsTests`), not yet recorded in a played custom run.
 
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.

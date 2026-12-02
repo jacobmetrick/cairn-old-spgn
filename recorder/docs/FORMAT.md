@@ -51,9 +51,15 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 - This recorder has recorded real runs on v0.113, two of them co-op before the co-op extensions
   (`%APPDATA%\SlayTheSpire2\spgn-recorder\tapes`, the folder before the rename), and one co-op run on v0.114.0.
 - No recorded tape has been loaded in the `spgn-replay` mod.
-- Nothing about replays and hand-offs has run in the game: that `RunStarted` already sees `IsReplaying` true, that
-  the hand-off event arrives on the game thread, that `Type.GetType` or the loaded-assembly scan finds Cairn Playback,
-  and that the branched run keeps recording after Take over.
+- Replays and hand-offs have run only headless, in Cairn Playback's check mode (0.9.14, `--cairn-check-handoff`), on
+  v0.114.0 (2026-12-02, a second isolated test environment). Confirmed there: the recorder finds Cairn Playback,
+  `RunStarted` sees `IsReplaying` true, and a replay with `record_unsaved_runs` on leaves a journal and in-progress
+  tape under the replayed run's key byte-identical and writes nothing. An in-progress tape's hand-off at its resume
+  point (Playback reported record #74, the tape's last) made a branched tape copying records 0–11 (the resume room
+  entry; 63 discarded records left out), byte-identical to the source after the preamble, with header key 121 and the
+  source's CRC, followed by the run's own records (a checksum and a turn start) with continuing anchors. Returning to
+  the menu finalized it as abandoned, not incomplete, and the source tape was unchanged. Not seen yet: Take over in a
+  windowed replay, and a branched run played on to its end.
 
 ## Body records
 

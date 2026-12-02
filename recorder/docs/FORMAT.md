@@ -69,7 +69,7 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
   With Playback's deferred Take over (pressed, resumed, pressed again, then a card played), the hand-off came from
   the card play after record #31, and the branched tape's first new record (#32) is that play's action, followed by
   its checksum; records 0–31 byte-identical, defeat, 77 records, source unchanged.
-  Take over in a shop: see "Replays and branched tapes" below. Not seen yet: Take over with a card reward open.
+  Take over in a shop or on a rewards screen: see "Replays and branched tapes" below.
 
 ## Body records
 
@@ -331,6 +331,14 @@ Purchases after Take over in a shop are recorded whole (confirmed in the game, 2
 ShopBuy with slot and price) and a card removal (the deck pick's choice, the summary and the ShopBuy with its deck
 index). Cairn Playback's move guard hooks `MerchantSynchronizer.PurchaseLocalEntry`, which runs before the recorder's
 `MerchantEntry.OnTryPurchaseUnsynchronized` prefix, so the branched session exists when the purchase starts.
+
+A card reward taken after Take over is recorded whole (confirmed in the game, 2026-12-02, Cairn Playback 0.9.16):
+Take over was pressed on a rewards screen after the replay had claimed the gold (#33) and a potion (#34), and the
+player then took the card reward. The hand-off came at that move with record #34 as the last performed one. The
+branched tape copies records 0–34 byte for byte, then has the pick's choice record (index 2) and its reward claim
+(the card), matching the card the Spire Codex journal logged for the same run, then the player's map move and the
+next room. With Cairn Playback 0.9.15 the card reward screen had no move guard: a pick made there while the replay
+still ran was not handed off, so the recorder (correctly, as the run was still a replay) wrote nothing for it.
 
 Inferred, not confirmed in the game:
 - A card reward or reward card removal that the replay opened before the hand-off and the player completes would be

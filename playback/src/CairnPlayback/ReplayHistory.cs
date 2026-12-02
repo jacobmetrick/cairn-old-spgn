@@ -26,9 +26,12 @@ internal static class ReplayHistory
     {
         try
         {
-            if (ReplayController.Active == null || __instance.History != null) return;
+            if (__instance.History != null) return;
             var state = __instance.DebugOnlyGetState();
             if (state == null) return;
+            // Also a run the player took over, or one an in-progress tape handed off: the replay is gone by then, but
+            // the game saved no history for the run either (the game-over screen showed its debug death quote).
+            if (ReplayController.Active == null && !ReplayController.IsReplayRun(state)) return;
             var (encounter, evt) = Killer(state, isVictory);
             __instance.History = new RunHistory
             {

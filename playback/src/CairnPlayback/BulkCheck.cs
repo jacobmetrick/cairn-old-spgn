@@ -25,6 +25,16 @@ internal static class BulkCheck
     /// <summary>True while a check run is going on.</summary>
     public static bool Running => _queue != null;
 
+    /// <summary>
+    /// Opt-in with <c>--cairn-check-handoff</c>: a single-player in-progress tape whose replay reaches its resume point
+    /// raises <see cref="PlaybackStatus.HandedOff"/> as an interactive replay does, and the run stays alive for
+    /// <see cref="HandOffSeconds"/> before the next tape, so a recorder can write what it branches off the game thread.
+    /// Lets a recorder's hand-off be tested headless. Without the flag a check never hands off.
+    /// </summary>
+    public const string HandOffArgument = "--cairn-check-handoff";
+    public const double HandOffSeconds = 5;
+    public static bool HandOff => OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).Contains(HandOffArgument);
+
     /// <summary>The paths given after <see cref="Argument"/>, or null when the game was not started to check tapes.</summary>
     private static string? RequestedPaths()
     {
@@ -128,8 +138,22 @@ internal static class BulkCheck
         string result = c.Finished ? (c.Divergences.Count == 0 ? "clean" : $"{c.Divergences.Count}-divergences") : "stuck";
         if (c.Finished && c.Divergences.Count == 0) _clean++;
         string detail = c.Divergences.Count > 0 ? c.Divergences[0].ToString() : c.Finished ? "" : c.Status;
+        if (c.HandedOffInCheck) detail = ("handed off; " + detail).TrimEnd(' ', ';');
         Write($"{result}\t{c.CurrentDecision}/{c.Script.DecisionCount}\t{c.ElapsedSeconds:0.0}\t{_currentLabel}\t{detail}");
+        if (c.HandedOffInCheck)
+        {
+            // Keep the handed-off run alive while a recorder writes its branch, then go on as usual.
+            TaskHelper.RunSafely(ReturnAfterHandOffAsync());
+            return;
+        }
         Callable.From(() => { TaskHelper.RunSafely(NGame.Instance!.ReturnToMainMenu()); }).CallDeferred();
+    }
+
+    private static async Task ReturnAfterHandOffAsync()
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        await tree.ToSignal(tree.CreateTimer(HandOffSeconds, processAlways: true, processInPhysics: false, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+        await NGame.Instance!.ReturnToMainMenu();
     }
 
     private static void Write(string line)

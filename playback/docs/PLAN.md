@@ -174,7 +174,7 @@ by game time, which is why x10 was no faster than x4. UndoAndRedo's x25 replays 
 `NonInteractiveMode`, so it does far less work per replayed action. Not yet known: what fills a 17 ms frame with no
 rendering; a CPU profile of a check (for example `dotnet-trace`) would show it.
 
-## 5. Checking every v0.114 tape (0.9.12 and 0.9.13, 2026-12-02)
+## 5. Checking every v0.114 tape (0.9.12 to 0.9.14, 2026-12-02)
 
 Every v0.114 tape the user had (23, copied into `tapes/v114/`) went through unattended headless checks. Of the 20
 single-player tapes, 16 play to their end with no divergence (GG5MCDR9KWVH counts, but it has no steps: it was
@@ -211,12 +211,30 @@ each with no crash.
 Two slow replays (20 and 42 minutes for tapes that take 2 to 6) were the PC in Modern Standby: the System log's
 Kernel-Power 506/507 events match the stalled steps exactly. Not a replay problem.
 
-Open:
-- At an act boss's CombatEnd (floors 17 and 33) the player's Rewards RNG counter is 11 to 16 lower than recorded
-  (9LJM56441HVB, U8212Q653QEF). Every state checksum after it matches. Inference: the boss's rewards are rolled at a
-  different point than a normal combat's, so the CombatWon snapshot is too early or too late there.
-- ER0ZY92QYFGU: entering the Battleworn Dummy fight the Shuffle counter is 3 higher than recorded; the run still plays
-  to its end.
-- Leaving a room for the map: the map screen sometimes never opens during a replay (a rewards screen whose proceed
-  button is clicked but stays up, or an event or merchant room with no usable proceed). The vote is accepted without
-  it, so a fast-forward now gives up after 3 s instead of 15. Why the map does not open is not known.
+The three notes and the map wait, fixed in 0.9.14 (confirmed by re-running the tapes):
+- **An act boss's combat end** (9LJM56441HVB floors 17 and 33, U8212Q653QEF floor 17: Rewards RNG counter 11 to 16
+  below the recording). Confirmed in the game's code: the combat screen rolls the rewards after a wait
+  (`NCombatUi.ShowRewards`). For a boss under the Fast setting that wait is half the death animation, and with none it
+  is 0 and skipped, so the rewards are rolled inside CombatWon, before the recorders' combat end. Inference: these
+  tapes were recorded under Fast speed. A boss's combat end now also takes the state at CombatEnded (after the
+  replay's own roll) and passes if either matches.
+- **ER0ZY92QYFGU floor 38** (run Shuffle counter 3 ahead at the Battleworn Dummy fight's room entry, matching again at
+  its combat end). Confirmed in the code: a combat room raises RoomEntered after starting the turn loop, which at
+  normal speed waits 0.5 s before the first turn; a fast-forward skips the wait, so the first turn's draws and
+  shuffles can run before RoomEntered. A combat room's entry now also takes the state at CombatBegan, just before that
+  wait, and passes if either matches.
+- **The map screen that never opened.** Most cases were Blitz (BHZSEBQ0SHYG): a Blitz run has no map screen, and
+  proceeding casts the vote for the next node itself (`RunManager.TryAdvanceToNextBlitzNode`). In Blitz the replay no
+  longer waits for a map. It waits until the room is done, without clicking proceed: no shop purchase in flight, no
+  action running, and a usable proceed button. Voting earlier lost the last shop purchase's deck choice, a rest-site
+  upgrade and a chest relic's max HP (BHZSEBQ0SHYG, J342LPTVTCR2, UKZK8EKNGQ67). The other case was a merchant room
+  whose proceed button stayed disabled after the purchases (9LJM56441HVB); why is not known. Once the purchases are
+  done, the replay there does what the proceed button does and opens the map (`RunManager.Proceed`). That fallback is
+  limited to merchant rooms: in a co-op treasure room it opened the map before the chest relic was picked
+  (743C77T9VBXN floor 9).
+
+Also in 0.9.14: `--cairn-check-handoff` makes a check hand off at an in-progress tape's resume point, as an
+interactive replay does, to test a recorder's hand-off headless. Take over now pauses the replay and keeps the
+controls up; the player's first own move ends the replay and hands the run over before that move runs, and Resume
+replay goes back to the replay (moves are refused again). A run handed over this way now gets its run history, so the
+game-over screen no longer shows the debug death quote.

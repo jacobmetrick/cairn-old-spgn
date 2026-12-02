@@ -55,6 +55,17 @@ internal sealed class StateSnapshot
     public Dictionary<ulong, PlayerSnapshot> Players { get; } = new();
     public int? Floor { get; init; }
 
+    /// <summary>
+    /// The same boundary's state at another moment the recording may have been written at, where the replay's timing
+    /// differs from the recording player's: a boss's combat end at CombatEnded, after the replay rolled the rewards, and
+    /// a combat room's entry when the combat began, before the replay's first turn (see ReplayController). The boundary
+    /// passes if it matches either.
+    /// </summary>
+    public StateSnapshot? Alternative { get; set; }
+
+    /// <summary>What <see cref="Alternative"/> is, for the log.</summary>
+    public string? AlternativeNote { get; set; }
+
     public ulong PlayerNetId => Local.NetId;
 
     public static StateSnapshot? Capture(RunState? run, Player? player)

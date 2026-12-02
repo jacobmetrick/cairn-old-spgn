@@ -7,7 +7,8 @@ namespace CairnPlayback;
 /// <item><see cref="IsReplaying"/>: a replay drives the current run, from before the run starts (the run's own start
 /// events already see it) until the replay stops, finishes or hands the run over. A recorder records nothing then.</item>
 /// <item><see cref="HandedOff"/>: the replay ended while the run goes on, played by the player: the player took over
-/// (single player), or a single-player in-progress tape ended at its resume point. Arguments: the replayed tape
+/// (single player: raised from the guard of the player's first own move after Take over, before that move runs), or a
+/// single-player in-progress tape ended at its resume point. Arguments: the replayed tape
 /// (Cairn Playback's own copy; the original is not touched), the index of the last tape record the replay performed
 /// (records up to it describe the run so far; later ones were not replayed), and a short reason. Raised after
 /// <see cref="IsReplaying"/> turns false. A co-op replay never hands off: its teammates exist only in the tape.</item>

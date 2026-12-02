@@ -16,7 +16,8 @@ namespace CairnPlayback;
 /// <summary>
 /// While a replay runs or is paused, the player's own moves are refused: the replay performs every move from the tape.
 /// They are allowed while the replay is stuck on a step it cannot perform (do the step by hand, then press Skip), and
-/// in single player the overlay's Take over button ends the replay and hands the run to the player. In co-op there is
+/// in single player after the overlay's Take over button: the first one ends the replay, before it runs, and hands the
+/// run to the player (until then Resume replay goes back to the replay). In co-op there is
 /// no taking over: the replay drives the other players from the tape, which no longer fits once the local player plays
 /// differently.
 /// <para>
@@ -37,6 +38,12 @@ internal static class ReplayInputGuard
     {
         if (ReplayController.Active is not { } c || c.Finished || c.IsStuck) return false;
         if (replayUsesThisPath && c.IsDriving) return false;
+        // After Take over, the player's first own move ends the replay here, before the move runs, and goes through.
+        if (c.TakeOverPending)
+        {
+            c.HandOffToPlayer(what);
+            return false;
+        }
         c.RefusedMove(what);
         return true;
     }

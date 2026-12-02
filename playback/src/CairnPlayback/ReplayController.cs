@@ -129,6 +129,7 @@ internal sealed class ReplayController
             CoopView.Reset();
             controller.Hook();
             await RunSetup.Start(plan);
+            ReplayRun = new WeakReference<RunState>(RunManager.Instance.DebugOnlyGetState()!);
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
             controller.CheckMode = check;
@@ -143,6 +144,13 @@ internal sealed class ReplayController
         }
         return controller;
     }
+
+    /// <summary>The run the last replay started, which outlives the replay once the player takes over or it hands off.</summary>
+    private static WeakReference<RunState>? ReplayRun;
+
+    /// <summary>True when this run was started by a replay, whether or not the replay still drives it.</summary>
+    internal static bool IsReplayRun(RunState? state) =>
+        state != null && ReplayRun != null && ReplayRun.TryGetTarget(out var run) && ReferenceEquals(run, state);
 
     public void Stop(string reason)
     {
@@ -218,12 +226,51 @@ internal sealed class ReplayController
 
     private string? _notice;
 
-    /// <summary>Single player: ends the replay and leaves the run to the player, who plays on from here.</summary>
+    /// <summary>
+    /// Single player, after Take over: the replay is paused and the player's own moves are allowed. The first one ends
+    /// the replay and hands the run over (<see cref="HandOffToPlayer"/>), before that move runs. Until then the replay
+    /// still owns the run (<see cref="PlaybackStatus.IsReplaying"/> stays true), and Resume, Play or Step go back to it.
+    /// </summary>
+    public bool TakeOverPending { get; private set; }
+
+    /// <summary>Single player: pauses the replay and lets the player's next move take the run over.</summary>
     public void TakeOver()
     {
-        if (!CanTakeOver || _stopped) return;
+        if (!CanTakeOver || _stopped || Finished) return;
+        _modeBeforeTakeOver = Mode;
+        Pause();
+        TakeOverPending = true;
+        Log.Line("Take over pressed: the replay is paused; the player's next move ends it.");
+        Changed?.Invoke();
+    }
+
+    private PlaybackMode _modeBeforeTakeOver;
+
+    /// <summary>
+    /// Single player: the player changed their mind after Take over (Resume replay). The replay keeps the run and goes
+    /// on as before: autoplay again if it was playing, else paused.
+    /// </summary>
+    public void CancelTakeOver()
+    {
+        if (!TakeOverPending) return;
+        TakeOverPending = false;
+        Log.Line("Take over cancelled: the replay keeps the run.");
+        if (_modeBeforeTakeOver == PlaybackMode.Playing) Play();
+        else Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Ends the replay and hands the run to the player, from the guard of their first own move after Take over, before
+    /// that move runs: a recorder that starts recording on <see cref="PlaybackStatus.HandedOff"/> sees the move itself.
+    /// </summary>
+    internal void HandOffToPlayer(string move)
+    {
+        if (!TakeOverPending || _stopped) return;
+        TakeOverPending = false;
         int last = LastPerformedRecordIndex;
-        Stop("you took over; the run is yours (it is not saved)");
+        Stop($"you took over ({move}); the run is yours (it is not saved)");
+        // The run is the player's now: the replay controls go.
+        ReplayOverlay.Hide();
         PlaybackStatus.RaiseHandedOff(TapePath, last, "the player took over");
     }
 
@@ -264,6 +311,9 @@ internal sealed class ReplayController
     /// <summary>An unattended check (<see cref="BulkCheck"/>): runs to the end and stops instead of waiting when stuck.</summary>
     public bool CheckMode { get; private set; }
 
+    /// <summary>True when a check replay ended by handing the run off (<see cref="BulkCheck.HandOff"/>).</summary>
+    public bool HandedOffInCheck { get; private set; }
+
     private readonly ulong _startedMsec = Time.GetTicksMsec();
     private readonly StepTimings _timings = new();
 
@@ -294,7 +344,7 @@ internal sealed class ReplayController
     private bool SeekTargetReached() =>
         _seek is { } seek && RunManager.Instance.DebugOnlyGetState()?.TotalFloor is int floor && floor >= seek.TargetFloor;
 
-    public void Play() { Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
+    public void Play() { TakeOverPending = false; Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
 
     /// <summary>Pauses; during a seek, ends it here at normal speed.</summary>
     public void Pause()
@@ -304,7 +354,7 @@ internal sealed class ReplayController
         Changed?.Invoke();
     }
 
-    public void Step() { _stepRequested = true; Wake(); }
+    public void Step() { TakeOverPending = false; _stepRequested = true; Wake(); Changed?.Invoke(); }
 
     /// <summary>Skips the step the replay is stuck on, for example after doing it by hand.</summary>
     public void Skip() { _skipRequested = true; Wake(); }
@@ -321,6 +371,7 @@ internal sealed class ReplayController
         RunManager.Instance.RoomExited += OnRoomExited;
         RunManager.Instance.ActEntered += OnActEntered;
         CombatManager.Instance.CombatSetUp += OnCombatSetUp;
+        CombatManager.Instance.CombatBegan += OnCombatBegan;
         // Subscribed before the combat screen subscribes (it does so per combat), so this runs first.
         CombatManager.Instance.CombatWon += OnCombatWon;
         CombatManager.Instance.CombatEnded += OnCombatEnded;
@@ -334,6 +385,7 @@ internal sealed class ReplayController
         RunManager.Instance.RoomExited -= OnRoomExited;
         RunManager.Instance.ActEntered -= OnActEntered;
         CombatManager.Instance.CombatSetUp -= OnCombatSetUp;
+        CombatManager.Instance.CombatBegan -= OnCombatBegan;
         CombatManager.Instance.CombatWon -= OnCombatWon;
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         CombatManager.Instance.TurnStarted -= OnTurnStarted;
@@ -361,10 +413,34 @@ internal sealed class ReplayController
     }
 
     private void OnRunStarted(RunState _) => Observe(BoundaryType.RunStart);
-    private void OnRoomEntered() => Observe(BoundaryType.RoomEnter);
     private void OnRoomExited() => Observe(BoundaryType.RoomExit);
     private void OnActEntered() => Observe(BoundaryType.ActEnter);
-    private void OnCombatSetUp(CombatState _) => Observe(BoundaryType.CombatStart);
+    private void OnCombatSetUp(CombatState _)
+    {
+        _combatBegan = null;
+        Observe(BoundaryType.CombatStart);
+    }
+
+    // A combat room raises RoomEntered after it starts the combat's turn loop (CombatRoom.StartCombat). At normal speed
+    // the loop then waits 0.5 s before the first turn (CombatManager.StartCombatInternal), so the recorders write the
+    // room entry before the first turn. Under a fast-forward (fast mode Instant) the wait is skipped, and the first turn,
+    // with its draws and shuffles, can run before RoomEntered (ER0ZY92QYFGU floor 38, Battleworn Dummy: the run Shuffle
+    // counter 3 ahead, matching again at the combat end). So when the combat began before RoomEntered, the room entry
+    // also gets the state at CombatBegan, just before that wait.
+    private StateSnapshot? _combatBegan;
+    private void OnCombatBegan(CombatState _) => _combatBegan = CaptureNow("combat began");
+    private void OnRoomEntered()
+    {
+        var snapshot = CaptureNow(nameof(BoundaryType.RoomEnter));
+        if (snapshot != null && _combatBegan != null
+            && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom)
+        {
+            snapshot.Alternative = _combatBegan;
+            snapshot.AlternativeNote = "the state when the combat began (the replay's first turn ran before the room-entered event)";
+        }
+        _combatBegan = null;
+        Observe(BoundaryType.RoomEnter, snapshot);
+    }
     // The recorders write a combat end at CombatEnded. At normal speed nothing changes between CombatWon and it, but the
     // combat screen rolls the rewards on CombatWon, after its victory animation: with fast mode Instant (a fast-forward)
     // that comes before CombatEnded, a combat's worth of Rewards RNG early (0VSKKWZQY9D2). So a won combat's end is
@@ -382,6 +458,17 @@ internal sealed class ReplayController
     {
         _wonRoom = null;
         if (ReferenceEquals(room, _endedByFallback)) { _endedByFallback = null; return; }
+        // The combat screen rolls the rewards after a wait (NCombatUi.ShowRewards). For a boss under the game's Fast
+        // setting that wait is half the death animation, and with none it is 0 and skipped: the rewards are rolled
+        // inside CombatWon, before the recorders' combat end, so the recording's Rewards RNG counter is higher (11-16 on
+        // 9LJM56441HVB and U8212Q653QEF, every later state checksum matching). Under Normal speed, or with a death
+        // animation, they are rolled later, as for any other combat. So a boss also gets the state at CombatEnded,
+        // after the replay's own instant roll, and its combat end passes if either matches.
+        if (_combatWon != null && room.RoomType == MegaCrit.Sts2.Core.Rooms.RoomType.Boss)
+        {
+            _combatWon.Alternative = CaptureNow("boss combat ended");
+            _combatWon.AlternativeNote = "the state after the boss rewards were rolled (recorded under Fast speed)";
+        }
         Observe(BoundaryType.CombatEnd, _combatWon);
         _combatWon = null;
     }
@@ -546,10 +633,16 @@ internal sealed class ReplayController
             Log.Line(Status);
             Log.Flush();
             Changed?.Invoke();
-            ReportToCheck();
             // A single-player in-progress tape ends where the saved run would resume: the player plays on from here.
-            if (!CheckMode && !Script.IsCoop && Script.ResumePoint != null)
+            // A check hands off only when asked to (--cairn-check-handoff), to test a recorder's hand-off headless.
+            HandedOffInCheck = false;
+            if (!Script.IsCoop && Script.ResumePoint != null && (!CheckMode || BulkCheck.HandOff))
+            {
+                HandedOffInCheck = CheckMode;
+                if (!CheckMode) ReplayOverlay.Hide();
                 PlaybackStatus.RaiseHandedOff(TapePath, LastPerformedRecordIndex, "the in-progress tape ended at its resume point");
+            }
+            ReportToCheck();
         }
     }
 
@@ -633,7 +726,14 @@ internal sealed class ReplayController
         // HP; the replay checks the run as it is now, without abandoning.
         bool abandonedEnd = type == BoundaryType.RunEnd
             && string.Equals(Script.Source.Result, nameof(TapeResult.Abandoned), StringComparison.OrdinalIgnoreCase);
-        foreach (string diff in StateCheck.Compare(boundary, snapshot, Script.IsCoop ? PlayerLabel : null, abandonedEnd))
+        var diffs = StateCheck.Compare(boundary, snapshot, Script.IsCoop ? PlayerLabel : null, abandonedEnd);
+        if (diffs.Count > 0 && snapshot.Alternative is { } other
+            && StateCheck.Compare(boundary, other, Script.IsCoop ? PlayerLabel : null, abandonedEnd).Count == 0)
+        {
+            Log.Line($"#{boundary.Index}: {Describe(boundary)} matches {snapshot.AlternativeNote}.");
+            return true;
+        }
+        foreach (string diff in diffs)
             Diverge(step, Describe(boundary), diff, pause: false);
         return true;
     }

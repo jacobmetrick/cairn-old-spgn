@@ -66,11 +66,27 @@ internal static class UiDriver
     public static async Task AdvanceToMapAsync(ReplayController c, Func<bool>? done = null)
     {
         c.SetWaiting("Leaving the room for the map");
-        // Some rooms never open the map during a replay: a rewards screen whose proceed button is clicked and stays up,
-        // or an event or merchant room with no usable proceed (BHZSEBQ0SHYG, 9LJM56441HVB). The vote is accepted
-        // without the map, so a fast-forward waits 3 s for it instead of 15 (21 votes cost 5 minutes of a check).
+        // A Blitz run has no map screen: proceeding casts the vote for the next node itself
+        // (RunManager.TryAdvanceToNextBlitzNode), so the recorded vote is all a replay sends (BHZSEBQ0SHYG waited 15 s
+        // for a map after every room before 0.9.14).
+        // It still waits for what the room is doing to finish: the last Blitz shop purchase can still be applying its
+        // deck choice when the vote comes next (BHZSEBQ0SHYG and UKZK8EKNGQ67 floor 4: the vote moved on first and the
+        // enchant was lost; BHZSEBQ0SHYG and J342LPTVTCR2 floor 7, a rest site's Smith upgrade; UKZK8EKNGQ67 floor 6, a
+        // co-op chest relic's max HP). The old 15 s wait for the map had covered that. The room shows a usable proceed
+        // once it is done; the replay waits for it without clicking it (that would cast a second vote).
+        if (RunManager.Instance.DebugOnlyGetState()?.GameMode == MegaCrit.Sts2.Core.Runs.GameMode.Blitz)
+        {
+            bool Done() => RoomSettled() && (FindAll<NProceedButton>(RunNode).Any(Usable)
+                || FindAll<NEventOptionButton>(RunNode).Any(b => Usable(b) && b.Option.IsProceed && !b.Option.IsLocked));
+            if (!await c.WaitUntilAsync(Done, c.Seeking ? 3 : 15))
+                c.Log.Line($"Leaving the room: not done after the wait (settled {RoomSettled()}; usable proceed buttons {FindAll<NProceedButton>(RunNode).Count(Usable)}); voting anyway.");
+            return;
+        }
+        // The vote is accepted without the map, so a fast-forward waits 3 s for it at most.
         ulong wait = c.Seeking ? 3000UL : 15000UL;
-        var deadline = Time.GetTicksMsec() + wait;
+        ulong start = Time.GetTicksMsec();
+        var deadline = start + wait;
+        bool proceeded = false;
         while (Time.GetTicksMsec() < deadline)
         {
             if (NMapScreen.Instance?.IsOpen == true) return;
@@ -90,8 +106,18 @@ internal static class UiDriver
             else if (top == null)
             {
                 var proceedOption = FindAll<NEventOptionButton>(RunNode).FirstOrDefault(b => Usable(b) && b.Option.IsProceed && !b.Option.IsLocked);
+                var button = FindAll<NProceedButton>(RunNode).FirstOrDefault(Usable);
                 if (proceedOption != null) proceedOption.ForceClick();
-                else FindAll<NProceedButton>(RunNode).FirstOrDefault(Usable)?.ForceClick();
+                else if (button != null) button.ForceClick();
+                else if (!proceeded && Time.GetTicksMsec() - start > 1000 && FindAll<NMerchantRoom>(RunNode).Count > 0 && RoomSettled())
+                {
+                    // A merchant room whose proceed button stays disabled after the purchases (9LJM56441HVB): do what
+                    // its proceed button does, open the map. Only there: elsewhere the button comes once the room is
+                    // done (a co-op treasure room's after the relic is picked, 743C77T9VBXN floor 9).
+                    proceeded = true;
+                    c.Log.Line($"Leaving the room: no usable proceed (screen {MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext.ActiveScreenContext.Instance.GetCurrentScreen()?.GetType().Name ?? "none"}), opening the map.");
+                    RunManager.Instance.Proceed();
+                }
             }
             await c.SleepAsync(0.4);
         }
@@ -661,6 +687,10 @@ internal static class UiDriver
         c.Diverge(step, "shop", "the previous purchase never finished");
         return false;
     }
+
+    /// <summary>No shop purchase of the local player in flight and no game action running.</summary>
+    private static bool RoomSettled() =>
+        !(TryInventory() is { } inv && PurchaseInFlight?.GetValue(inv) is true) && !RunManager.Instance.ActionExecutor.IsRunning;
 
     private static MerchantInventory? TryInventory()
     {

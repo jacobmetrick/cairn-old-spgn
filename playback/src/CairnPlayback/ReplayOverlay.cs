@@ -12,6 +12,7 @@ internal static class ReplayOverlay
     private static CanvasLayer? _layer;
     private static Label? _title, _record, _status, _divergence, _speedLabel;
     private static Button? _playPause;
+    private static Button? _takeOver;
     private static ReplayController? _controller;
     private static ulong _lastRefresh;
     /// <summary>True while <see cref="OnFrame"/> is connected; Godot logs an error when a missing connection is removed.</summary>
@@ -54,7 +55,15 @@ internal static class ReplayOverlay
         buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on (do it by hand first if needed; your own moves are allowed only while the replay is stuck)", () => _controller?.Skip()));
         // Single player only: in co-op the replay plays every player and cannot hand the run over.
         if (controller.CanTakeOver)
-            buttons.AddChild(MakeButton("Take over", "End the replay here and play the rest of the run yourself (not saved)", () => _controller?.TakeOver()));
+        {
+            // Take over pauses the replay; the player's next own move ends it. Until then the same button resumes it.
+            _takeOver = MakeButton("Take over", "Pause the replay and play on yourself: your next move ends the replay (the run is not saved). Until then you can press Resume replay", () =>
+            {
+                if (_controller is not { } c) return;
+                if (c.TakeOverPending) c.CancelTakeOver(); else c.TakeOver();
+            });
+            buttons.AddChild(_takeOver);
+        }
         buttons.AddChild(MakeButton("Quit", "End the replay and go back to the main menu (nothing is saved)", () =>
         {
             if (_controller is { } c) MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(c.QuitToMenuAsync());
@@ -99,6 +108,7 @@ internal static class ReplayOverlay
         if (_controller != null) _controller.Changed -= Refresh;
         if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.QueueFree();
         _layer = null;
+        _takeOver = null;
         _controller = null;
     }
 
@@ -130,7 +140,8 @@ internal static class ReplayOverlay
             ? $"End of tape ({c.Script.Steps.Count} records)"
             : $"Record #{step.Record.Index} of {c.Script.Steps.Count}: {Shorten(step.Record.Describe(), 90)}"
                 + (c.Script.IsCoop && Spgn.ReplayScript.OwnerOf(step.Record) is { } owner ? $" [{c.PlayerLabel(owner)}]" : "");
-        _status!.Text = (c.Notice is { } notice ? notice + "\n" : "")
+        _status!.Text = (c.TakeOverPending ? "Your next move ends the replay and the run is yours. Press Resume replay to go back to it.\n" : "")
+            + (c.Notice is { } notice ? notice + "\n" : "")
             + (c.Seeking ? $"Fast-forwarding to floor {c.SeekFloor} (Pause stops it here)\n" : "")
             + (c.Waiting is { } w ? $"{c.Status}. {w}" : c.Status);
         _divergence!.Text = c.Divergences.Count == 0
@@ -138,6 +149,7 @@ internal static class ReplayOverlay
             : $"First divergence: {Shorten(c.Divergences[0].ToString(), 160)}" +
               (c.Divergences.Count > 1 ? $"\n({c.Divergences.Count} total, see log)" : "");
         _playPause!.Text = c.Mode == PlaybackMode.Playing ? "Pause" : "Play";
+        if (_takeOver != null && GodotObject.IsInstanceValid(_takeOver)) _takeOver.Text = c.TakeOverPending ? "Resume replay" : "Take over";
         _speedLabel!.Text = $"Speed {c.Speed:0.##}/s";
     }
 

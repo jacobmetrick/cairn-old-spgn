@@ -31,6 +31,7 @@ public static class Vectors
         Write(dir, "core-minimal", CoreMinimal());
         Write(dir, "cairn-coop-inprogress", CairnCoopInProgress());
         Write(dir, "unknown-extensions", UnknownExtensions());
+        Write(dir, "cairn-custom-branch", CairnCustomBranch());
         var bad = CoreMinimal();
         bad[^1] ^= 0xFF;
         Write(dir, "bad-crc", bad);
@@ -221,6 +222,52 @@ public static class Vectors
         };
         var header = Header("example-recorder", "9.9.9", 1, 3, 1, 1, new CMap { { 8, 3L } });
         header.Add(250, "unknown header key");
+        return Container(header, recs);
+    }
+
+    static void Set(CMap m, long key, object? value)
+    {
+        int i = m.FindIndex(kv => kv.Key == key);
+        if (i >= 0) m[i] = new KeyValuePair<long, object?>(key, value); else m.Add(key, value);
+    }
+
+    /// <summary>
+    /// Cairn 0.2.0 (E9-E11), single player: a custom run with two modifiers, the second with saved settings (run params
+    /// key 8), the player's own unlocks, and a branch: records 0-8 copied from a replayed tape, then the player's own.
+    /// </summary>
+    static byte[] CairnCustomBranch()
+    {
+        long[] p = { P1 };
+        var runParams = RunParams(1, true);
+        Set(runParams, 4, new[] { "MODIFIER.SEALED_DECK", "MODIFIER.CHARACTER_CARDS" });
+        Set(runParams, 8, new object?[] { null, new CMap { { 5, new TMap { { "CharacterModel", "CHARACTER.REGENT" } } } } });
+        var unlocks = new CMap { { P1, new CMap { { 1, new[] { "IRONCLAD1_EPOCH" } }, { 2, new[] { "ENCOUNTER.TEST_WEAK" } }, { 3, 12 } } } };
+        var branch = new CMap { { 1, "TESTSEED0001_20270115T120000Z_inprogress.spgn" }, { 2, 0x1234ABCDu }, { 3, 8 }, { 4, 8 }, { 5, "the player took over" }, { 6, T0 + 900 } };
+        var preamble = Preamble("cairn-recorder", "0.2.0", 1, true);
+        Set(preamble, 5, runParams);
+        preamble.Add(20, unlocks);
+        preamble.Add(21, branch);
+        var recs = new List<CMap>
+        {
+            // Copied from the replayed tape (records 0-8), the preamble with key 21 added.
+            preamble,
+            new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } },
+            Boundary(2, 0, true, 0, "", p, State(80, 99)),
+            Boundary(3, 1, true, 1, "CombatRoom", p, State(80, 99)),
+            Boundary(4, 4, true, 1, "CombatRoom", p, State(80, 99), data: "ENCOUNTER.TEST_WEAK"),
+            new() { { 0, 1 }, { 1, 5 }, { 2, 5 }, { 3, P1 }, { 4, new byte[] { 0x0A, 0x0B } }, { 5, "NetPlayCardAction" }, { 6, 7u } },
+            Boundary(6, 5, true, 1, "CombatRoom", p, State(74, 99)),
+            new() { { 0, 8 }, { 1, 7 }, { 2, 1 }, { 3, 2 }, { 7, 12 }, { 9, P1 } },
+            Boundary(8, 2, false, 1, "CombatRoom", p, State(74, 111)),
+            // The player's own play: no boundary or session record at the hand-off; anchors go on.
+            Boundary(9, 1, true, 2, "EventRoom", p, State(74, 111), eventId: "EVENT.TEST"),
+            new() { { 0, 5 }, { 1, 10 }, { 2, "event_option" }, { 3, P1 }, { 4, "EVENT.TEST" }, { 6, "INITIAL" }, { 5, 0 } },
+            Boundary(11, 7, true, 2, "EventRoom", p, State(74, 111, relics: true)),
+        };
+        var header = Header("cairn-recorder", "0.2.0", 1, 2, 2, 1, custom: true);
+        Set(header, 5, runParams);
+        header.Add(120, unlocks);
+        header.Add(121, branch);
         return Container(header, recs);
     }
 }

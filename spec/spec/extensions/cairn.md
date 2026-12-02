@@ -11,9 +11,9 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.1.0` |
-| Reader | Cairn Playback (`spgn-replay`), from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2` |
-| Source checked | Cairn Recorder (`spgn-recorder`), branch `claude/spgn-coop-capture-75c48f` at `915dbc8`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/SpgnRecorder/RecordingSession.cs` |
+| Producer version | `0.2.0` (E9–E11 added); `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props` |
+| Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
 
@@ -45,6 +45,8 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E7 | reward type **7** | RewardClaim key 3 | card upgrade reward | sees an unknown reward type |
 | E8 | key **7** | run params | custom-run flag | ignores it |
 | E9 | header key **120**, preamble key **20**, session key **20** | header, preamble, Session | each player's own unlocks | has only the merged unlocks of keys 104–106 (core 4.5) |
+| E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
+| E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -238,6 +240,91 @@ resume. Every machine in a co-op run has every player's state, so a joiner's tap
 
 **Without it.** Ignored (unknown key, core 9.2). The reader is left with core 4.5's gap.
 
+## E10. Run params key 8: modifier settings
+
+**What.** An array with the same length and order as run params key 4 (the modifier IDs). Entry *i* holds the saved
+settings of modifier *i*, or `null` when that modifier has none. Written in header key 5 and preamble key 5, only when
+at least one modifier has settings; a run without such a modifier has no key 8, so its run params are unchanged.
+
+Each entry is the game's `SavedProperties` for the modifier (`ModifierModel.ToSerializable().Props`), grouped by
+type as the game groups them, each group a map from the property's name (the game's member name, compared exactly)
+to its value:
+
+| Key | Type | Content | Run-history `props` field |
+|---|---|---|---|
+| 1 | map text → int | int properties (enum values included, as the game converts them) | `ints` |
+| 2 | map text → bool | bool properties | `bools` |
+| 3 | map text → text | string properties | `strings` |
+| 4 | map text → array of int | int-array properties | `int_arrays` |
+| 5 | map text → text | model-ID properties, as `CATEGORY.ENTRY` (e.g. `"CHARACTER.REGENT"`) | `model_ids` |
+| 6 | array of text | *opt*: names of properties that were left out because their type is not in keys 1–5 (the game's card and card-array properties) | `cards`, `card_arrays` |
+
+A group with no properties is left out. An entry is never an empty map: a modifier with no saved properties gets `null`.
+
+Example (a custom run with Sealed Deck and the Regent's cards):
+
+```
+5: { 4: ["MODIFIER.SEALED_DECK", "MODIFIER.CHARACTER_CARDS"],
+     8: [null, { 5: { "CharacterModel": "CHARACTER.REGENT" } }], ... }
+```
+
+**Why.** Key 4 names a modifier but not its settings (core 4.1). In v0.114.0 the custom-run "character cards" modifier
+cannot be set up without the character it names, which only the game's run-history file held, so a replay of such a
+tape needed that file from the recording computer. **[decompile]**, **[source]**, **[tests]**.
+
+- *An array beside key 4, not a map by modifier ID:* a custom run can hold the same modifier more than once with
+  different settings (the game's `CharacterCards.IsEquivalent` compares the character), so position, not ID, says
+  which settings belong to which modifier. Key 4 stays exactly as it was.
+- *Typed groups, not one map of name to value:* string and model-ID properties are both text in CBOR. Keeping the game's
+  own grouping keeps them apart and maps one to one onto the run-history file's `props`, so a reader can fill the
+  game's `SavedProperties` (and apply it with `SavedProperties.Fill`) the same way from either source.
+- *No card properties:* their value is a whole `SerializableCard`, no v0.114.0 modifier has one, and spelling out a card
+  here would make a second card encoding. Key 6 says when one was left out, so a reader knows the settings are
+  incomplete instead of guessing.
+
+**Where the data comes from.** `RunState.Modifiers` at run start and on resume (the resumed save restores the settings
+through `ModifierModel.FromSerializable`). Every machine in a co-op run has the same modifiers with the same settings
+(they travel in the lobby's `SerializableModifier`). **[inferred]** for co-op from the game code.
+
+**Without it.** Ignored (unknown key, core 9.2). The reader has core 4.1's gap. A reader that knows E10 SHOULD prefer
+key 8 to the run-history file, and MAY fall back to that file for tapes without key 8.
+
+## E11. Branched tapes: preamble key 21, header key 121
+
+**What.** A tape that starts with records copied from a replayed tape and goes on with a player's own play, after the
+replayer handed the run over (the player took over, or a replay of an in-progress tape reached its resume point).
+Preamble key **21** (the header copies it to key **121**) says where the copied records came from:
+
+| Key | Type | Content |
+|---|---|---|
+| 1 | text | Source file name (no folder). |
+| 2 | uint | Source CRC-32C, as stored in its last four bytes; 0 when the source was not an `.spgn` tape. |
+| 3 | int | Index of the last source record copied; -1 when none was. |
+| 4 | int | Index of the last source record the replayer reported performed. |
+| 5 | text | The replayer's reason for the hand-off, e.g. `"the player took over"`. |
+| 6 | uint | Branch time, Unix seconds (UTC). |
+
+**Records.** Source records 0 to key 4, copied byte for byte, except that the preamble (record 0) gains key 21 and
+trailing records the source itself marks undone (after its last resume point, E6) are left out; key 3 says where
+copying stopped. Then the player's own records. **No boundary or session record is written at the hand-off**: the game
+reloads nothing, so the copied records stay valid, and a session record would make a reader treat the room so far as
+undone. Anchors go on from the highest anchor since the copied records' last session record. A source with no preamble
+gets the live run's preamble (marked resumed) and a fault record; a source that is not an `.spgn` tape (a Spire Codex
+journal) contributes no records, so the branched tape starts with the live preamble and a fault record and is marked
+incomplete. A branch of a branch keeps only the latest source. **[source]**, **[tests]**
+
+**Why.** Before E11, a run a replay handed over was either not recorded or recorded only from the hand-off on, which
+no replayer can start. Copying the replayed records makes the branched tape one replayable run from floor 0, and key
+21 lets a reader tell it from an ordinary run and find the tape it came from. A replay itself writes nothing: replays
+of a saved run share its journal key, and recording one would have finalized the real run's journal as abandoned.
+
+**Not yet seen in the game:** a branched tape. **[inferred]**: that the state at the hand-off is exactly what the copied
+records produce, which holds when the replay had not diverged. Taking over in the middle of a room loses the room's
+pending context (an open card reward, removal or shop purchase), so a claim completed after the hand-off has no
+RewardClaim or ShopBuy record.
+
+**Without it.** A reader sees an ordinary run. That is correct for replaying: the records are one consistent run.
+
 ---
 
 ## Differences in values (no new numbers)
@@ -253,7 +340,8 @@ know them. **[source]**
 - **Unaudited version (integrity 7)** uses Cairn's own list (v0.111.0, v0.113.0, v0.113.1, v0.114.0), so it is `false`
   on builds where Spirebird writes `true`.
 - **Checksum dumps** (kind 7 keys 5 and 6) are off by default, because they make tapes many times larger.
-- Runs that do not save (for example replays started by Cairn Playback) are not recorded by default.
+- Runs that do not save are not recorded by default. From 0.2.0 a Cairn Playback replay is never recorded, whatever
+  the setting; a run it hands over becomes a branched tape (E11).
 - **No `spirebird-reset-policy` entry** in header key 3 ([`../core.md`](../core.md) 4.0.1): it comes from Spirebird
   Stats' own run-reset feature, which Cairn does not have, so Cairn's key 3 is the loaded mods only. A Cairn tape of a
   run played with Spirebird Stats also installed lists `spirebird_stats` as a mod but carries no policy entry.
@@ -262,5 +350,7 @@ know them. **[source]**
 
 Confirmed in Cairn Playback's reader (`f6dbae2`, `ProducerTests`): the producer is taken from header key 6 first. On
 `spgn-recorder` and `cairn-recorder` tapes E1–E6 are read. On `spirebird-recorder` tapes and tapes from unknown
-producers, kind 13 is an unknown record, result 3 reads as no result, and the E2–E6 keys read as absent. E7, E8 and E9 are
-written but not yet read.
+producers, kind 13 is an unknown record, result 3 reads as no result, and the E2–E6 keys read as absent. E9 is read
+(each player starts with their recorded unlocks). E10 is read on branch `claude/modifier-props`: the settings are
+applied to each modifier, before the run-history file is consulted. E7 and E8 are written but not yet read. E11 needs
+no reader support: a branched tape replays as an ordinary run.

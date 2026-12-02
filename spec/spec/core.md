@@ -144,6 +144,15 @@ the run, not a mod. Known entries:
 | 5 | bool | Daily run. |
 | 6 | uint | Player count. |
 
+**Gap: modifier settings.** Key 4 names each modifier, not its settings. A modifier can have saved properties: the
+game's `[SavedProperty]` members, kept in the run save and in the run-history file as `modifiers[].props`. In v0.114.0
+exactly one modifier has one: the custom-run "character cards" modifier (`CharacterCards`) names the character whose
+cards it adds (`CharacterModel`), and the game throws if it is used without that value. A reader cannot set up such a
+run from a core tape alone; the game's run-history file for the seed has the value. **[decompile]** of the game
+v0.114.0 (`SavedProperties`, `ModifierModel.ToSerializable`, `CharacterCards`); **[tape]**: Cairn Playback refused a
+custom-run tape with this modifier when the run-history file was missing. Cairn's extension E10 records the settings
+(run params key 8).
+
 ### 4.2 Recorder (header key 6, preamble key 6)
 
 `[name, version]`, both text. The name identifies the **producer**: the program that wrote the tape and whose

@@ -109,6 +109,12 @@ public sealed class CMap : List<KeyValuePair<long, object?>>
     public void Add(long key, object? value) => Add(new KeyValuePair<long, object?>(key, value));
 }
 
+/// <summary>Ordered text-keyed map for writing (Cairn E10 property names).</summary>
+public sealed class TMap : List<KeyValuePair<string, object?>>
+{
+    public void Add(string key, object? value) => Add(new KeyValuePair<string, object?>(key, value));
+}
+
 /// <summary>Definite-length CBOR writer with shortest-form heads, matching what both known producers write.</summary>
 public sealed class CborWriter
 {
@@ -130,6 +136,7 @@ public sealed class CborWriter
             case string s: { var b = Encoding.UTF8.GetBytes(s); Head(3, (ulong)b.Length); _out.Write(b); break; }
             case byte[] bytes: Head(2, (ulong)bytes.Length); _out.Write(bytes); break;
             case CMap m: Head(5, (ulong)m.Count); foreach (var (k, x) in m) { WriteInt(k); Write(x); } break;
+            case TMap t: Head(5, (ulong)t.Count); foreach (var (k, x) in t) { Write(k); Write(x); } break;
             case System.Collections.IEnumerable e:
             {
                 var items = e.Cast<object?>().ToList();

@@ -30,6 +30,7 @@ spgn-header = {
   ? 106 => true,                ; first-run profile
   ? 107 => bool,                ; Autoslay
   ? 120 => player-unlocks,      ; cairn: each player's own unlocks
+  ? 121 => branch-source,       ; cairn: the replayed tape a branched tape starts with
   * int => any
 }
 
@@ -48,6 +49,7 @@ run-params = {
   5 => bool,                    ; daily
   6 => uint,                    ; player count
   ? 7 => bool,                  ; cairn: custom-run flag
+  ? 8 => [* (modifier-props / null)],   ; cairn: settings of each modifier in key 4, same order
   * int => any
 }
 
@@ -105,6 +107,7 @@ preamble = {
   ? 13 => [+ tstr],             ; unseen encounters
   ? 14 => true,                 ; first-run profile
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks
+  ? 21 => branch-source,        ; cairn: as header key 121
   * int => any
 }
 
@@ -257,5 +260,28 @@ net-message = {
   4 => bstr,                    ; PacketWriter payload, no message-bus header
   5 => uint,                    ; message type ID (build-specific)
   ? 6 => true,                  ; held until the local player reached the location
+  * int => any
+}
+
+; ------------------------------------------------------------------ cairn: modifier settings (E10), branches (E11)
+
+; The game's SavedProperties of one modifier, grouped by type; property names are the game's member names.
+modifier-props = {
+  ? 1 => { * tstr => int },     ; ints
+  ? 2 => { * tstr => bool },    ; bools
+  ? 3 => { * tstr => tstr },    ; strings
+  ? 4 => { * tstr => [* int] }, ; int arrays
+  ? 5 => { * tstr => tstr },    ; model IDs, "CATEGORY.ENTRY"
+  ? 6 => [+ tstr],              ; properties left out (card and card-array types)
+  * int => any
+}
+
+branch-source = {
+  1 => tstr,                    ; source file name
+  2 => uint32,                  ; source CRC-32C as stored; 0 when not an .spgn tape
+  3 => int,                     ; last source record copied, -1 when none
+  4 => int,                     ; last source record the replayer performed
+  5 => tstr,                    ; hand-off reason
+  6 => uint,                    ; branch time, Unix seconds
   * int => any
 }

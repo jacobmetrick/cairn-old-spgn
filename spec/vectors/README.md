@@ -23,6 +23,7 @@ The `.json` files are `spgn-dump dump` output:
 | `core-minimal.spgn` | `spgn-spec-vectors` (unknown producer, so core only) | Every common core kind: preamble, net-ID table, run start, room enter, combat start, turn start (no RNG, no state), an action followed by a checksum **sharing its anchor**, combat end, a card reward (choice, then claim), a gold claim, room exit (state, no RNG), an event room with `event_option` aux (keys in the order 2,3,4,6,5), a **session record whose anchor restarts at 1**, the reload echoes, run end with relic IDs. Result 2 (abandoned), sessions 2. | read 19 records, CRC valid; treat the records between the floor-2 room entry (anchor 12) and the session record as undone by the reload, and the run start and room enter after it as echoes. |
 | `cairn-coop-inprogress.spgn` | `cairn-recorder` 0.1.0 | Cairn extensions: two players (net IDs 1 and 2), boundary key 12 on every anchored boundary, Action key 6, aux `action_resumed`, RewardClaim key 9 for both players, a kind-13 `RewardSelectedMessage` from player 2 **before** player 2's claim, reward type 7 (card upgrade, set index 8, deck index 3), ShopBuy key 8 and `shop_purchase` owned by player 2, run params key 7. Header: result **3** (in progress), integrity key **8** = 13. | find the resume point at the room-enter boundary with anchor 13 (the floor-2 merchant); not replay the ShopBuy and aux after it. |
 | `unknown-extensions.spgn` | `example-recorder` 9.9.9 (unknown) | A tape using numbers no one has defined for that producer: header key 250, boundary key 40 (a nested map with a byte string), kind 200, **kind 13 from a non-Cairn producer**, result 3 and integrity key 8. | read all 7 records; keep the core records; skip kinds 200 and 13 as unknown; ignore header key 250, boundary key 40 and integrity key 8; report the result as unknown (not victory, defeat, abandoned or in progress). |
+| `cairn-custom-branch.spgn` | `cairn-recorder` 0.2.0 | Cairn 0.2.0 extensions, single player: a custom run (run params key 7 `true`) with modifiers `SEALED_DECK` and `CHARACTER_CARDS`, run params key **8** = `[null, {5: {"CharacterModel": "CHARACTER.REGENT"}}]` in preamble and header (E10); the player's own unlocks in preamble key 20 and header key 120 (E9); a branch (E11): preamble key 21 and header key 121 say records 0–8 were copied from a replayed tape, then the player's own records go on at anchor 9 with no boundary or session record in between. Result 2 (abandoned). | read 12 records, CRC valid; give `MODIFIER.CHARACTER_CARDS` the character `CHARACTER.REGENT` and `MODIFIER.SEALED_DECK` no settings; read the tape as one run (nothing discarded at the branch point). |
 | `bad-crc.spgn` | as `core-minimal` | `core-minimal.spgn` with the last byte (inside the CRC) flipped. | report the CRC mismatch; not treat the tape as intact. |
 
 Deck checksum: every state anchor in these vectors uses the deck
@@ -43,6 +44,11 @@ On 2026-11-29 the four vectors were read with Cairn Playback's reader (`spgn-rep
   (after the resume point) discarded.
 - `unknown-extensions`: producer Unknown, result null (value 3), kinds 200 and 13 kept as unknown records.
 - `bad-crc`: CRC invalid, otherwise as `core-minimal`.
+
+On 2026-12-02 `cairn-custom-branch` was read with Cairn Playback 0.9.14 (`cairn-playback` branch
+`claude/modifier-props`, `ModifierPropsTests`, a copy of the vector in its tests): 12 records, CRC valid, modifier 0
+without settings, modifier 1 with `CharacterModel` = `CHARACTER.REGENT`, the player's unlocks by net ID 1, and no record
+discarded. Cairn Recorder's writer (`claude/recorder-0.2.0`) writes key 8 in the same layout (`ModifierPropsTests`).
 
 `spgn-dump summary` on real tapes (copies, outside this repo) agrees with core.md on container layout, header keys,
 key order, anchor behaviour and which boundaries carry RNG and state, for a Spirebird 0.8.0 tape and a Cairn co-op tape.

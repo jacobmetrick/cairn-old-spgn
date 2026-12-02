@@ -462,6 +462,12 @@ public static class CodexScript
                     Note(line, "game reloaded after save and quit; the replay continues without reloading");
                     break;
 
+                case "handed_off":
+                    // Spire Codex journals a Cairn Playback replay aside and keeps it when the replay hands the run
+                    // over: the lines before this row are the replay, the ones after it the player's own play. One run.
+                    Note(line, $"a replay of {line.Str("source")} handed the run to the player here ({line.Str("reason")})");
+                    break;
+
                 case "end":
                     Note(line, "run ended: " + line.Str("terminal_reason"));
                     break;

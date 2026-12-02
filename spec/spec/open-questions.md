@@ -104,3 +104,11 @@ Questions:
    entry? If so, what exactly counts as a reset or a violation (a save and quit, a resume from an earlier floor, a
    crash), so that two producers' "clean" means the same thing? And would Spirebird trust the claim from a tape it did
    not record?
+
+## 7. License and publication
+
+1. **A license for the format.** Spirebird publishes no source, specification or license for `.spgn`. Would Spirebird
+   publish one, or agree that this specification (CC BY 4.0, see the [README](../README.md#license)) describes the
+   format as it stands? Either would let other tools read and write tapes without guessing at what is allowed.
+2. **A format description from Spirebird.** If Spirebird would rather publish its own description, this repository
+   would follow it and mark any differences as Cairn extensions.

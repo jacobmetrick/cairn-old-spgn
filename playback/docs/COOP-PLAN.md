@@ -219,8 +219,8 @@ purchases labelled player 0) and Spire Codex co-op journals.
      a constructor patch keeps it, R's recorded divinations are applied to it, and after the last one the items it
      uncovered are sent as R's `CrystalSphereRewardsMessage`. V's clicks never left V's machine, so for V the items
      in V's rewards message become the local sphere's result (the board on screen does not show the clicks). Blitz
-     merchant purchases of R are `MerchantEntryPurchasedMessage` for R's entry of the recorded type. No co-op tape
-     has either yet; both are untested.
+     merchant purchases of R are `MerchantEntryPurchasedMessage` for R's entry of the recorded type. Crystal Sphere is
+     still untested in co-op; Blitz is confirmed (below).
    - Checked offline on runs A and D, both sides (`CoopReplayTests`): the aux `event_option` index of a player is the
      index in that player's `OptionIndexChosenMessage` or `VotedForSharedEventOptionMessage` on the other side's
      tape, in the same order; and every card claim of the recording player follows that player's choice record.
@@ -257,3 +257,19 @@ check that the driver reproduces one combat, not a run recording.
   format is not frozen; step 1 should follow its `docs/FORMAT.md` "Co-op" section.
 - Spire Codex v10 is PR #45, open at 9555e48. `docs/replay-journal-v10.md` there is the format until it merges.
 - A joiner-side tape would test that the replay works from a recording made by the joining player.
+
+## Co-op Blitz (confirmed, 2026-12-01, UKZK8EKNGQ67)
+
+A 2-player Blitz test run (host Ironclad with 66 epochs, joiner Silent with 21), saved at floor 10 after entering act
+2. It has Blitz merchant buys by both players (transform, card rewards, random upgrades, upgraded rare, upgrade), a
+treasure room with two pick rounds per player, and per-player unlocks. Opened with `sts2env.ps1 coop -Mode blitz`
+(the game's `--fastmp host_blitz`). With 0.9.11 both sides replay to the resume point with all 317 state checksums
+matching. Two replayer bugs showed up on the host's side, both in the recording player's own merchant buys:
+- A buy started while the previous one was still running (the transform's deck pick had just been answered). The
+  game refuses a purchase while another is in flight (`MerchantInventory.TryBeginPurchase`) and dropped it. Every
+  shop buy now waits for the previous purchase to finish.
+- The card-rewards entry offers two card rewards. The replay opened the first one on screen; the player had taken
+  them in the other order, so the cards entered the deck in the other order and the next fight's first draw differed
+  (the boundary deck checks did not see it; the state checksum at the turn start did). A card reward is now opened
+  by the card the tape says was taken from it.
+The joiner's side, where those buys are the teammate's messages, replayed clean before either fix.

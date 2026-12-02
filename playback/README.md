@@ -136,7 +136,7 @@ and remove or transform selections follow the same path as the tested ones but h
 journal writes no act line there, so the importer adds it. Leaving after the Architect is the run's final exit, not a
 save and quit, and a journal that reaches the Architect is reported as a victory (inferred; it has no victory marker).
 
-**Blitz** (checked on 5N4GN1NF8L8Y): the next act starts in its ancient's room with no map vote, and a potion
+**Blitz** (checked on 5N4GN1NF8L8Y; co-op on UKZK8EKNGQ67 from both sides, 0.9.11): the next act starts in its ancient's room with no map vote, and a potion
 discarded to make room for a reward is replayed. A .spgn tape drives Blitz merchants too: it has no ShopBuy record
 there, but its shop_purchase record names the entry type (for example `BlitzMerchantColorlessCardRewardEntry`).
 Both recorders write a purchase after the reward it led to, so the scripts move each purchase in front of it.

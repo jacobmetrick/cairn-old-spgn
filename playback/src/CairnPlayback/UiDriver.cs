@@ -191,7 +191,10 @@ internal static class UiDriver
         NRewardButton? target = null;
         bool found = await c.WaitUntilAsync(() =>
             (target = RewardsScreen is { } screen
-                ? FindAll<NRewardButton>(screen).FirstOrDefault(b => Usable(b) && Matches(b.Reward, type, model))
+                ? FindAll<NRewardButton>(screen).Where(b => Usable(b) && Matches(b.Reward, type, model))
+                    // Of several card rewards, the one offering the card the tape says was taken (see OpenCardRewardAsync).
+                    .OrderBy(b => b.Reward is CardReward cr && model != null && cr.Cards.Any(card => card.Id.ToString() == model) ? 0 : 1)
+                    .FirstOrDefault()
                 : null) != null, 20);
         if (!found)
         {
@@ -223,12 +226,20 @@ internal static class UiDriver
         _ => reward.GetType().Name,
     };
 
-    /// <summary>Clicks the first card reward on the rewards screen and waits for its screen to ask for a pick.</summary>
-    public static async Task<bool> OpenCardRewardAsync(ReplayController c)
+    /// <summary>
+    /// Clicks a card reward on the rewards screen and waits for its screen to ask for a pick: the one that offers
+    /// <paramref name="model"/> (the card the tape says was taken from it) when given and offered, otherwise the first.
+    /// A screen can hold several card rewards (a Blitz card-rewards entry offers two), and the order they are taken in
+    /// is the order their cards enter the deck; taking them in screen order changed the next fight's draw
+    /// (UKZK8EKNGQ67, floor 4).
+    /// </summary>
+    public static async Task<bool> OpenCardRewardAsync(ReplayController c, string? model = null)
     {
         var screen = RewardsScreen;
         if (screen == null || NOverlayStack.Instance?.Peek() != screen) return false;
-        var button = FindAll<NRewardButton>(screen).FirstOrDefault(b => Usable(b) && b.Reward is CardReward);
+        var buttons = FindAll<NRewardButton>(screen).Where(b => Usable(b) && b.Reward is CardReward).ToList();
+        var button = (model == null ? null : buttons.FirstOrDefault(b => ((CardReward)b.Reward!).Cards.Any(card => card.Id.ToString() == model)))
+            ?? buttons.FirstOrDefault();
         if (button == null) return false;
         button.ForceClick();
         return await c.WaitUntilAsync(() => FindPendingCardReward() != null, 5);
@@ -453,6 +464,7 @@ internal static class UiDriver
         }
         if (buy.Price is { } price && entry.Cost != price)
             c.Diverge(step, "shop", $"{buy.Model} costs {entry.Cost}, recorded {price}", pause: false);
+        if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{buy.Index} step {step.Number}: buy {buy.EntryKind} {buy.Model}");
         _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
         return true;
@@ -524,6 +536,7 @@ internal static class UiDriver
             c.Diverge(step, "shop", $"no available {entryType} (offered: {string.Join(", ", inventory.BlitzEntries.Select(e => e.GetType().Name + (e.IsStocked ? "" : " (used)")))})");
             return false;
         }
+        if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{step.Record.Index} step {step.Number}: Blitz merchant {entryType}");
         _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
         return true;
@@ -555,6 +568,7 @@ internal static class UiDriver
             return false;
         }
         var entry = matches[0];
+        if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{step.Record.Index} step {step.Number}: buy {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} (matched by price)");
         _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
         return true;
@@ -605,9 +619,28 @@ internal static class UiDriver
             c.Diverge(step, "shop", $"entry {entryId} is not {what}; buying entry {entry.Id} {how}", pause: false);
         if (price is { } p && entry.Cost != p)
             c.Diverge(step, "shop", $"{ModelOf(entry) ?? entry.GetType().Name} costs {entry.Cost}, recorded {p}", pause: false);
+        if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{step.Record.Index} step {step.Number}: buy entry {entry.Id} {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} ({how})");
         _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
         return true;
+    }
+
+    private static readonly FieldInfo? PurchaseInFlight =
+        typeof(MerchantInventory).GetField("_purchaseInFlight", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// Waits until the shop has finished the previous purchase. The game refuses a purchase while another is in flight
+    /// (<c>MerchantInventory.TryBeginPurchase</c>), and a purchase stays in flight until what it opened is done: a deck
+    /// selection, a card transform, the rewards a Blitz card-rewards entry offers. A fast-forward otherwise bought the
+    /// next entry while the last was still running and the game dropped it (UKZK8EKNGQ67, floor 4).
+    /// </summary>
+    private static async Task<bool> WaitForPurchaseSlotAsync(ReplayController c, ReplayStep step)
+    {
+        bool Busy() => TryInventory() is { } inv && PurchaseInFlight?.GetValue(inv) is true;
+        if (!Busy()) return true;
+        if (await c.WaitUntilAsync(() => !Busy(), 30)) return true;
+        c.Diverge(step, "shop", "the previous purchase never finished");
+        return false;
     }
 
     private static MerchantInventory? TryInventory()

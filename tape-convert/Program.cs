@@ -208,6 +208,15 @@ static class PropertyNames
 {
     public static void Fill()
     {
+        // Touching the game's types runs its static set-up, which prints to stdout (Sentry); stdout is the JSONL.
+        var stdout = Console.Out;
+        Console.SetOut(TextWriter.Null);
+        try { FillQuietly(); }
+        finally { Console.SetOut(stdout); }
+    }
+
+    private static void FillQuietly()
+    {
         const BindingFlags any = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
         var cache = typeof(MegaCrit.Sts2.Core.Multiplayer.Serialization.ModelIdSerializationCache);
         var names = (List<string>)cache.GetField("_netIdToPropertyNameMap", any)!.GetValue(null)!;

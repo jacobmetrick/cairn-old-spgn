@@ -244,6 +244,7 @@ of the same runs' Spire Codex journals.
 
 Not yet seen in a played run. Inferred, not confirmed: that the root window's focus signals follow the operating
 system's focus; that `PauseActionForPlayerChoice` covers every in-combat choice prompt.
+
 ## Mod builds (extension, spgn-spec E13 part A)
 
 **Preamble key 30** (header key **130** copies it): an array in the order of preamble key 4 (the loaded mods), one map

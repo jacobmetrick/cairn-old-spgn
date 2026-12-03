@@ -1173,6 +1173,8 @@ internal sealed class ReplayController
             Log.Line($"#{choiceStep.Record.Index}: opened the shop's card removal for this empty deck choice (cancelled in the recording).");
             return true;
         }
+        // Several card rewards on the screen: open the one the tape's choices and claims say this choice is for.
+        if (await OpenPlannedCardRewardAsync(choiceStep)) return true;
         for (int i = Cursor + 1; i < Script.Steps.Count && i <= Cursor + 12; i++)
         {
             var s = Script.Steps[i];
@@ -1211,6 +1213,45 @@ internal sealed class ReplayController
         // Card rewards that the player skipped are recorded only after the map vote; open one if it is on screen.
         if (!await UiDriver.OpenCardRewardAsync(this)) return false;
         Log.Line($"#{choiceStep.Record.Index}: opened the card reward on screen for this choice.");
+        return true;
+    }
+
+    /// <summary>
+    /// When the rewards screen holds two or more card rewards, opens the one <see cref="CardRewardPlan"/> assigns this
+    /// choice to, from the index choices and card claims that follow it on the tape. Marks the card claims ahead as
+    /// started, as the look-ahead does. False when there is nothing to plan or no assignment fits.
+    /// </summary>
+    private async Task<bool> OpenPlannedCardRewardAsync(ReplayStep choiceStep)
+    {
+        var offers = UiDriver.CardRewardOffers();
+        if (offers.Count < 2) return false;
+        var events = new List<CardRewardEvent>();
+        var claims = new List<int>();
+        for (int i = Cursor; i < Script.Steps.Count; i++)
+        {
+            var s = Script.Steps[i];
+            if (Script.IsTeammates(s.Record)) continue;
+            if (s.Role == StepRole.Choice)
+            {
+                if (!_choices.TryGetValue(s.Record.Index, out var d) || d.Result is not { } r || r.type != PlayerChoiceType.Index) break;
+                events.Add(CardRewardEvent.Choice(r.indexes is { Count: > 0 } ix ? ix[0] : null));
+                continue;
+            }
+            if (s.Record is RewardClaimRecord claim)
+            {
+                if (claim.Type != RewardType.Card) continue;
+                events.Add(CardRewardEvent.Claim(claim.Model, claim.Skipped));
+                if (!claim.Skipped) claims.Add(s.Record.Index);
+                continue;
+            }
+            if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Discarded or StepRole.ResumeEcho) continue;
+            break;
+        }
+        int? pick = CardRewardPlan.RewardToOpen(offers.Select(o => o.Offer).ToList(), events);
+        if (pick is not { } p) return false;
+        if (!await UiDriver.OpenCardRewardAsync(this, offers[p].Button)) return false;
+        foreach (int index in claims) _preExecuted.Add(index);
+        Log.Line($"#{choiceStep.Record.Index}: opened card reward {p + 1} of {offers.Count} ({string.Join(",", offers[p].Offer.Cards)}) for this choice.");
         return true;
     }
 

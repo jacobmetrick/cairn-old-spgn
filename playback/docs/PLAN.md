@@ -75,6 +75,25 @@ Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder ta
   fast mode it spawned effects every frame; one unattended check logged "Handle is not initialized" from it and then
   died with an access violation in GXJ8RA5EJAU1 (the link between the two is inferred). Another check died silently
   in 26_10_2026_1P with no Punch Off in its log; its cause is unknown, and the tape replayed clean on the next pass.
+- Several card rewards on one rewards screen (Q2KTXBGM3L8N floor 46: Prayer Wheel's second reward). Confirmed in the
+  v0.111.0 decompile (`CardReward.OnSelect`, `CardRewardAlternative.Generate`): each answer on a card reward screen is
+  an index choice (a card, or alternative `cardCount + i`: Skip first when allowed, then Reroll, then Pael's Wing's
+  Sacrifice), Skip closes the screen without completing the reward, Reroll keeps it up, and the claim is written only
+  when the reward completes. So choices 77 [4], 78 [3], 79 [2] before the CLOAK_OF_STARS claim can belong to two
+  rewards. The replay opened the reward holding CLOAK each time and took BLACK_HOLE twice. Now `CardRewardPlan` picks
+  the reward whose card counts and alternatives explain every choice and claim up to the next other input, and the
+  look-ahead opens that one. Seen in the fixed replay: reward 1 offered HEGEMONY, DEVASTATE, CLOAK_OF_STARS,
+  BLACK_HOLE and reward 2 COLLISION_COURSE, PATTER, BLACK_HOLE, so [4] was reward 1's Skip, [3] reward 2's Skip, [2]
+  CLOAK and then reward 2's BLACK_HOLE; the tape replays clean on v0.111.0. Inferred: the fourth card is Lasting Candy's
+  extra Power card.
+- WY8S4RELNUH2 replays clean on v0.111.0 with the change below (13 relics at the floor-34 exit).
+- An Ancient event's option before a save and exit stands (WY8S4RELNUH2 floor 34, Tanx's WAR_HAMMER). Confirmed in
+  the v0.111.0 decompile: `EventRoom.OnEventStateChanged` saves the run, as a pre-finished room, when an
+  `AncientEventModel` finishes; a reload opens it on the DONE page with the relics from that save. Other events save
+  only on the map move into them (`RunManager.EnterMapPointInternal`), and Save and Quit writes nothing. Tanx is an
+  Ancient and `RelicOption` finishes it. `ReplayScript.KeptEventOptions` keeps the records between an event room's entry
+  and the session when the resume echoes the same event room and no event option follows before the room exit (the
+  tape does not say which events are Ancients); GF3JAA623YPV floor 10 (options recorded again) stays discarded.
 
 ### Modded tapes
 Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 2938043763) need the same UCR version loaded, because the modifier IDs (`HEADSTART`, `CARD_SWARM`…) only exist there. The tape stores mod versions but no DLL hash, so the right UCR build has to be picked by version string from UCR's git history.

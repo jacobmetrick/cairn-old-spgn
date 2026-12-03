@@ -305,7 +305,7 @@ public sealed class ReplayScript
                     if (b.Room == echo.Room) { savePoint = i; break; }
                 }
             }
-            if (savePoint >= 0)
+            if (savePoint >= 0 && !KeptEventOptions(records, savePoint, s))
                 for (int i = savePoint + 1; i < s; i++)
                     roles[i] = StepRole.Discarded;
             for (int i = s + 1; i < records.Count; i++)
@@ -317,6 +317,40 @@ public sealed class ReplayScript
             }
         }
     }
+
+    /// <summary>
+    /// True when the records between an event room's entry (the save point) and a save and exit stand: an event option
+    /// was chosen there, the resume echoes the same event room, and no event option is recorded after the resume before
+    /// the room is left. An Ancient event saves the run when it finishes (<c>EventRoom.OnEventStateChanged</c>, v0.111.0),
+    /// as a pre-finished room that a reload opens on its DONE page with the option's relic kept; other events save only
+    /// on the map move into them, and a reload restarts them. WY8S4RELNUH2 floor 34 (Spirebird, v0.111.0) took Tanx's
+    /// WAR_HAMMER (an Ancient option that finishes the event), quit, and after the resume went straight to the map, with
+    /// War Hammer among the relics at the room exit. When options are recorded again after the resume (GF3JAA623YPV
+    /// floor 10, Dense Vegetation), the reload restarted the event and the first pass stays discarded. The tape does not
+    /// say whether an event is an Ancient, so "no option after the resume" stands in for it.
+    /// </summary>
+    private static bool KeptEventOptions(IReadOnlyList<TapeRecord> records, int savePoint, int session)
+    {
+        if (records[savePoint] is not BoundaryRecord { Type: BoundaryType.RoomEnter, Room: "EventRoom" } entry) return false;
+        if (EchoedRoomEntry(records, session) is not { } echo || echo.Room != entry.Room || echo.TotalFloor != entry.TotalFloor) return false;
+        bool chose = false;
+        for (int i = savePoint + 1; i < session; i++)
+        {
+            if (records[i] is BoundaryRecord) return false;
+            if (IsEventOption(records[i])) chose = true;
+        }
+        if (!chose) return false;
+        for (int i = session + 1; i < records.Count; i++)
+        {
+            if (records[i] is SessionRecord || records[i] is BoundaryRecord { Type: BoundaryType.RoomExit }) break;
+            if (IsEventOption(records[i])) return false;
+        }
+        return true;
+    }
+
+    private static bool IsEventOption(TapeRecord r) =>
+        r is AuxRecord { AuxType: AuxRecord.EventOption }
+        || r is NetMessageRecord { TypeName: "VotedForSharedEventOptionMessage" or "SharedEventOptionChosenMessage" or "OptionIndexChosenMessage" };
 
     /// <summary>
     /// Lord's Parasol buys every stocked entry by itself, for 0 gold, when a merchant room is entered

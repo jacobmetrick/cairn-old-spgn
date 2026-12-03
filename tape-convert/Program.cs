@@ -17,6 +17,8 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
     return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
 };
 
+PropertyNames.Fill();
+
 if (args.Length < 2) { Console.Error.WriteLine("usage: tape-convert inventory <dir>... | convert <tape> <out.jsonl>"); return 2; }
 return args[0] switch
 {
@@ -85,6 +87,7 @@ static class Converter
             {
                 case ActionRecord a:
                     row["type"] = a.TypeName;
+                    if (a.GameActionId is { } gid) row["game_action_id"] = gid;
                     row["owner"] = Owner(a.Owner);
                     if (scope != null)
                     {
@@ -193,4 +196,31 @@ static class Converter
     }
 
     static object? Safe(Func<object?> f) { try { return f(); } catch { return null; } }
+}
+
+/// <summary>
+/// SavedProperty names are not on tapes: the game's ModelIdSerializationCache builds them in Init from every model
+/// type, sorted as the game sorts content. Offline the cache is never initialized, so a combat state with a saved
+/// property (a relic counter such as HappyFlower.TurnsSeen) fails to decode ("SavedProperty net ID 0 is out of range").
+/// Fill the property table the same way, from the loaded sts2.dll (point STS2_DATA at the recording build's game).
+/// </summary>
+static class PropertyNames
+{
+    public static void Fill()
+    {
+        const BindingFlags any = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+        var cache = typeof(MegaCrit.Sts2.Core.Multiplayer.Serialization.ModelIdSerializationCache);
+        var names = (List<string>)cache.GetField("_netIdToPropertyNameMap", any)!.GetValue(null)!;
+        if (names.Count > 0) return;
+        var types = MegaCrit.Sts2.Core.Models.AbstractModelSubtypes.All;
+        // The game's own order (ContentSorter.Sort by ModelId), with every type the base game's (no mods here). The
+        // Sort(types, getId) overload needs the mod manager's AssemblyInfo, so the items are built directly.
+        var sorted = MegaCrit.Sts2.Core.Multiplayer.Serialization.ContentSorter<MegaCrit.Sts2.Core.Models.ModelId>.Sort(
+            types.Select(t => new MegaCrit.Sts2.Core.Multiplayer.Serialization.ContentSorter<MegaCrit.Sts2.Core.Models.ModelId>.Item
+                { type = t, id = MegaCrit.Sts2.Core.Models.ModelDb.GetId(t) }).ToList());
+        var cacheType = cache.GetMethod("CachePropertiesForType", any)!;
+        foreach (var item in sorted) cacheType.Invoke(null, new object?[] { item.type, null, null });
+        int bits = (int)Math.Ceiling(Math.Log2(names.Count));
+        cache.GetProperty("PropertyIdBitSize", any)!.GetSetMethod(true)!.Invoke(null, new object[] { bits });
+    }
 }

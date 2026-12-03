@@ -16,8 +16,9 @@
     <DevRoot>$(MSBuildThisFileDirectory)../../</DevRoot>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(DevRoot)cairn-recorder/src/Spgn/*.cs" Link="Spgn/%(Filename).cs" />
+    <ProjectReference Include="$(DevRoot)cairn-playback/src/Spgn/Spgn.csproj" />
     <Compile Include="$(DevRoot)cairn-playback/src/CairnPlayback/TapeDecoding.cs" Link="CairnPlayback/TapeDecoding.cs" />
+    <Compile Include="$(DevRoot)cairn-playback/src/CairnPlayback/JournalDecoding.cs" Link="CairnPlayback/JournalDecoding.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath><Private>false</Private></Reference>

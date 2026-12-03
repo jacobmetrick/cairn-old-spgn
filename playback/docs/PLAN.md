@@ -65,6 +65,11 @@ Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder ta
   Blitz. Spirebird co-op tapes are refused anyway.
 - `RunSetup.MapGameMode` handles the v0.111 game-mode numbering of tapes.
 - Still to do: compare the tape's `ModelIdHash` with the running build at load.
+- Replay gaps found by the v0.111.0 Spirebird tapes, fixed in shared code (both builds): a shop card removal opened
+  and cancelled (an empty deck choice with no removal purchase after it); Tiny Mailbox's potion claims, written before
+  the HEAL rest option that offers them; map votes after a resume, whose recorded map generation count is lower than
+  the replay's (the game dropped them, and each floor waited 8 s for the fallback); the Fake Merchant event's shop,
+  which is in an event room.
 
 ### Modded tapes
 Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 2938043763) need the same UCR version loaded, because the modifier IDs (`HEADSTART`, `CARD_SWARM`…) only exist there. The tape stores mod versions but no DLL hash, so the right UCR build has to be picked by version string from UCR's git history.

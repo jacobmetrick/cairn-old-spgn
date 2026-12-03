@@ -170,6 +170,8 @@ since producers append metadata entries to it (core 4.0.1).
 | 4 | bytes (16) | *opt* DLL hash: the first 16 bytes of SHA-256 of `<id>.dll`, the file the game loaded. Absent when the mod has no DLL. |
 | 5 | bytes (16) | *opt* PCK hash, the same for `<id>.pck`. |
 | 6 | uint | *opt* Number of other assemblies the mod registered (`AssociateAssemblyWithMod`, e.g. generated at run time), present only when above 0. They have no file to hash. |
+| 7 | `[uint, uint, bytes (8)]` | *opt* Patch summary (section 14): game methods this mod patches with Harmony, how many of them are outside UI code, and a digest of the list. Absent when it patches none. |
+| 8 | array of bytes (16) | *opt* Hashes of other DLLs the mod loaded from its own folder, sorted (section 14: ARAM: Mayhem's loader loads its real code this way). |
 
 **Why a hash of the files, not the version:** the version string is whatever the author typed, and local builds often
 keep it (Ultimate Custom Run's integration build is `1.99.0` across many commits). The hash names the exact build, so a
@@ -196,6 +198,7 @@ live game's inventory, only when it differs from the copied preamble's.
 | 4 | map text → map text → any | *opt* Part C: declared config values, by mod ID, then by name. |
 | 5 | map text → `[uint, any]` | *opt* Part D: by mod ID, `[schema version, value]` from the mod's `SpgnModState.Capture()`. |
 | 6 | array of text | *opt* What was left out, by location only, never by value: entries dropped by the privacy rules or the size cap (section 6, section 5). |
+| 7 | map text → array | *opt*, only with `record_patch_map`, occasion 1: each patched game method → `[[owner, kind], …]` (section 14). |
 
 A ModState record is written only when at least one of keys 3–5 is non-empty. A run with no mod state has none.
 
@@ -604,6 +607,64 @@ A small addition would help every act mod: E13 could record the act model IDs at
 build before the run starts, instead of diverging at the first room of a missing act. Not in the numbers below yet;
 it is a decision for when E13 is built.
 
+## 14. Which mods patch the game: Harmony owners
+
+Spire Codex records, at run start, the Harmony IDs of every owner of a patch on any method
+(`Harmony.GetAllPatchedMethods()`, then `GetPatchInfo(m).Owners`, deduplicated). It also checks during the run that its
+own patches are still in place, re-applies any another mod removed, and logs a `hook_lost` row with the method and its
+current owners. **[source]** `spire-codex-mod` `dde1fc8`, `ReplayRecorder.HarmonyOwners`, `HookPatcher.Restore`.
+
+**Does E13 already get this signal?** No. The inventory says which mods are loaded and which build; ModState says what
+state they keep. Neither says which mods change the game's code. The one gameplay signal from the mod itself,
+`affects_gameplay`, is self-declared and defaults to `true`, and the model ID hash covers added content, not patches to
+existing behaviour. Patches are how mods change behaviour (Ultimate Custom Run's sliders, Downfall's prismatic filter),
+so they are the zero-work baseline E13 lacks.
+
+**What to record.** A per-method owner map is too big for every tape. In source, ARAM: Mayhem has 225 patch attributes,
+Auto-Anthonyology 176, Downfall 82, Ultimate Custom Run about 80 and RitsuLib about 400 patch targets. **[source]**, by
+counting patch declarations, not patched methods at run time. A heavily modded game can have around 1,000 patched
+methods; at 60–80 bytes for each method name with its owners, that is 60–80 KB, half a typical tape. So, per mod, in
+inventory key 7:
+
+1. **The number of game methods it patches**, and **how many of them are outside UI code**. UI code here means methods
+   declared in `MegaCrit.Sts2.Core.Nodes.*` and the audio, animation, VFX and localization namespaces. This is a
+   heuristic, but it removes most of the noise: 51 of ARAM's 225 patch attributes, 50 of Auto-Anthonyology's 176 and 38
+   of Downfall's 82 target UI node types (`N…` classes). **[source]**
+2. **An 8-byte digest** of the sorted lines `<declaring type>.<method>(<parameter types>)\t<prefix|postfix|transpiler|finalizer>`.
+   It changes when the mod's applied patches change, even with the same build: patches gated on config or on which
+   other mods are present.
+
+**Owner to mod.** Harmony IDs are free-form strings (Ultimate Custom Run's is `vertopolka.UltimateCustomRun`, not its
+manifest ID), so key 7 attributes each patch by its patch method's declaring type, through `AssemblyInfo.ModForType`
+(1.1). That ties patches to the manifest IDs the rest of the tape uses. A patch whose assembly belongs to no loaded mod
+(loaded by another mod at run time, or patched in outside the game's mod loader) cannot go in an inventory entry. Those
+patches are listed in preamble key **31** (header key **131**) as `[Harmony owner ID, count, count outside UI, digest]`.
+That list catches exactly what Codex's owner list is best at: code that changes the game without being a declared mod.
+
+**When.** At run start, after every mod has initialized, and again on resume (Session key 30 already carries the
+inventory when it differs). A Codex-style `hook_lost` check is outside E13's scope: Codex re-applies its own patches.
+But if the digests at run end differ from run start, Cairn SHOULD write a Fault record naming the mods whose patches
+changed, so a reader knows behaviour changed mid-run.
+
+**A full map for debugging.** With a recorder config `record_patch_map` (off by default, like checksum dumps), Cairn
+writes the whole method → owners → kind map once, in a ModState record (occasion 1, key 7). This is for finding which
+patch makes a replay diverge, not for everyday tapes.
+
+**How Playback uses it.** It compares the summary with its own. Same build and same digest: the mod's code and its
+hooks are the same. Same build, different digest: the mod patched differently (config or other mods), so Playback
+warns. A mod that patches non-UI methods and is missing counts as "the tape uses its content" (7.1), which is a better
+test than `affects_gameplay`.
+
+**Relation to "exact mod builds."** The hash says *which code is on disk*; the patch digest says *what that code did
+to the game in this session*. Both are needed, and the patch survey showed the hash alone has a hole: ARAM: Mayhem's
+`<id>.dll` is a loader that loads its real code from another DLL (`LoaderBootstrap`, `LoadFromAssemblyPath` on a
+version-specific variant). Hashing `<id>.dll` pins only the loader. So inventory key 8 also hashes every other
+assembly loaded from inside the mod's folder (found by `Assembly.Location`, plus `Mod.assemblies`, plus the declaring
+assemblies of the mod's patch methods). **[source]** for ARAM's loader; **[inferred]** that other mods do the same.
+
+**`full_console`** (Codex's other header flag, the game's `SettingsSave.FullConsole`) is a game setting, not mod data,
+and console commands are being designed in a separate session, so E13 leaves it out.
+
 ## Numbers
 
 Proposed, all meaningful only on Cairn tapes (core 9.3):
@@ -613,6 +674,8 @@ Proposed, all meaningful only on Cairn tapes (core 9.3):
 | kind **14** | ModState record |
 | key **30** | preamble (inventory), Session (inventory when changed), Boundary (digest) |
 | key **130** | header (inventory) |
+| key **31** / **131** | preamble / header: Harmony patch owners that belong to no loaded mod (section 14) |
+| key **7** | inside ModState (kind 14): full patch map, only with `record_patch_map` |
 | key **7** | inside E11's preamble key 21 / header key 121 |
 
 **Depends on E12.** E12 (decision timing) is not final. Its draft adds keys 22–27 to every record kind, the preamble
@@ -681,8 +744,13 @@ mod-build = {
   ? 4 => bstr .size 16,            ; SHA-256 of <id>.dll, first 16 bytes
   ? 5 => bstr .size 16,            ; SHA-256 of <id>.pck, first 16 bytes
   ? 6 => uint,                     ; other registered assemblies
+  ? 7 => [uint, uint, bstr .size 8],   ; patched game methods, of them outside UI, digest
+  ? 8 => [+ bstr .size 16],        ; other DLLs loaded from the mod's folder
   * int => any
 }
+
+; preamble key 31 / header key 131: Harmony owners that belong to no loaded mod
+unattributed-patches = [+ [owner: tstr, uint, uint, bstr .size 8]]
 
 mod-state-record = {               ; cairn E13: kind 14
   0 => 14,

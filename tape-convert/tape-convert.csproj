@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Converts SPGN tapes to JSONL for replay.py. The tape reader and the payload decoder are compiled
+    from cairn-recorder and cairn-playback by path (read-only). Game assemblies are referenced from the
+    local install and never copied here (Private=false); Program.cs loads them from the game folder.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>tape-convert</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
+    <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
+    <DevRoot>$(MSBuildThisFileDirectory)../../</DevRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(DevRoot)cairn-recorder/src/Spgn/*.cs" Link="Spgn/%(Filename).cs" />
+    <Compile Include="$(DevRoot)cairn-playback/src/CairnPlayback/TapeDecoding.cs" Link="CairnPlayback/TapeDecoding.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(GameDataPath)/GodotSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(GameDataPath)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(GameDataPath)/sts2.dll')" Text="Game assembly not found. Pass -p:Sts2Path=PATH_TO_GAME." />
+  </Target>
+</Project>

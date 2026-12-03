@@ -1,0 +1,196 @@
+// tape-convert: SPGN tapes to JSONL for mentor-accuracy's replay driver.
+//   tape-convert inventory <dir>...        one JSON line per tape: seed, build, character, mode, modifiers
+//   tape-convert convert <tape> <out.jsonl> header line, then one line per record with payloads decoded
+// Player net IDs are never written: in co-op they can be Steam IDs. Owners become player indexes.
+using System.Collections;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+using CairnPlayback;
+using Spgn;
+
+const string DefaultGame = "C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2/data_sts2_windows_x86_64";
+var gameDir = Environment.GetEnvironmentVariable("STS2_DATA") ?? DefaultGame;
+AssemblyLoadContext.Default.Resolving += (_, name) =>
+{
+    var path = Path.Combine(gameDir, name.Name + ".dll");
+    return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
+};
+
+if (args.Length < 2) { Console.Error.WriteLine("usage: tape-convert inventory <dir>... | convert <tape> <out.jsonl>"); return 2; }
+return args[0] switch
+{
+    "inventory" => Converter.Inventory(args.Skip(1)),
+    "convert" => Converter.Convert(args[1], args[2]),
+    _ => 2,
+};
+
+static class Converter
+{
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
+
+    public static Dictionary<string, object?> HeaderOf(SpgnTape t, string file)
+    {
+        var h = t.Header;
+        var rp = h.RunParams;
+        return new()
+        {
+            ["t"] = "tape_header",
+            ["file"] = Path.GetFileName(file),
+            ["seed"] = h.Seed,
+            ["build"] = h.GameVersion,
+            ["characters"] = rp.Characters,
+            ["ascension"] = rp.Ascension,
+            ["game_mode"] = rp.GameMode,
+            ["modifiers"] = rp.Modifiers,
+            ["daily"] = rp.Daily,
+            ["player_count"] = rp.PlayerCount,
+            ["multiplayer"] = h.Multiplayer,
+            ["result"] = h.Result?.ToString(),
+            ["claimed_floor"] = h.ClaimedFloor,
+            ["sessions"] = h.Sessions,
+            ["rollbacks"] = h.Rollbacks,
+            ["incomplete"] = h.Incomplete,
+            ["crc_valid"] = t.CrcValid,
+            ["records"] = t.Records.Count,
+            ["has_net_ids"] = t.NetIds != null,
+            ["recorder"] = h.Raw.Has(2) ? h.Raw.String(2) : null,
+        };
+    }
+
+    public static int Inventory(IEnumerable<string> dirs)
+    {
+        foreach (var dir in dirs)
+            foreach (var f in Directory.GetFiles(dir, "*.spgn").OrderBy(x => x))
+            {
+                try { Console.WriteLine(JsonSerializer.Serialize(HeaderOf(SpgnTape.Load(f), f), Json)); }
+                catch (Exception ex) { Console.WriteLine(JsonSerializer.Serialize(new { t = "tape_header", file = Path.GetFileName(f), error = ex.Message })); }
+            }
+        return 0;
+    }
+
+    public static int Convert(string path, string outPath)
+    {
+        var tape = SpgnTape.Load(path);
+        var owners = new Dictionary<ulong, int>();
+        int Owner(ulong id) => owners.TryGetValue(id, out var i) ? i : owners[id] = owners.Count;
+        using var w = new StreamWriter(outPath);
+        w.WriteLine(JsonSerializer.Serialize(HeaderOf(tape, path), Json));
+        if (tape.NetIds == null) { Console.Error.WriteLine("no net-ID table: payloads not decoded"); }
+        using var scope = tape.NetIds != null ? new TapeIdScope(tape.NetIds) : null;
+        foreach (var r in tape.Records)
+        {
+            var row = new Dictionary<string, object?> { ["i"] = r.Index, ["kind"] = r.Kind?.ToString() ?? r.KindValue.ToString(), ["anchor"] = r.Anchor };
+            switch (r)
+            {
+                case ActionRecord a:
+                    row["type"] = a.TypeName;
+                    row["owner"] = Owner(a.Owner);
+                    if (scope != null)
+                    {
+                        var d = TapeDecoder.DecodeAction(a);
+                        if (d.Ok) row["action"] = Plain(d.Action, 0); else row["error"] = d.Error;
+                    }
+                    break;
+                case ChoiceRecord c:
+                    row["choice_id"] = c.ChoiceId;
+                    row["owner"] = Owner(c.Owner);
+                    row["choice_type"] = EnumName("PlayerChoiceType", c.ChoiceType);
+                    row["event_page"] = c.EventPage;
+                    if (scope != null)
+                    {
+                        var d = TapeDecoder.DecodeChoice(c);
+                        if (d.Ok) row["result"] = Plain(d.Result!.Value, 0); else row["error"] = d.Error;
+                    }
+                    break;
+                case BoundaryRecord b:
+                    row["type"] = b.Type?.ToString() ?? b.TypeValue.ToString();
+                    row["floor"] = b.TotalFloor; row["act"] = b.ActIndex; row["room"] = b.Room; row["data"] = b.Data; row["event"] = b.Event;
+                    row["run_rng"] = b.RunRng?.ToDictionary(kv => EnumName("RunRngType", kv.Key), kv => kv.Value);
+                    row["player_rng"] = b.PlayerRng?.ToDictionary(kv => Owner(kv.Key).ToString(),
+                        kv => kv.Value.ToDictionary(x => EnumName("PlayerRngType", x.Key), x => x.Value));
+                    row["state"] = Plain(b.State, 0);
+                    row["rest_options"] = b.RestOptions;
+                    break;
+                case ChecksumRecord k:
+                    row["context"] = k.Context;
+                    if (scope != null && k.StateBase64 is { Length: > 0 } b64)
+                        row["combat"] = DecodeCombatState(b64, out var err) ?? (object?)new { error = err };
+                    break;
+                case NetIdTableRecord:
+                    break; // the vocabulary itself; payloads above are already resolved through it
+                case NetMessageRecord m:
+                    row["type"] = m.TypeName; row["sender"] = Owner(m.Sender);
+                    break;
+                default:
+                    row["fields"] = Plain(r, 0, skip: new() { "Raw", "Index", "Offset", "KindValue", "Kind", "Anchor", "Owner", "Sender", "PlayerUnlocks", "Table", "Text" });
+                    if (r.GetType().GetProperty("Owner")?.GetValue(r) is ulong o) row["owner"] = Owner(o);
+                    break;
+            }
+            w.WriteLine(JsonSerializer.Serialize(row, Json));
+        }
+        return 0;
+    }
+
+    /// <summary>A JSON-friendly copy of an object: primitives, strings, lists and public fields/properties.</summary>
+    static object? Plain(object? v, int depth, HashSet<string>? skip = null)
+    {
+        if (v == null) return null;
+        var t = v.GetType();
+        if (v is string || t.IsPrimitive || v is decimal) return v;
+        if (t.IsEnum) return v.ToString();
+        if (depth > 5) return v.ToString();
+        if (t.Name == "ModelId" || t.FullName?.EndsWith(".ModelId") == true) return v.ToString();
+        if (v is byte[] bytes) return System.Convert.ToHexString(bytes);
+        if (v is IDictionary dict)
+        {
+            var o = new Dictionary<string, object?>();
+            foreach (DictionaryEntry e in dict) o[e.Key.ToString()!] = Plain(e.Value, depth + 1);
+            return o;
+        }
+        if (v is IEnumerable seq) return seq.Cast<object?>().Select(x => Plain(x, depth + 1)).ToList();
+        var res = new Dictionary<string, object?>();
+        foreach (var f in t.GetFields(BindingFlags.Public | BindingFlags.Instance))
+            if (skip == null || !skip.Contains(f.Name)) res[f.Name] = Plain(Safe(() => f.GetValue(v)), depth + 1);
+        foreach (var p in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            if (p.GetIndexParameters().Length == 0 && (skip == null || !skip.Contains(p.Name)))
+                res[p.Name] = Plain(Safe(() => p.GetValue(v)), depth + 1);
+        return res.Count == 0 ? v.ToString() : res;
+    }
+
+    static Type? _fullState;
+
+    /// <summary>The game's NetFullCombatState after an action, decoded with the game's own reader.</summary>
+    static object? DecodeCombatState(string b64, out string? error)
+    {
+        error = null;
+        try
+        {
+            _fullState ??= typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.INetAction).Assembly.GetTypes()
+                .First(x => x.Name == "NetFullCombatState");
+            var state = Activator.CreateInstance(_fullState)!;
+            var reader = new MegaCrit.Sts2.Core.Multiplayer.Serialization.PacketReader();
+            reader.Reset(System.Convert.FromBase64String(b64));
+            _fullState.GetMethod("Deserialize", new[] { reader.GetType() })!.Invoke(state, new object[] { reader });
+            return Plain(state, 0);
+        }
+        catch (Exception ex)
+        {
+            error = (ex.InnerException ?? ex).Message;
+            return null;
+        }
+    }
+
+    static readonly Dictionary<string, Type?> EnumTypes = new();
+
+    /// <summary>The installed game's name for an enum value, e.g. RunRngType 3 -> "Shuffle"; the number if unknown.</summary>
+    static string EnumName(string typeName, int value)
+    {
+        if (!EnumTypes.TryGetValue(typeName, out var t))
+            EnumTypes[typeName] = t = typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.INetAction).Assembly.GetTypes()
+                .FirstOrDefault(x => x.IsEnum && x.Name == typeName);
+        return t != null && Enum.IsDefined(t, value) ? Enum.GetName(t, value)! : value.ToString();
+    }
+
+    static object? Safe(Func<object?> f) { try { return f(); } catch { return null; } }
+}

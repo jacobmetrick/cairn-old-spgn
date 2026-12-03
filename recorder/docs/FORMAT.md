@@ -389,3 +389,51 @@ Inferred, not confirmed in the game:
   reward and the player to make the pick as their first move.
 - The game state at the hand-off is exactly what the copied records produced. That holds when the replay had no
   divergence; after a divergence the copied records describe the tape's run, not the one the player continues.
+
+## Dev console commands (extension, 0.4.0)
+
+Spec: spgn-spec `spec/extensions/cairn.md`, **E14**. Game facts below are from the v0.114.0 decompile (confirmed in
+code, not yet in a played run unless marked).
+
+**Record kind 15, ConsoleCommand**, written when the game runs a command, before the command's own effects:
+key 2 = the command name as typed; key 3 = the arguments (text, blanks removed, as the command receives them;
+absent when none); key 4 = the issuing player's net ID; key 5 = the game action ID of the `ConsoleCmdGameAction`
+that ran it (co-op only); key 6 = the command's `IsNetworked`; key 7 = its `DebugOnly`. Keys 6 and 7 are absent when
+the game has no command of that name (a typo, or `help`, which the game answers itself), so such a record did nothing.
+
+- **Hook:** the private `DevConsole.ProcessCommand(Player, string, string[])`, a prefix. Both of the game's paths end
+  there: a typed line (`ProcessCommand(string)`, local, run at once) and a received one
+  (`ProcessNetCommand(Player, string)`, run by `ConsoleCmdGameAction.ExecuteAction` on every peer). `clear` and `exit`
+  are handled by the console window and never reach it, so they are not recorded.
+- **Co-op:** in a real multiplayer run a command with `IsNetworked` is not run when typed; the game enqueues a
+  `ConsoleCmdGameAction` (net form `NetConsoleCmdGameAction {cmd, inCombat}`), which the recorder already writes as
+  an action record (kind 1). The command record follows when the action runs, with key 5 naming that action. Commands
+  without `IsNetworked` run on the typing player's machine only.
+- **Which commands change the run:** exactly the ones with `IsNetworked` (v0.114.0: act, afflict, ancient, block,
+  card, damage, die, draw, enchant, energy, event, fight, godmode, gold, heal, kill, potion, power, relic,
+  remove_card, room, stars, travel, upgrade, win). The others touch the profile, settings or UI (unlock, achievement,
+  cloud, leaderboard, instant, log, …) and a replayer must not run them. `act` uses `Rng.UpFront` to generate rooms;
+  `fight` without a seed argument uses a chaotic seed, so it cannot be reproduced.
+- **What enables the commands:** `NDevConsole` allows the debug-only commands when the game is modded
+  (`ModManager.IsRunningModded()`), on a dev branch, or with `SettingsSave.FullConsole`. Cairn Recorder is a mod, so
+  on a recording machine every command is available whatever the setting.
+
+**Preamble key 32 / session key 32:** {1 = `SettingsSave.FullConsole`, 2 = the run's own
+`ExtraFields.UsedDebugCommand`}. The game sets that flag whenever a debug-only command runs, and keeps it in the run
+save, so a resumed run carries it even when the command was typed in a session nobody recorded.
+
+**Header key 132:** {1 = full console at the start (preamble key 32.1), 2 = debug flag (preamble or any session key
+32.2, or any recorded command with key 7 true), 3 = number of kind-15 records, 4 = how many of them have key 6 true}.
+Written whenever the preamble has key 32 or a command was recorded, so a tape without key 132 comes from an older
+recorder. **A tape used the console when key 132.3 > 0 or key 132.2 is true**; key 132.4 > 0 means it changed the run.
+
+**Seen in the game** (2026-12-03, v0.114.0, single player, SAVFMT3ADC5Z): 11 typed commands, each recorded with the right
+flags and player; header key 132 = {1: false, 2: true, 3: 11, 4: 9}; Cairn Playback 0.9.18 replays the tape headless
+with no divergence.
+
+**Size:** a command record is about 30–40 bytes (most of it the 8-byte net ID and the anchor); preamble key 32 and header
+key 132 add about 12 bytes to a tape. A run without console use pays only those 12 bytes. Always on.
+
+Confirmed by tests (`ConsoleTests`): records round-trip, the header tally (including a debug flag from a resume only),
+older tapes have no key 132, kind 15 from another producer reads as unknown, and the replay script makes only a
+run-changing command without key 5 an input.

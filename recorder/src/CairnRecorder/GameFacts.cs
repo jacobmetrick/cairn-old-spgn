@@ -1,4 +1,5 @@
 using System.Text;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Debug;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -86,7 +87,23 @@ internal static class GameFacts
             UnseenEncounters = unseenEncounters,
             FirstRunProfile = firstRun,
             PlayerUnlocks = PlayerUnlocks(state),
+            Console = ConsoleState(state),
         };
+    }
+
+    /// <summary>
+    /// E14: the game's full-console setting and the run's own "used a debug command" flag, which the run save keeps
+    /// across resumes. Read by name, so a build without either leaves it out. Any loaded mod already enables every
+    /// console command (v0.114.0 <c>NDevConsole</c>), so the setting says what the player chose, not what was available.
+    /// </summary>
+    public static ConsoleStateInfo? ConsoleState(RunState state)
+    {
+        bool? fullConsole = null, usedDebug = null;
+        try { fullConsole = Traverse.Create(AccessTools.TypeByName("MegaCrit.Sts2.Core.Saves.SaveManager")).Property("Instance").Property("SettingsSave").Property("FullConsole").GetValue() as bool?; }
+        catch (Exception ex) { ModEntry.LogError($"Could not read the full-console setting (left out): {ex.Message}"); }
+        try { usedDebug = Traverse.Create(state).Property("ExtraFields").Property("UsedDebugCommand").GetValue() as bool?; }
+        catch (Exception ex) { ModEntry.LogError($"Could not read the run's debug flag (left out): {ex.Message}"); }
+        return fullConsole == null && usedDebug == null ? null : new ConsoleStateInfo { FullConsole = fullConsole, UsedDebugCommand = usedDebug };
     }
 
     /// <summary>

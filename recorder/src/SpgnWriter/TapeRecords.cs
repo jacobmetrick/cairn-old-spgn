@@ -151,6 +151,40 @@ public sealed class PreambleInfo
     /// an extension). See <see cref="TapeBranch"/>.
     /// </summary>
     public BranchInfo? BranchedFrom { get; init; }
+    /// <summary>
+    /// The console setting and the game's own debug flag when recording started (preamble key 32; an extension, E14).
+    /// Null when they could not be read.
+    /// </summary>
+    public ConsoleStateInfo? Console { get; init; }
+}
+
+/// <summary>
+/// E14, preamble and session key 32: the game's full-console setting (<c>SettingsSave.FullConsole</c>) and the run's
+/// own "used a debug command" flag (<c>RunState.ExtraFields.UsedDebugCommand</c>, kept in the run save).
+/// </summary>
+public sealed class ConsoleStateInfo
+{
+    public bool? FullConsole { get; init; }
+    public bool? UsedDebugCommand { get; init; }
+
+    public CMap ToCbor() => new CMap().AddIf(1, FullConsole).AddIf(2, UsedDebugCommand);
+
+    public static ConsoleStateInfo? FromCbor(CborMap? raw) =>
+        raw == null ? null : new ConsoleStateInfo { FullConsole = raw.Bool(1), UsedDebugCommand = raw.Bool(2) };
+}
+
+/// <summary>
+/// E14, header key 132: the console facts of the whole tape. <see cref="DebugFlag"/> is true when the game's debug flag
+/// was set at the start or at any resume, or a debug-only command was recorded.
+/// </summary>
+public sealed class ConsoleTally
+{
+    public bool? FullConsole { get; init; }
+    public bool DebugFlag { get; init; }
+    public int Commands { get; init; }
+    public int RunChanging { get; init; }
+
+    public CMap ToCbor() => new CMap().AddIf(1, FullConsole).AddIf(2, DebugFlag).AddIf(3, Commands).AddIf(4, RunChanging);
 }
 
 /// <summary>
@@ -201,7 +235,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.0";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -246,6 +280,8 @@ public static class TapeRecords
         if (p.PlayerUnlocks.Count > 0) map.Add(20, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
         // Key 21, an extension: the tape this one branched from.
         if (p.BranchedFrom != null) map.Add(21, p.BranchedFrom.ToCbor());
+        // Key 32, an extension (E14): the console setting and the game's debug flag.
+        if (p.Console != null) map.Add(32, p.Console.ToCbor());
         return map;
     }
 
@@ -270,6 +306,7 @@ public static class TapeRecords
         FirstRunProfile = raw.Bool(14) ?? false,
         PlayerUnlocks = PlayerUnlockInfo.MapFromCbor(raw.Map(20)),
         BranchedFrom = BranchInfo.FromCbor(raw.Map(21)),
+        Console = ConsoleStateInfo.FromCbor(raw.Map(32)),
     };
 
     public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };
@@ -337,13 +374,15 @@ public static class TapeRecords
     /// </summary>
     public static CMap Session(long anchor, long resumedAtUnix, IReadOnlyDictionary<int, long> runRng,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng,
-        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null)
+        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null, ConsoleStateInfo? console = null)
     {
         var map = new CMap
         {
             { 0, (int)RecordKind.Session }, { 1, anchor }, { 2, resumedAtUnix }, { 3, RngMap(runRng) }, { 4, PlayerRngMap(playerRng) },
         };
         if (playerUnlocks is { Count: > 0 }) map.Add(20, PlayerUnlockInfo.MapToCbor(playerUnlocks));
+        // Key 32, an extension (E14): the console setting and the game's debug flag in the resumed run.
+        if (console != null) map.Add(32, console.ToCbor());
         return map;
     }
 
@@ -380,6 +419,24 @@ public static class TapeRecords
         map.Add(4, payload);
         map.Add(5, typeId);
         if (deferred) map.Add(6, true);
+        return map;
+    }
+
+    /// <summary>
+    /// Kind 15, an extension (E14): a dev console command as the game ran it, before its effects. Key 4 is the issuing
+    /// player, key 5 the game action ID of the <c>ConsoleCmdGameAction</c> that ran it (co-op), keys 6 and 7 the
+    /// command's <c>IsNetworked</c> and <c>DebugOnly</c> (absent when the game has no command of that name).
+    /// </summary>
+    public static CMap ConsoleCommand(long anchor, string command, IReadOnlyList<string> args, ulong? issuer,
+        uint? gameActionId, bool? networked, bool? debugOnly)
+    {
+        var map = Start(RecordKind.ConsoleCommand, anchor);
+        map.Add(2, command);
+        if (args.Count > 0) map.Add(3, args.ToList());
+        map.AddIf(4, issuer);
+        map.AddIf(5, gameActionId);
+        map.AddIf(6, networked);
+        map.AddIf(7, debugOnly);
         return map;
     }
 

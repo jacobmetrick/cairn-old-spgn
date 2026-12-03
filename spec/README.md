@@ -11,6 +11,7 @@ Spirebird has not reviewed it. Cairn's extensions are proposals.
 | [`spec/core.md`](spec/core.md) | **Normative.** The baseline: container, CBOR profile, header, record framing, anchors, every record kind, boundaries, state anchors and deck checksum, RNG counters, rules for unknown data, versioning. Each Spirebird fact is labelled **[tape]**, **[decompile]** or **[inferred]**. |
 | [`spec/extensions/cairn.md`](spec/extensions/cairn.md) | **Proposed.** Each Cairn Recorder addition: what it is, why we added it that way, and how a reader without it behaves. |
 | [`spec/open-questions.md`](spec/open-questions.md) | Open questions for Spirebird: number allocation, skipping rules, versioning, semantics we could not confirm. |
+| [`design/`](design/) | **Design notes** for extensions not built yet, e.g. [`mod-declared-data.md`](design/mod-declared-data.md) (mod builds and mod state, proposed E13). |
 | [`schema/spgn.cddl`](schema/spgn.cddl) | CDDL (RFC 8610) for the header and every record. |
 | [`schema/container.ksy`](schema/container.ksy) | Kaitai Struct description of the binary framing around the CBOR. |
 | [`vectors/`](vectors/) | Golden test vectors: small synthetic tapes and their decoded JSON. |

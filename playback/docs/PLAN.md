@@ -263,3 +263,7 @@ settings and Codex unlocks). Neither was published. They are merged as 0.9.15; 0
 over the pick did not hand off; the recorder's branched tape missed it). Picking a card or a card reward option there
 is now refused during a replay and hands off after Take over. After Take over, only a step still in progress counts
 as the replay's own move (not the 1.5 s grace after it). Found by the recorder session in the game.
+
+0.9.17: a Spire Codex v10 co-op journal recorded with the action stream replays as co-op from any seat. It is
+translated into a Cairn tape in memory (`CodexCoopTape`) and replayed by the existing co-op driver; see COOP-PLAN.md,
+"Spire Codex co-op journals". Co-op journals without the stream are still refused.

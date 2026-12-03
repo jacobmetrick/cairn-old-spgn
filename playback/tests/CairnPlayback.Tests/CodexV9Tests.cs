@@ -261,14 +261,15 @@ public class CodexV9Tests
     }
 
     [Fact]
-    public void CoopVersion10IsRefusedUntilCoopReplayExists()
+    public void CoopVersion10WithoutTheActionStreamIsRefused()
     {
         string path = WriteJournal("""{"t":"header","s":0,"replay_version":10,"seed":"TEST","player_count":2}""");
         try
         {
             var journal = CodexJournal.Load(path);
-            var ex = Assert.Throws<NotSupportedException>(journal.RequireSinglePlayer);
-            Assert.Contains("2-player run", ex.Message);
+            Assert.Throws<NotSupportedException>(journal.RequireSinglePlayer);
+            var ex = Assert.Throws<NotSupportedException>(() => Recording.Load(path));
+            Assert.Contains("2-player run without the action stream", ex.Message);
         }
         finally { File.Delete(path); }
     }
@@ -281,8 +282,9 @@ public class CodexV9Tests
         {
             var journal = CodexJournal.Load(path);
             Assert.Equal(2, journal.PlayerCount);
+            // The single-player importer refuses it; co-op journals replay as a translated tape (CodexCoopTape).
             var ex = Assert.Throws<NotSupportedException>(() => CodexScript.Build(journal));
-            Assert.Contains("multiplayer", ex.Message);
+            Assert.Contains("co-op journals", ex.Message);
         }
         finally { File.Delete(path); }
     }

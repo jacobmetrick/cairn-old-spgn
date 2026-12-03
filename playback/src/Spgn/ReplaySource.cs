@@ -43,6 +43,8 @@ public sealed class ReplaySource
     public static ReplaySource FromTape(SpgnTape tape)
     {
         var h = tape.Header;
+        // A co-op journal translated into a tape keeps the journal's own description (game mode name, modifier settings).
+        if (tape.Journal is { } journal) return journal.ToSource(h.Result?.ToString());
         return new ReplaySource
         {
             Format = "spgn",

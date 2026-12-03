@@ -548,6 +548,7 @@ internal static class UiDriver
 
     private static MerchantEntry? RecordedSlot(MerchantInventory inv, ShopBuyRecord buy)
     {
+        if (buy.EntryId is { } id && inv.AllEntries.FirstOrDefault(e => e.Id == id) is { } byId) return byId;
         IReadOnlyList<MerchantEntry> list = buy.EntryKind switch
         {
             ShopEntryKind.CharacterCard => inv.CharacterCardEntries,
@@ -700,6 +701,9 @@ internal static class UiDriver
 
     internal static MerchantEntry? FindEntry(MerchantInventory inv, ShopBuyRecord buy)
     {
+        // A tape translated from a Spire Codex journal names the entry, which also tells a colorless card from a character card.
+        if (buy.EntryId is { } id && inv.AllEntries.FirstOrDefault(e => e.Id == id && e.IsStocked && (buy.Model == null || ModelOf(e) == buy.Model)) is { } byId)
+            return byId;
         IReadOnlyList<MerchantEntry> list = buy.EntryKind switch
         {
             ShopEntryKind.CharacterCard => inv.CharacterCardEntries,

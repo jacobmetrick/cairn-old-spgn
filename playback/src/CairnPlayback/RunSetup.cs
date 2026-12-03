@@ -124,8 +124,9 @@ internal static class RunSetup
     internal static void RequireCoopReplayable(ReplayScript script)
     {
         var source = script.Source;
-        if (source.Format == "codex")
-            throw new NotSupportedException($"This Spire Codex journal is a {source.PlayerCount}-player run. Co-op journals cannot be replayed yet; replay the run's Cairn Recorder tape instead.");
+        // A co-op Spire Codex journal replays as the tape it translates to (CodexCoopTape), whose producer is ours.
+        if (source.Format == "codex" && script.Tape?.Journal == null)
+            throw new NotSupportedException($"This Spire Codex journal is a {source.PlayerCount}-player run without the action stream, so it cannot be replayed; replay the run's Cairn Recorder tape instead.");
         if (script.Tape is not { } tape || tape.Header.Producer != TapeProducer.Ours)
             throw new NotSupportedException("This co-op tape was not written by Cairn Recorder. Other recorders do not record teammates' rewards, purchases and event choices, so their co-op tapes cannot be replayed; replay the run's Cairn Recorder tape instead.");
         if (!script.IsCoop)

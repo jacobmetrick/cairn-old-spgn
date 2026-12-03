@@ -257,17 +257,17 @@ internal static class TapeBrowser
 
     /// <summary>
     /// Lists a co-op tape's players to watch the replay as, the recording player first selected. Hidden for
-    /// single-player tapes, journals and co-op tapes that do not say who recorded them.
+    /// single-player tapes and journals, co-op journals without the action stream, and co-op tapes that do not say who recorded them.
     /// </summary>
     private static void FillViewChoices(TapeEntry? entry, Control row, OptionButton view)
     {
         view.Clear();
         row.Visible = false;
-        if (entry == null || !entry.Path.EndsWith(".spgn", StringComparison.OrdinalIgnoreCase)) return;
+        if (entry == null) return;
         try
         {
-            var tape = SpgnTape.Load(entry.Path);
-            if (tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recording) return;
+            // A co-op Spire Codex journal translates into a tape that lists its players.
+            if (Recording.Load(entry.Path).Tape is not { } tape || tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recording) return;
             var characters = tape.Header.RunParams.Characters;
             for (int slot = 0; slot < tape.PlayerIds.Count; slot++)
             {
@@ -278,9 +278,9 @@ internal static class TapeBrowser
             }
             row.Visible = true;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException)
         {
-            // An unreadable tape shows its error when it is started.
+            // An unreadable or unplayable recording shows its error when it is started.
         }
     }
 

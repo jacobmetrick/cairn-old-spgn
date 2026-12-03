@@ -1,6 +1,6 @@
 # Plan: replaying co-op runs
 
-Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.12; six tapes from both sides replay in the game to their end (step 4); per-player unlocks are recorded from Cairn Recorder branch claude/player-unlocks on. Spirebird co-op tapes and Spire Codex co-op journals are refused. This note records
+Status on 2026-11-30: co-op Cairn Recorder tapes replay in 0.7.12; six tapes from both sides replay in the game to their end (step 4); per-player unlocks are recorded from Cairn Recorder branch claude/player-unlocks on. Spirebird co-op tapes are refused. (2026-12-02: Spire Codex co-op journals with the action stream now replay; see the last section.) This note records
 what recordings exist, what the game offers for replaying several players on one machine, and the steps to build it.
 **Confirmed** means read in the v0.114.0 decompile or checked on the recordings; **inferred** means reasoned, not tested.
 
@@ -300,3 +300,65 @@ Confirmed (from the tapes and the replay logs):
 
 Spirebird co-op tapes do not say who recorded them, so they are not expanded into other seats; they are refused once
 with the usual reason.
+
+## Spire Codex co-op journals (2026-12-02)
+
+A Spire Codex v10 co-op journal with the action stream (Spire Codex v1.5.0 builds) replays as co-op from any player's
+seat. There is no second driver: `CodexCoopTape` translates the journal into a Cairn tape in memory and the co-op
+driver replays that tape. `Recording.Load` does it for the replay, the bulk check (every seat) and the tape browser's
+"Watch as" list. The journal's JSON payloads become the game's net actions, choice results and messages by reflection
+over the game's own types (`JournalDecoder`), where a tape's payloads are read with the game's `PacketReader`.
+Single-player journals still replay through `CodexScript`/`CodexDriver`.
+
+Checked (confirmed):
+- Offline (`CodexCoopTapeTests`), on the four runs with the action stream (GF3JAA623YPV, 0HMKWXD21573, 743C77T9VBXN,
+  UKZK8EKNGQ67), from the host's and the joiner's journals, against the Cairn tape of the same side:
+  - the translated records match the tape's (actions, choices, resumes, messages, aux options, reward claims,
+    purchases, rest options, every boundary type, sessions) in order;
+  - the checksums match as a sequence;
+  - the scripts give every record the same role from each seat;
+  - every action, choice and message builds into the object the tape's payload decodes to.
+  The exceptions: the tape's aux `shop_purchase` records for non-Blitz buys (information) have no counterpart, and
+  shared-event votes are compared as a set (below).
+- In the game (headless check, 2026-12-02, test build on 0.9.16): all 16 replays clean, the 8 journals each from
+  both seats. Every recorded checksum up to a run's first resume was compared, and none differed.
+
+How the translation lines up with the tape (confirmed by those comparisons):
+- Players get net IDs 1 (slot 0) and 1000 + n, as a `--fastmp` lobby gives. The journal writes slots, never net IDs.
+- One TurnStart boundary per side's turn: the journal writes a player-side `turn` row per player. The replayer waits
+  for these before a combat input. Without them the local player's first card play went in before the turn's draw and
+  the game dropped it (14 of 16 replays stuck in the first check).
+- ActEnter follows the first room entry of each act. A combat start goes before its room entry.
+- Reward claims come from `resolve` rows; a card reward's card comes from its `acquire` row. A card-reward skip
+  comes from its `outcome` row and goes before the room exit when the journal writes it after.
+- Purchases come from `buy` rows (Blitz entries as aux `shop_purchase`), with the entry's ID in ShopBuy key 9.
+  Purchases are matched by entry ID first, because the journal does not tell a colorless card from a character card.
+- Rest options come from `rest` rows; `mimicked` rows (an event's rest) are skipped. The recording player's event
+  options come from their `outcome` rows.
+- A save and quit is a left-run `end` followed by `resume`; it becomes a session record and a run-start echo. A run
+  that was abandoned (`death` rows with `cause: "run_abandoned"`) or won ends with a run end; otherwise the run is in
+  progress from its last room entry.
+
+Inferred:
+- A shared event's `outcome` row is written when the event resolves: after the other players' votes and, on a joiner's
+  journal, after the host's `SharedEventOptionChosenMessage`. The translation puts the local player's vote before the
+  same page's shared-event messages. The game decides once every vote is in, so the order between votes should not
+  matter.
+- Checksums hash the players' net IDs. On a Steam run the IDs are Steam IDs, which the journal does not record, so a
+  translated Steam journal's checksums cannot match. If a checksum context names a player ID other than 1 or 1000 + n,
+  the translation drops the checksums. Otherwise the first difference is reported with a note about the IDs.
+
+What the journals would need (for the Spire Codex session; nothing changed in the Codex mod):
+- **The players' net IDs**, so checksums can be compared on Steam runs. Steam IDs must not be printed, so this would
+  need a privacy decision first: a hash would not do, because the game hashes the real IDs.
+- **A `hook_action` row was never seen** in these runs. The translation maps it to the tape's aux record without a test.
+- **Mutable cards in a choice** (`mutable_cards`) are written as `{model_id, c}`, which is not enough to rebuild a
+  `SerializableCard`. Such a choice fails to decode, with an error naming it. None appear in these runs.
+- **A skipped gold or potion reward has no row.** When the recording player is watched as a teammate, no
+  `RewardSetSkippedMessage` can be sent for it. Inferred harmless (the game skips unclaimed rewards on leaving), not
+  tested.
+- **Single-player journals have no action stream.** With it, they could use the same translation and `CodexDriver`
+  could go.
+- The four older co-op journals (XR89EH8MLT1J, 4G3Q4R4AM4TA, A9AG619MXV6L, ULVJWWA3VLAL) predate the action stream and
+  are refused with that reason. Their `play` and `pick` rows lack the game's card indexes, choice IDs and enqueue
+  order. They could only be replayed by rebuilding each teammate input at replay time, which would be a second driver.

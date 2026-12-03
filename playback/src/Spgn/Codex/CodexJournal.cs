@@ -50,7 +50,8 @@ public sealed class CodexLine
 /// by v1.4.1, which adds the shop entry to <c>buy</c> rows, <c>buy_start</c> rows and Blitz offers on <c>shop</c>
 /// rows. Version 10 records every co-op player (ownership on rows, and the game's action stream); a single-player
 /// v10 journal has the same row kinds as v9 (plus <c>cause: "run_abandoned"</c> on an abandon's death row), so it is
-/// read the same way. Co-op journals are refused until co-op replay exists. Read from the file format only.
+/// read the same way. A co-op journal with the action stream replays as the tape <see cref="CodexCoopTape"/>
+/// translates it into; one without it is refused. Read from the file format only.
 /// </summary>
 public sealed class CodexJournal
 {
@@ -178,27 +179,45 @@ public sealed class CodexJournal
         return journal;
     }
 
-    /// <summary>Throws when the journal is a co-op run, which the importer cannot replay yet.</summary>
+    /// <summary>Throws when the journal is a co-op run: those replay as a tape translated by <see cref="CodexCoopTape"/>.</summary>
     public void RequireSinglePlayer()
     {
         if (PlayerCount > 1)
-            throw new NotSupportedException($"This Spire Codex journal is a {PlayerCount}-player run; multiplayer journals are not supported yet.");
+            throw new NotSupportedException($"This Spire Codex journal is a {PlayerCount}-player run; co-op journals replay through CodexCoopTape.");
     }
 
-    public ReplaySource ToSource() => new()
+    /// <summary>
+    /// Every player's character in slot order: the header's <c>players[]</c> in a co-op v10 journal, else the local
+    /// player's <see cref="Character"/>.
+    /// </summary>
+    public IReadOnlyList<string> Characters
+    {
+        get
+        {
+            var players = Header.Array("players").Where(p => p.ValueKind == JsonValueKind.Object).ToList();
+            if (players.Count == 0) return new[] { Character };
+            return players
+                .OrderBy(p => p.TryGetProperty("player_slot", out var s) && s.TryGetInt32(out int slot) ? slot : int.MaxValue)
+                .Select(p => Prefixed("CHARACTER.", p.TryGetProperty("character", out var c) ? c.GetString() ?? "" : ""))
+                .ToList();
+        }
+    }
+
+    /// <param name="result">Overrides the journal's own <see cref="Result"/> (a translated co-op tape tells an in-progress run apart).</param>
+    public ReplaySource ToSource(string? result = null) => new()
     {
         Format = "codex",
         Seed = Seed,
         GameVersion = GameVersion,
         GitCommit = GitCommit,
-        Characters = new[] { Character },
+        Characters = Characters,
         Ascension = Ascension,
         GameModeName = GameMode,
         Modifiers = Modifiers,
         ModifierProps = ModifierProps,
         SlotUnlocks = SlotUnlocks,
         Mods = Mods,
-        Result = Result,
+        Result = result ?? Result,
         Multiplayer = PlayerCount > 1,
         PlayerCount = PlayerCount,
     };

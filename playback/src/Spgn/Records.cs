@@ -425,6 +425,11 @@ public sealed class ShopBuyRecord : TapeRecord
 
     /// <summary>The buyer's net ID (key 8, spgn-recorder extension). Null on tapes without it.</summary>
     public ulong? Owner => Ours && Raw.Long(8) is { } o ? (ulong)o : null;
+    /// <summary>
+    /// The entry's <c>MerchantEntry.Id</c> in the buyer's own shop (key 9). Only on a tape translated from a Spire Codex
+    /// journal, whose <c>buy</c> rows name the entry but not whether a card is a colorless one.
+    /// </summary>
+    public uint? EntryId => Ours && Raw.Long(9) is { } e and >= 0 and <= uint.MaxValue ? (uint)e : null;
     public ShopEntryKind EntryKind { get; }
     public int Slot { get; }
     public string? Model { get; }

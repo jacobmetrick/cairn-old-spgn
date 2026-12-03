@@ -106,13 +106,13 @@ internal sealed class ReplayController
         ReplayScript script;
         List<DecodedAction> actions = new();
         List<DecodedChoice> choices = new();
-        if (tapePath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+        var (journal, tape) = Recording.Load(tapePath);
+        if (tape == null)
         {
-            script = CodexScript.Build(CodexJournal.Load(tapePath));
+            script = CodexScript.Build(journal!);
         }
         else
         {
-            var tape = SpgnTape.Load(tapePath);
             ulong? view = viewSlot is { } slot && slot >= 0 && slot < tape.PlayerIds.Count ? tape.PlayerIds[slot] : null;
             script = ReplayScript.Build(tape, view);
             (actions, choices) = TapeDecoder.DecodeAll(tape);
@@ -1466,7 +1466,9 @@ internal sealed class ReplayLog
         Directory.CreateDirectory(dir);
         _path = Path.GetFullPath(Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(tapePath)}_{DateTime.Now:yyyyMMdd-HHmmss}.log"));
         Line($"{(source.Format == "codex" ? "Spire Codex journal" : "Tape")} {Path.GetFileName(tapePath)}: seed {source.Seed}, recorded on {source.GameVersion} ({source.GitCommit}), result {source.Result}");
-        if (source.Format == "codex")
+        if (source.Format == "codex" && source.Multiplayer)
+            Line("Co-op Spire Codex journal translated into a tape: the game's action stream and the teammates' messages drive every player. Players get net IDs 1 and 1000 on, as in a --fastmp test lobby.");
+        else if (source.Format == "codex")
             Line("Best effort: a Spire Codex journal has fewer checkpoints than a .spgn tape (rooms, combat starts with RNG counters and deck, turns, combat ends), and cards and creatures are matched by ID at replay time.");
     }
 

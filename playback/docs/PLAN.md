@@ -69,7 +69,12 @@ Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder ta
   and cancelled (an empty deck choice with no removal purchase after it); Tiny Mailbox's potion claims, written before
   the HEAL rest option that offers them; map votes after a resume, whose recorded map generation count is lower than
   the replay's (the game dropped them, and each floor waited 8 s for the fallback); the Fake Merchant event's shop,
-  which is in an event room.
+  which is in an event room; Cauldron's potion claims, written before the shop purchase that offers them (28_09 floor
+  36).
+- A fast-forward skips the Punch Off event's punching animation (`PunchOff.PunchEachOther`, effects only). In Instant
+  fast mode it spawned effects every frame; one unattended check logged "Handle is not initialized" from it and then
+  died with an access violation in GXJ8RA5EJAU1 (the link between the two is inferred). Another check died silently
+  in 26_10_2026_1P with no Punch Off in its log; its cause is unknown, and the tape replayed clean on the next pass.
 
 ### Modded tapes
 Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 2938043763) need the same UCR version loaded, because the modifier IDs (`HEADSTART`, `CARD_SWARM`…) only exist there. The tape stores mod versions but no DLL hash, so the right UCR build has to be picked by version string from UCR's git history.

@@ -23,6 +23,11 @@ public sealed class FinalizeInfo
     public bool? Autoslay { get; init; }
     /// <summary>In-progress tapes only (integrity key 8): the anchor of the room entry the game would resume from.</summary>
     public long? ResumeAnchor { get; init; }
+    /// <summary>
+    /// E14, header key 132: console use over the whole tape. <see cref="TapeBuilder.FromJournal"/> counts it from the
+    /// journal when left null.
+    /// </summary>
+    public ConsoleTally? Console { get; init; }
 }
 
 /// <summary>Assembles a finished tape (format 0.2 container) from a preamble and journal records.</summary>
@@ -68,6 +73,8 @@ public static class TapeBuilder
         if (p.PlayerUnlocks.Count > 0) map.Add(120, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
         // Key 121, an extension: the replayed tape this one branched from (preamble key 21).
         if (p.BranchedFrom != null) map.Add(121, p.BranchedFrom.ToCbor());
+        // Key 132, an extension (E14): console use, written by recorders that write preamble key 32 or saw a command.
+        if (f.Console != null) map.Add(132, f.Console.ToCbor());
         return map;
     }
 
@@ -143,7 +150,9 @@ public static class TapeBuilder
         var preamble = TapeRecords.ReadPreamble(journal.Maps[0]);
         var summary = JournalSummary.Of(journal);
         var info = finalize(summary);
-        byte[] bytes = Build(Header(preamble, info), journal.Records);
+        var header = Header(preamble, info);
+        if (info.Console == null && summary.Console != null) header.Add(132, summary.Console.ToCbor());
+        byte[] bytes = Build(header, journal.Records);
         var tape = SpgnTape.Parse(bytes);
         if (!tape.CrcValid) throw new InvalidDataException("Self-check failed: CRC mismatch on the built tape.");
         if (tape.Records.Count != journal.Records.Count)
@@ -182,6 +191,12 @@ public sealed class JournalSummary
     /// </summary>
     public int DiscardedDecisions { get; init; }
 
+    /// <summary>
+    /// E14: console use counted from the journal. Null when the preamble has no key 32 and no command was recorded
+    /// (a journal from a recorder before console recording).
+    /// </summary>
+    public ConsoleTally? Console { get; init; }
+
     public static JournalSummary Of(JournalReader.Result journal)
     {
         int sessions = 1, faults = 0, floor = 0, act = 0, rollbacks = 0;
@@ -189,11 +204,20 @@ public sealed class JournalSummary
         long? resumeAnchor = null;
         int? resumeFloor = null, resumeAct = null;
         var highest = new Dictionary<int, long>();
+        var preamble = TapeRecords.ReadPreamble(journal.Maps[0]);
+        int consoleCommands = 0, runChanging = 0;
+        bool debugFlag = preamble.Console?.UsedDebugCommand == true;
         foreach (var map in journal.Maps)
         {
             switch ((RecordKind?)map.Int(0))
             {
+                case RecordKind.ConsoleCommand:
+                    consoleCommands++;
+                    if (map.Bool(6) == true) runChanging++;
+                    if (map.Bool(7) == true) debugFlag = true;
+                    break;
                 case RecordKind.Session:
+                    if (map.Map(32)?.Bool(2) == true) debugFlag = true;
                     sessions++;
                     var resumed = map.LongMap(3);
                     if (resumed.Any(kv => highest.TryGetValue(kv.Key, out long max) && kv.Value < max)) rollbacks++;
@@ -214,7 +238,14 @@ public sealed class JournalSummary
         }
         return new JournalSummary
         {
-            Preamble = TapeRecords.ReadPreamble(journal.Maps[0]),
+            Preamble = preamble,
+            Console = preamble.Console == null && consoleCommands == 0 ? null : new ConsoleTally
+            {
+                FullConsole = preamble.Console?.FullConsole,
+                DebugFlag = debugFlag,
+                Commands = consoleCommands,
+                RunChanging = runChanging,
+            },
             Sessions = sessions,
             Faults = faults,
             LastFloor = floor,

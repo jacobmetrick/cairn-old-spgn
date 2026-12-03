@@ -280,7 +280,7 @@ internal sealed class RecordingSession
         else
         {
             session.Emit(TapeRecords.Session(session.NextAnchor(), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state)));
+                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state), GameFacts.ConsoleState(state)));
             if (droppedTail > 0)
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }
@@ -1069,6 +1069,14 @@ internal sealed class RecordingSession
         if (!IsRecordedMessage(type)) return;
         Emit(TapeRecords.NetMessage(NextAnchor(), senderId, type.Name, Serialize(message), message.ToId(), deferred));
     });
+
+    /// <summary>
+    /// A dev console command as the game runs it (E14), before its effects. <paramref name="gameActionId"/> is set when
+    /// a co-op <c>ConsoleCmdGameAction</c> runs it; that action has its own action record.
+    /// </summary>
+    public void RecordConsoleCommand(string command, IReadOnlyList<string> args, ulong? issuer, uint? gameActionId,
+        bool? networked, bool? debugOnly) => Guarded("console command", () =>
+        Emit(TapeRecords.ConsoleCommand(NextAnchor(), command, args, issuer, gameActionId, networked, debugOnly)));
 
     /// <summary>
     /// A card the game plays by itself from a blocking choice (auto-play). It is written as the play-card action the

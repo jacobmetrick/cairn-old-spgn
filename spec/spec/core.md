@@ -424,7 +424,7 @@ The game's own `ChecksumTracker` value after an action. Shares the previous reco
 | 2 | uint | Checksum ID. |
 | 3 | uint | Checksum value. |
 | 4 | text | Context. |
-| 5 | text | *opt* The full `NetFullCombatState`, base64. On by default in Spirebird, which makes tapes large. |
+| 5 | text | *opt* The full `NetFullCombatState`, base64. Spirebird writes it only while its own `dump_anchor_states` setting is on; that is the default, and it makes tapes a few MB per run. Spirebird's config calls the dump the emulator's ground truth: without it a divergence can be located by its checksum but not diffed. A tape without keys 5 and 6 is valid. **[decompile]** |
 | 6 | text | *opt* The same state as readable text. |
 
 ### 6.9 RewardClaim (kind 8)

@@ -339,7 +339,12 @@ know them. **[source]**
   record. Spirebird always writes 0.
 - **Unaudited version (integrity 7)** uses Cairn's own list (v0.111.0, v0.113.0, v0.113.1, v0.114.0), so it is `false`
   on builds where Spirebird writes `true`.
-- **Checksum dumps** (kind 7 keys 5 and 6) are off by default, because they make tapes many times larger.
+- **Checksum dumps** (kind 7 keys 5 and 6) are off by default; `dump_combat_states` in Cairn Recorder's config turns
+  them on, and the records are then written as core 6.8 describes. Both keys are optional in the core, and Spirebird
+  can turn them off too, so a tape without them is a valid tape. They are off for space: a typical Cairn tape is
+  about 150 KB, a typical Spirebird tape with dumps about 8 MB. They are mainly for debugging: the checksum alone shows
+  *where* a replay or emulator diverges from the game, and the dump shows *what* differs. That makes them worth turning
+  on when checking a replayer or a simulator against the game, and not for everyday recording.
 - Runs that do not save are not recorded by default. From 0.2.0 a Cairn Playback replay is never recorded, whatever
   the setting; a run it hands over becomes a branched tape (E11).
 - **No `spirebird-reset-policy` entry** in header key 3 ([`../core.md`](../core.md) 4.0.1): it comes from Spirebird

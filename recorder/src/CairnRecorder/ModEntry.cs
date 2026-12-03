@@ -16,6 +16,7 @@ public static class ModEntry
         try
         {
             RecorderConfig.Load();
+            ModBuilds.StartHashing();
             new Harmony(HarmonyId).PatchAll(typeof(ModEntry).Assembly);
             RunManager.Instance.RunStarted += RecordingSession.OnRunStarted;
             // Cairn Playback may load after this mod; OnRunStarted looks again if it is not found now.

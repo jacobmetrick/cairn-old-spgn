@@ -50,6 +50,41 @@ public class ModifierPropsTests
         Assert.Contains(CustomRun().ToCbor(), kv => kv.Key == 8);
     }
 
+    /// <summary>
+    /// The 4 KB cap (E10, as E13): a mod's frozen configuration or generated card pool saved on its modifier is left
+    /// out and named in key 6; values at the cap are kept.
+    /// </summary>
+    [Fact]
+    public void ValuesOverTheCapAreLeftOutAndNamed()
+    {
+        var reported = new List<(string, int)>();
+        // A text string's CBOR head is 3 bytes for lengths 256..65535.
+        string atCap = new('x', ModifierPropsInfo.MaxPropertyBytes - 3);
+        string overCap = new('y', ModifierPropsInfo.MaxPropertyBytes - 2);
+        int[] bigArray = Enumerable.Range(100_000, 2000).ToArray();
+        var p = ModifierPropsInfo.FromGroups(
+            new[] { ("Count", 3) }, null,
+            new[] { ("Config", (string?)atCap), ("PoolSnapshot", (string?)overCap) },
+            new[] { ("Big", (int[]?)bigArray), ("Small", (int[]?)new[] { 1, 2 }) },
+            null, new[] { "Card" }, (n, size) => reported.Add((n, size)))!;
+        Assert.Equal(atCap, p.Strings["Config"]);
+        Assert.False(p.Strings.ContainsKey("PoolSnapshot"));
+        Assert.False(p.IntArrays.ContainsKey("Big"));
+        Assert.Equal(new[] { 1, 2 }, p.IntArrays["Small"]);
+        Assert.Equal(new[] { "PoolSnapshot", "Big", "Card" }, p.Omitted);
+        Assert.Equal(new[] { "PoolSnapshot", "Big" }, reported.Select(r => r.Item1));
+        Assert.Equal(ModifierPropsInfo.MaxPropertyBytes + 1, reported[0].Item2);
+
+        // Only names left: the entry still says what is missing, and a tape with it parses.
+        var onlyBig = ModifierPropsInfo.FromGroups(null, null, new[] { ("PoolSnapshot", (string?)overCap) }, null, null, null)!;
+        Assert.Equal(new[] { "PoolSnapshot" }, onlyBig.Omitted);
+        var rp = new RunParamsInfo { Modifiers = new() { "MODIFIER.MOD_POOL" }, ModifierProps = new() { onlyBig } };
+        var record = CborEncoder.Encode(TapeRecords.Preamble(new PreambleInfo { Seed = "S", RunParams = rp }));
+        var tape = SpgnTape.Parse(TapeBuilder.Build(TapeBuilder.Header(new PreambleInfo { Seed = "S", RunParams = rp }, new FinalizeInfo()), new[] { record }));
+        Assert.True(tape.CrcValid);
+        Assert.Equal(new[] { "PoolSnapshot" }, tape.Header.RunParams.ModifierProps[0]!.Omitted);
+    }
+
     [Fact]
     public void EveryGroupRoundTrips()
     {

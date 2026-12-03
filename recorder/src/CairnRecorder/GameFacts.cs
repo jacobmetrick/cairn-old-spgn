@@ -56,6 +56,7 @@ internal static class GameFacts
         {
             ModEntry.LogError($"Could not read the unlock state for the preamble (left out): {ex.Message}");
         }
+        var (inventory, unattributed) = ModInventory();
         return new PreambleInfo
         {
             Seed = state.Rng.StringSeed ?? "",
@@ -88,6 +89,8 @@ internal static class GameFacts
             FirstRunProfile = firstRun,
             PlayerUnlocks = PlayerUnlocks(state),
             Console = ConsoleState(state),
+            ModInventory = inventory,
+            UnattributedPatches = unattributed,
         };
     }
 
@@ -107,6 +110,20 @@ internal static class GameFacts
     }
 
     /// <summary>
+    /// E13's mod inventory (each loaded mod's build and patch summary, in <see cref="LoadedMods"/> order) and the
+    /// Harmony patches no loaded mod owns. Empty lists when they cannot be read.
+    /// </summary>
+    public static (List<ModBuildInfo> Inventory, List<UnattributedPatches> Unattributed) ModInventory()
+    {
+        try { return ModBuilds.Read(); }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the mod inventory (left out): {ex.Message}");
+            return (new List<ModBuildInfo>(), new List<UnattributedPatches>());
+        }
+    }
+
+    /// <summary>
     /// A modifier's saved settings (its <c>[SavedProperty]</c> members), as the game writes them into the run save and
     /// run history (<c>SavedProperties.From</c>); null when it has none or they cannot be read. In v0.114.0 only the
     /// custom-run "character cards" modifier has one: the character whose cards it adds.
@@ -123,7 +140,9 @@ internal static class GameFacts
                 saved.strings?.Select(p => (p.name, (string?)p.value)),
                 saved.intArrays?.Select(p => (p.name, (int[]?)p.value)),
                 saved.modelIds?.Select(p => (p.name, (string?)p.value?.ToString())),
-                (saved.cards?.Select(p => p.name) ?? []).Concat(saved.cardArrays?.Select(p => p.name) ?? []));
+                (saved.cards?.Select(p => p.name) ?? []).Concat(saved.cardArrays?.Select(p => p.name) ?? []),
+                (name, size) => ModEntry.Log($"Modifier {modifier.Id}: setting {name} is {size} bytes, over the " +
+                                             $"{ModifierPropsInfo.MaxPropertyBytes}-byte cap; left out (named in run params key 8 key 6)."));
         }
         catch (Exception ex)
         {

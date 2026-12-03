@@ -90,20 +90,37 @@ public sealed class ModifierPropsInfo
     }
 
     /// <summary>
+    /// Largest CBOR encoding of one property value that is recorded (spgn-spec E10, the same cap as E13's entries).
+    /// Mods keep whole configurations or generated card pools in a modifier's string properties; a larger value is left
+    /// out and its name goes in key 6.
+    /// </summary>
+    public const int MaxPropertyBytes = 4096;
+
+    /// <summary>
     /// Settings from the game's <c>SavedProperties</c> lists (name, value), one argument per list; null lists are
-    /// empty. <paramref name="omitted"/> names the card and card-array properties, which are not recorded. Null when
-    /// nothing is left.
+    /// empty. <paramref name="omitted"/> names the card and card-array properties, which are not recorded. String and
+    /// int-array values over <see cref="MaxPropertyBytes"/> are left out and named in <see cref="Omitted"/> too
+    /// (<paramref name="tooLarge"/> is told their name and size). Null when nothing is left.
     /// </summary>
     public static ModifierPropsInfo? FromGroups(
         IEnumerable<(string Name, int Value)>? ints, IEnumerable<(string Name, bool Value)>? bools,
         IEnumerable<(string Name, string? Value)>? strings, IEnumerable<(string Name, int[]? Value)>? intArrays,
-        IEnumerable<(string Name, string? Value)>? modelIds, IEnumerable<string>? omitted)
+        IEnumerable<(string Name, string? Value)>? modelIds, IEnumerable<string>? omitted,
+        Action<string, int>? tooLarge = null)
     {
         var info = new ModifierPropsInfo();
+        bool Fits(string name, object value)
+        {
+            int size = CborEncoder.Encode(value).Length;
+            if (size <= MaxPropertyBytes) return true;
+            info.Omitted.Add(name);
+            tooLarge?.Invoke(name, size);
+            return false;
+        }
         foreach (var (n, v) in ints ?? []) info.Ints[n] = v;
         foreach (var (n, v) in bools ?? []) info.Bools[n] = v;
-        foreach (var (n, v) in strings ?? []) if (v != null) info.Strings[n] = v;
-        foreach (var (n, v) in intArrays ?? []) if (v != null) info.IntArrays[n] = v.ToList();
+        foreach (var (n, v) in strings ?? []) if (v != null && Fits(n, v)) info.Strings[n] = v;
+        foreach (var (n, v) in intArrays ?? []) if (v != null && Fits(n, v)) info.IntArrays[n] = v.ToList();
         foreach (var (n, v) in modelIds ?? []) if (v != null) info.ModelIds[n] = v;
         info.Omitted.AddRange(omitted ?? []);
         return info.IsEmpty ? null : info;
@@ -151,6 +168,13 @@ public sealed class PreambleInfo
     /// an extension). See <see cref="TapeBranch"/>.
     /// </summary>
     public BranchInfo? BranchedFrom { get; init; }
+    /// <summary>
+    /// Each loaded mod's build, in the order of <see cref="Mods"/> (preamble key 30, header key 130; spgn-spec E13).
+    /// Empty when unknown.
+    /// </summary>
+    public List<ModBuildInfo> ModInventory { get; init; } = new();
+    /// <summary>Harmony patches that belong to no loaded mod, by owner ID (preamble key 31, header key 131; E13).</summary>
+    public List<UnattributedPatches> UnattributedPatches { get; init; } = new();
     /// <summary>
     /// The console setting and the game's own debug flag when recording started (preamble key 32; an extension, E14).
     /// Null when they could not be read.
@@ -282,6 +306,9 @@ public static class TapeRecords
         if (p.BranchedFrom != null) map.Add(21, p.BranchedFrom.ToCbor());
         // Key 32, an extension (E14): the console setting and the game's debug flag.
         if (p.Console != null) map.Add(32, p.Console.ToCbor());
+        // Keys 30 and 31, an extension (spgn-spec E13): each mod's build, and patches no loaded mod owns.
+        if (p.ModInventory.Count > 0) map.Add(30, ModBuildInfo.ListToCbor(p.ModInventory));
+        if (p.UnattributedPatches.Count > 0) map.Add(31, p.UnattributedPatches.Select(u => (object?)u.ToCbor()).ToList());
         return map;
     }
 
@@ -307,6 +334,8 @@ public static class TapeRecords
         PlayerUnlocks = PlayerUnlockInfo.MapFromCbor(raw.Map(20)),
         BranchedFrom = BranchInfo.FromCbor(raw.Map(21)),
         Console = ConsoleStateInfo.FromCbor(raw.Map(32)),
+        ModInventory = ModBuildInfo.ListFromCbor(raw.List(30)) ?? new List<ModBuildInfo>(),
+        UnattributedPatches = SpgnWriter.UnattributedPatches.ListFromCbor(raw.List(31)),
     };
 
     public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };
@@ -370,11 +399,12 @@ public static class TapeRecords
 
     /// <summary>
     /// A session record (resume). Key 20 (<paramref name="playerUnlocks"/>, an extension) is each player's unlocks as
-    /// the resumed save holds them, keyed by net ID.
+    /// the resumed save holds them, keyed by net ID. Key 30 (<paramref name="modInventory"/>, spgn-spec E13) is the
+    /// resumed game's mod inventory, given only when it differs from the preamble's.
     /// </summary>
     public static CMap Session(long anchor, long resumedAtUnix, IReadOnlyDictionary<int, long> runRng,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng,
-        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null, ConsoleStateInfo? console = null)
+        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null, ConsoleStateInfo? console = null, IReadOnlyList<ModBuildInfo>? modInventory = null)
     {
         var map = new CMap
         {
@@ -383,6 +413,7 @@ public static class TapeRecords
         if (playerUnlocks is { Count: > 0 }) map.Add(20, PlayerUnlockInfo.MapToCbor(playerUnlocks));
         // Key 32, an extension (E14): the console setting and the game's debug flag in the resumed run.
         if (console != null) map.Add(32, console.ToCbor());
+        if (modInventory is { Count: > 0 }) map.Add(30, ModBuildInfo.ListToCbor(modInventory));
         return map;
     }
 

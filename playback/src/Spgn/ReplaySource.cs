@@ -35,6 +35,8 @@ public sealed class ReplaySource
     /// <summary>Recorded outcome as text (victory, defeat, abandoned), when known.</summary>
     public string? Result { get; init; }
     public bool Multiplayer { get; init; }
+    /// <summary>What the recording says about its own damage, or null when it reports none.</summary>
+    public RecordingDamage? Damage { get; init; }
     public int PlayerCount { get; init; } = 1;
 
     /// <summary>Short label for logs and the overlay.</summary>
@@ -58,6 +60,7 @@ public sealed class ReplaySource
             ModifierProps = h.RunParams.ModifierProps,
             Mods = h.Mods,
             Result = h.Result?.ToString(),
+            Damage = RecordingDamage.Of(tape),
             Multiplayer = h.Multiplayer,
             PlayerCount = h.RunParams.PlayerCount,
         };

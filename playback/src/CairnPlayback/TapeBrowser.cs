@@ -222,7 +222,12 @@ internal static class TapeBrowser
         var seekFloor = new SpinBox { MinValue = 0, MaxValue = 99, Step = 1, Value = 0 };
         seekRow.AddChild(seekFloor);
         box.AddChild(seekRow);
-        list.ItemSelected += index => FillViewChoices(index >= 0 && index < tapes.Count ? tapes[(int)index] : null, viewRow, view);
+        // Shown for a recording that reports its own damage, before Replay is pressed; it can still be replayed.
+        var warning = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        warning.AddThemeColorOverride("font_color", new Color(1f, 0.7f, 0.4f));
+        warning.AddThemeFontSizeOverride("font_size", 14);
+        box.AddChild(warning);
+        list.ItemSelected += index => ShowSelected(index >= 0 && index < tapes.Count ? tapes[(int)index] : null, viewRow, view, warning);
 
         var status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         status.AddThemeColorOverride("font_color", new Color(1f, 0.55f, 0.5f));
@@ -256,18 +261,25 @@ internal static class TapeBrowser
     }
 
     /// <summary>
-    /// Lists a co-op tape's players to watch the replay as, the recording player first selected. Hidden for
+    /// Warns when the selected recording reports its own damage, and lists a co-op tape's players to watch the replay as, the recording player first selected. Hidden for
     /// single-player tapes and journals, co-op journals without the action stream, and co-op tapes that do not say who recorded them.
     /// </summary>
-    private static void FillViewChoices(TapeEntry? entry, Control row, OptionButton view)
+    private static void ShowSelected(TapeEntry? entry, Control row, OptionButton view, Label warning)
     {
         view.Clear();
+        warning.Visible = false;
         row.Visible = false;
         if (entry == null) return;
         try
         {
             // A co-op Spire Codex journal translates into a tape that lists its players.
-            if (Recording.Load(entry.Path).Tape is not { } tape || tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recording) return;
+            var (journal, loaded) = Recording.Load(entry.Path);
+            if (RecordingDamage.Of(journal, loaded) is { } damage)
+            {
+                warning.Text = damage.Warning();
+                warning.Visible = true;
+            }
+            if (loaded is not { } tape || tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recording) return;
             var characters = tape.Header.RunParams.Characters;
             for (int slot = 0; slot < tape.PlayerIds.Count; slot++)
             {

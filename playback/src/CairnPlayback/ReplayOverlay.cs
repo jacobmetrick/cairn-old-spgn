@@ -43,6 +43,13 @@ internal static class ReplayOverlay
         _status = MakeLabel(14, new Color(0.75f, 0.9f, 1f));
         _divergence = MakeLabel(14, new Color(1f, 0.5f, 0.45f));
         box.AddChild(_title);
+        // Stays up for the whole replay, and is there before the first step (a replay starts paused).
+        if (controller.Source.Damage is { } damage)
+        {
+            var warning = MakeLabel(14, new Color(1f, 0.7f, 0.4f));
+            warning.Text = damage.Warning();
+            box.AddChild(warning);
+        }
         box.AddChild(_record);
         box.AddChild(_status);
         box.AddChild(_divergence);
@@ -146,7 +153,8 @@ internal static class ReplayOverlay
             + (c.Waiting is { } w ? $"{c.Status}. {w}" : c.Status);
         _divergence!.Text = c.Divergences.Count == 0
             ? "No divergence so far"
-            : $"First divergence: {Shorten(c.Divergences[0].ToString(), 160)}" +
+            : $"First divergence: {Shorten(c.Divergences[0].Message, 160)}" +
+              (c.Divergences[0].Flag is { } flag ? $"\nNote: {Shorten(flag, 200)}" : "") +
               (c.Divergences.Count > 1 ? $"\n({c.Divergences.Count} total, see log)" : "");
         _playPause!.Text = c.Mode == PlaybackMode.Playing ? "Pause" : "Play";
         if (_takeOver != null && GodotObject.IsInstanceValid(_takeOver)) _takeOver.Text = c.TakeOverPending ? "Resume replay" : "Take over";

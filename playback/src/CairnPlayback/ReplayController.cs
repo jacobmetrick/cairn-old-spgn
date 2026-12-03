@@ -842,6 +842,7 @@ internal sealed class ReplayController
             case AuxRecord aux when ReplayScript.IsBlitzPurchase(aux):
                 return await UiDriver.BuyBlitzAsync(this, step, ReplayScript.BlitzEntryType(aux)!);
             case RewardClaimRecord claim:
+                await StartRestOptionForClaimAsync(step);
                 return await UiDriver.ClaimRewardAsync(this, step, claim);
             case ShopBuyRecord buy:
                 return await UiDriver.BuyAsync(this, step, buy);
@@ -1118,6 +1119,13 @@ internal sealed class ReplayController
     /// <summary>Starts the recorded input a choice belongs to, if its screen is up. True when something was started.</summary>
     private async Task<bool> StartInputThatAsksForChoiceAsync(ReplayStep choiceStep)
     {
+        // A card removal the player opened in a shop and cancelled: an empty deck choice and no removal purchase after
+        // it (07_10_2026_1P floor 27, a Spirebird v0.111.0 tape). Open the removal service; the empty choice cancels it.
+        if (IsCancelledShopRemoval(choiceStep) && await UiDriver.OpenCardRemovalAsync(this, choiceStep))
+        {
+            Log.Line($"#{choiceStep.Record.Index}: opened the shop's card removal for this empty deck choice (cancelled in the recording).");
+            return true;
+        }
         for (int i = Cursor + 1; i < Script.Steps.Count && i <= Cursor + 12; i++)
         {
             var s = Script.Steps[i];
@@ -1156,6 +1164,49 @@ internal sealed class ReplayController
         // Card rewards that the player skipped are recorded only after the map vote; open one if it is on screen.
         if (!await UiDriver.OpenCardRewardAsync(this)) return false;
         Log.Line($"#{choiceStep.Record.Index}: opened the card reward on screen for this choice.");
+        return true;
+    }
+
+    /// <summary>
+    /// A reward claimed in a rest site comes from the rest option that follows it on the tape: Tiny Mailbox's two
+    /// potion rewards are offered while HEAL runs, and the rest option is written when it finishes (07_10_2026_1P floor
+    /// 47 and 05_10_2026_1P floor 28, Spirebird v0.111.0 tapes). Starts that option first, unless a rewards screen is
+    /// already up.
+    /// </summary>
+    private async Task StartRestOptionForClaimAsync(ReplayStep claimStep)
+    {
+        if (UiDriver.IsRewardsScreenUp || !UiDriver.IsInRestSite) return;
+        for (int i = Cursor + 1; i < Script.Steps.Count; i++)
+        {
+            var s = Script.Steps[i];
+            if (Script.IsTeammates(s.Record)) continue;
+            if (s.Record is BoundaryRecord) return;
+            if (s.Record is not AuxRecord { AuxType: AuxRecord.RestOption } aux) continue;
+            if (_preExecuted.Contains(s.Record.Index)) return;
+            if (await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true))
+            {
+                _preExecuted.Add(s.Record.Index);
+                Log.Line($"#{s.Record.Index}: started early because claim #{claimStep.Record.Index} comes from it.");
+            }
+            return;
+        }
+    }
+
+    /// <summary>
+    /// An empty deck choice whose next shop purchase, before the room is left, is not a card removal: the player opened
+    /// the removal service and cancelled it.
+    /// </summary>
+    private bool IsCancelledShopRemoval(ReplayStep choiceStep)
+    {
+        if (!_choices.TryGetValue(choiceStep.Record.Index, out var decoded) || decoded.Result is not { } recorded) return false;
+        if (recorded.type != PlayerChoiceType.DeckCard || recorded.deckCards is { Count: > 0 }) return false;
+        for (int i = Cursor + 1; i < Script.Steps.Count; i++)
+        {
+            var record = Script.Steps[i].Record;
+            if (Script.IsTeammates(record)) continue;
+            if (record is ShopBuyRecord buy) return buy.EntryKind != ShopEntryKind.CardRemoval;
+            if (record is BoundaryRecord { Type: BoundaryType.RoomExit } || record is ChoiceRecord) return true;
+        }
         return true;
     }
 

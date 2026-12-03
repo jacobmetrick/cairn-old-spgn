@@ -225,6 +225,10 @@ internal static class UiDriver
 
     private static NRewardsScreen? RewardsScreen => FindAll<NRewardsScreen>(RunNode).FirstOrDefault(s => s.IsVisibleInTree());
 
+    public static bool IsRewardsScreenUp => RewardsScreen != null;
+
+    public static bool IsInRestSite => FindAll<NRestSiteRoom>(RunNode).Count > 0;
+
     public static Task<bool> ClaimRewardAsync(ReplayController c, ReplayStep step, RewardClaimRecord claim) =>
         ClaimRewardAsync(c, step, claim.Type, claim.Model);
 
@@ -488,6 +492,18 @@ internal static class UiDriver
     }
 
     // ---------------------------------------------------------------- shop
+
+    /// <summary>
+    /// Opens the shop's card removal service, as its button does, for a removal the recording opened and cancelled
+    /// (the empty deck choice that follows cancels it). False when not in a shop or the service is used up.
+    /// </summary>
+    public static async Task<bool> OpenCardRemovalAsync(ReplayController c, ReplayStep step)
+    {
+        if (TryInventory()?.CardRemovalEntry is not { IsStocked: true } removal) return false;
+        if (!await WaitForPurchaseSlotAsync(c, step)) return false;
+        _ = TaskHelper.RunSafely(GameBuild.PurchaseLocal(removal));
+        return true;
+    }
 
     public static async Task<bool> BuyAsync(ReplayController c, ReplayStep step, ShopBuyRecord buy, bool quiet = false)
     {

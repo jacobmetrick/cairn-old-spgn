@@ -1,6 +1,8 @@
 using System.Reflection;
 using Godot;
+using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Entities.Rewards;
 using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.Nodes.Events.Custom.CrystalSphere;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
@@ -292,6 +294,37 @@ internal static class UiDriver
         var button = (model == null ? null : buttons.FirstOrDefault(b => ((CardReward)b.Reward!).Cards.Any(card => card.Id.ToString() == model)))
             ?? buttons.FirstOrDefault();
         if (button == null) return false;
+        button.ForceClick();
+        return await c.WaitUntilAsync(() => FindPendingCardReward() != null, 5);
+    }
+
+    /// <summary>
+    /// The card rewards on the rewards screen, when it is on top: what each offers (for <see cref="CardRewardPlan"/>)
+    /// and the button that opens it. Empty otherwise.
+    /// </summary>
+    public static List<(NRewardButton Button, CardRewardOffer Offer)> CardRewardOffers()
+    {
+        var result = new List<(NRewardButton, CardRewardOffer)>();
+        var screen = RewardsScreen;
+        if (screen == null || NOverlayStack.Instance?.Peek() != screen) return result;
+        foreach (var b in FindAll<NRewardButton>(screen))
+        {
+            if (!Usable(b) || b.Reward is not CardReward cr) continue;
+            var alternatives = CardRewardAlternative.Generate(cr).Select(a => a.AfterSelected switch
+            {
+                PostAlternateCardRewardAction.EndSelectionAndDoNotCompleteReward => CardRewardAltKind.Close,
+                PostAlternateCardRewardAction.EndSelectionAndCompleteReward => CardRewardAltKind.Complete,
+                _ => CardRewardAltKind.Stay,
+            }).ToList();
+            result.Add((b, new CardRewardOffer(cr.Cards.Select(card => card.Id.ToString()).ToList(), alternatives)));
+        }
+        return result;
+    }
+
+    /// <summary>Clicks this card reward's button and waits for its screen to ask for a pick.</summary>
+    public static async Task<bool> OpenCardRewardAsync(ReplayController c, NRewardButton button)
+    {
+        if (!Usable(button)) return false;
         button.ForceClick();
         return await c.WaitUntilAsync(() => FindPendingCardReward() != null, 5);
     }

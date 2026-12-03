@@ -78,6 +78,12 @@ Spirebird's format (kind 13, result 3, owner keys and the rest; see `docs/FORMAT
 tapes from `spgn-recorder` or `cairn-recorder` (its name from recorder commit 915dbc8 on). On a Spirebird tape, or one from an unknown recorder,
 they are left unread, so a number Spirebird later uses for something else is never taken for ours.
 
+**Several card rewards, Ancient saves (0.9.19):** when a rewards screen holds two or more card rewards, the replay
+opens the one whose card count and alternatives explain the tape's choices and claims (Skip and Reroll are index
+choices after the cards, and a claim is written only when a reward completes). An Ancient event saves the run when it
+finishes, so an event option taken before a save and exit is kept when the resume shows no option in the same room.
+Both found on v0.111.0 Spirebird tapes (Q2KTXBGM3L8N, WY8S4RELNUH2); see `docs/PLAN.md` §2.
+
 **Dev console commands (0.9.18, Cairn E14):** Cairn Recorder 0.4.0 writes each console command as a kind-15 record
 before its effects. A command that changes the run (the game's `IsNetworked` commands: gold, card, relic, act, …) is
 run at its place through the game's own console, `DevConsole.ProcessNetCommand(player, line)`, for the recorded

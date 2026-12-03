@@ -136,7 +136,8 @@ internal sealed class ReplayController
             {
                 controller.Log.Line($"Starting from a save at record #{start.Record}" + (start.Source is { } by ? $" (made by {by})" : "")
                     + "; the records before it are not replayed.");
-                await RunSetup.StartFromSave(plan, start);
+                await RunSetup.StartFromSave(plan, start,
+                    script.Tape!.Records.OfType<ChoiceRecord>().Where(c => c.Index < start.Record));
             }
             else await RunSetup.Start(plan);
             ReplayRun = new WeakReference<RunState>(RunManager.Instance.DebugOnlyGetState()!);

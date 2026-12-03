@@ -229,6 +229,9 @@ internal static class UiDriver
 
     public static bool IsInRestSite => FindAll<NRestSiteRoom>(RunNode).Count > 0;
 
+    /// <summary>True in a shop, the Fake Merchant event's included.</summary>
+    public static bool IsInShop => TryInventory() != null;
+
     public static Task<bool> ClaimRewardAsync(ReplayController c, ReplayStep step, RewardClaimRecord claim) =>
         ClaimRewardAsync(c, step, claim.Type, claim.Model);
 

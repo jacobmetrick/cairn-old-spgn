@@ -842,7 +842,7 @@ internal sealed class ReplayController
             case AuxRecord aux when ReplayScript.IsBlitzPurchase(aux):
                 return await UiDriver.BuyBlitzAsync(this, step, ReplayScript.BlitzEntryType(aux)!);
             case RewardClaimRecord claim:
-                await StartRestOptionForClaimAsync(step);
+                await StartSourceForClaimAsync(step);
                 return await UiDriver.ClaimRewardAsync(this, step, claim);
             case ShopBuyRecord buy:
                 return await UiDriver.BuyAsync(this, step, buy);
@@ -1178,22 +1178,36 @@ internal sealed class ReplayController
     }
 
     /// <summary>
-    /// A reward claimed in a rest site comes from the rest option that follows it on the tape: Tiny Mailbox's two
-    /// potion rewards are offered while HEAL runs, and the rest option is written when it finishes (07_10_2026_1P floor
-    /// 47 and 05_10_2026_1P floor 28, Spirebird v0.111.0 tapes). Starts that option first, unless a rewards screen is
-    /// already up.
+    /// A reward claimed in a rest site or a shop comes from the rest option or purchase that follows it on the tape:
+    /// Tiny Mailbox's two potion rewards are offered while HEAL runs, and the rest option is written when it finishes
+    /// (07_10_2026_1P floor 47 and 05_10_2026_1P floor 28, Spirebird v0.111.0 tapes); Cauldron's five potion rewards
+    /// are offered while its purchase runs, and the purchase is written when the rewards are done (28_09_2026_1P floor
+    /// 36). Starts that option or purchase first, unless a rewards screen is already up.
     /// </summary>
-    private async Task StartRestOptionForClaimAsync(ReplayStep claimStep)
+    private async Task StartSourceForClaimAsync(ReplayStep claimStep)
     {
-        if (UiDriver.IsRewardsScreenUp || !UiDriver.IsInRestSite) return;
+        if (UiDriver.IsRewardsScreenUp) return;
+        bool restSite = UiDriver.IsInRestSite, shop = !restSite && UiDriver.IsInShop;
+        if (!restSite && !shop) return;
         for (int i = Cursor + 1; i < Script.Steps.Count; i++)
         {
             var s = Script.Steps[i];
             if (Script.IsTeammates(s.Record)) continue;
             if (s.Record is BoundaryRecord) return;
-            if (s.Record is not AuxRecord { AuxType: AuxRecord.RestOption } aux) continue;
-            if (_preExecuted.Contains(s.Record.Index)) return;
-            if (await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true))
+            bool started;
+            if (restSite && s.Record is AuxRecord { AuxType: AuxRecord.RestOption } aux)
+            {
+                if (_preExecuted.Contains(s.Record.Index)) return;
+                started = await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true);
+            }
+            else if (shop && s.Record is ShopBuyRecord buy)
+            {
+                // A purchase the game makes itself (Expected) is not the replay's to start.
+                if (_preExecuted.Contains(s.Record.Index) || s.Role != StepRole.Input) return;
+                started = await UiDriver.BuyAsync(this, s, buy, quiet: true);
+            }
+            else continue;
+            if (started)
             {
                 _preExecuted.Add(s.Record.Index);
                 Log.Line($"#{s.Record.Index}: started early because claim #{claimStep.Record.Index} comes from it.");

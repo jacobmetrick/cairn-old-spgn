@@ -32,6 +32,7 @@ public static class Vectors
         Write(dir, "cairn-coop-inprogress", CairnCoopInProgress());
         Write(dir, "unknown-extensions", UnknownExtensions());
         Write(dir, "cairn-custom-branch", CairnCustomBranch());
+        Write(dir, "cairn-timing", CairnTiming());
         var bad = CoreMinimal();
         bad[^1] ^= 0xFF;
         Write(dir, "bad-crc", bad);
@@ -269,5 +270,48 @@ public static class Vectors
         header.Add(120, unlocks);
         header.Add(121, branch);
         return Container(header, recs);
+    }
+    /// <summary>
+    /// Cairn 0.3.0 decision timing (E12), single player: a timed first segment (a card play after 4.2 s of thought, a
+    /// second play queued while the first resolved, an end of turn after a pause and an unfocused window), a save and
+    /// quit, and a resume an hour later that starts a second segment with a new game speed.
+    /// </summary>
+    static byte[] CairnTiming()
+    {
+        long[] p = { P1 };
+        const long T0Ms = T0 * 1000;
+        static CMap Timed(CMap m, params (long Key, object Value)[] keys)
+        {
+            foreach (var (k, v) in keys) m.Add(k, v);
+            return m;
+        }
+        CMap Speed(string mode) => new() { { 1, mode }, { 2, 1000 } };
+        CMap Play(long anchor, uint id) =>
+            new() { { 0, 1 }, { 1, anchor }, { 2, 5 }, { 3, P1 }, { 4, new byte[] { 0x01, (byte)id } }, { 5, "NetPlayCardAction" }, { 6, id } };
+        var recs = new List<CMap>
+        {
+            Timed(Preamble("cairn-recorder", "0.3.0", 1, false), (23, 0), (24, T0Ms), (28, Speed("Normal"))),
+            Timed(new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } }, (23, 2)),
+            Timed(Boundary(2, 0, true, 0, "", p, State(80, 99)), (23, 15)),
+            Timed(Boundary(3, 1, true, 1, "CombatRoom", p, State(80, 99)), (23, 1800)),
+            Timed(Boundary(4, 4, true, 1, "CombatRoom", p, State(80, 99), data: "ENCOUNTER.TEST_WEAK"), (23, 40)),
+            Timed(Boundary(5, 6, false, 1, "CombatRoom", p), (23, 900)),
+            // Played 4.2 s after the game was ready (the turn's draw had finished 100 ms after the turn start).
+            Timed(Play(6, 7), (22, 4200), (23, 4300)),
+            Timed(new() { { 0, 7 }, { 1, 6 }, { 2, 1u }, { 3, 3735928559u }, { 4, "after action" } }, (23, 650)),
+            // Clicked 350 ms after the first play, while it still resolved; it started 720 ms later.
+            Timed(Play(7, 8), (22, 350), (23, 420), (27, 720)),
+            Timed(new() { { 0, 7 }, { 1, 7 }, { 2, 2u }, { 3, 4022250974u }, { 4, "after action" } }, (23, 600)),
+            // End of turn: 38.1 s later, of which 30 s paused and 5 s with the window unfocused; 2.5 s of thought.
+            Timed(new() { { 0, 1 }, { 1, 8 }, { 2, 9 }, { 3, P1 }, { 4, new byte[] { 0x02 } }, { 5, "NetEndPlayerTurnAction" }, { 6, 9u } },
+                (22, 2500), (23, 38100), (25, 30000), (26, 5000)),
+            // Save and quit; resumed an hour later with fast mode on: a new clock segment.
+            Timed(new() { { 0, 4 }, { 1, 1 }, { 2, T0 + 3600 }, { 3, Rng(4, 2, 0) }, { 4, PlayerRng(P1) } },
+                (23, 0), (24, T0Ms + 3_600_000), (28, Speed("Fast"))),
+            Timed(Boundary(2, 0, true, 1, "CombatRoom", p, State(80, 99)), (23, 30)),
+            Timed(Boundary(3, 1, true, 1, "CombatRoom", p, State(80, 99)), (23, 5)),
+            Timed(Boundary(4, 7, true, 1, "CombatRoom", p, State(80, 99, relics: true)), (23, 12000)),
+        };
+        return Container(Header("cairn-recorder", "0.3.0", 1, 2, 1, 2, custom: false), recs);
     }
 }

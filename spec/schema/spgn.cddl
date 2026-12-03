@@ -108,6 +108,7 @@ preamble = {
   ? 14 => true,                 ; first-run profile
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks
   ? 21 => branch-source,        ; cairn: as header key 121
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
@@ -118,6 +119,7 @@ action = {
   4 => bstr,                    ; PacketWriter payload of action.ToNetAction()
   5 => tstr,                    ; net action type name
   ? 6 => uint32,                ; cairn: GameAction.Id
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
@@ -128,6 +130,7 @@ choice = {
   4 => bstr,                    ; PacketWriter payload of NetPlayerChoiceResult
   5 => uint,                    ; PlayerChoiceType
   ? 6 => tstr,                  ; event page key
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
@@ -144,6 +147,7 @@ boundary = {
   ? 10 => tstr,                 ; event ID
   ? 11 => [* tstr],             ; rest-site option IDs
   ? 12 => { * net-id => state-anchor },   ; cairn: every player's state
+  record-timing,                ; cairn (E12)
   * int => any
 }
 boundary-type = 0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / uint
@@ -177,6 +181,7 @@ session = {
   3 => run-rng,
   4 => player-rng,
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
@@ -191,13 +196,14 @@ aux = {
   ? 8 => uint32,                ; cairn: game action ID (hook_action, action_resumed)
   ? 9 => uint32,                ; cairn: hook ID (hook_action)
   ? 10 => tstr,                 ; cairn: GameActionType name (hook_action)
+  record-timing,                ; cairn (E12)
   * int => any
 }
 aux-type = "event_option" / "rest_option" / "treasure_relic" / "card_select" / "shop_purchase"
          / "reward_obtained" / "reward_skipped" / "crystal_sphere_board" / "crystal_sphere_click"
          / "hook_action" / "action_resumed" / tstr     ; action_resumed: cairn
 
-fault = { 0 => 6, 1 => anchor, 2 => tstr, * int => any }
+fault = { 0 => 6, 1 => anchor, 2 => tstr, record-timing, * int => any }
 
 checksum = {
   0 => 7, 1 => anchor,          ; anchor of the record before it
@@ -206,6 +212,7 @@ checksum = {
   4 => tstr,                    ; context
   ? 5 => tstr,                  ; NetFullCombatState, base64
   ? 6 => tstr,                  ; same, readable text
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
@@ -219,6 +226,7 @@ reward-claim = {
   ? 7 => uint,                  ; gold
   ? 8 => [+ uint],              ; deck indices
   ? 9 => net-id,                ; cairn: owner
+  record-timing,                ; cairn (E12)
   * int => any
 }
 reward-type = 1 / 2 / 3 / 4 / 5 / 6 / 7 / uint
@@ -233,6 +241,7 @@ shop-buy = {
   ? 6 => bool,                  ; upgraded
   ? 7 => [+ uint],              ; deck indices
   ? 8 => net-id,                ; cairn: buyer
+  record-timing,                ; cairn (E12)
   * int => any
 }
 shop-entry-kind = 0 / 1 / 2 / 3 / 4 / uint
@@ -244,12 +253,13 @@ rest-option = {
   ? 3 => [+ uint],              ; deck indices
   4 => bool,                    ; success
   ? 5 => net-id,                ; cairn: player
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
-net-id-table = { 0 => 11, 1 => anchor, 2 => tstr, * int => any }   ; text layout: core.md 6.2
+net-id-table = { 0 => 11, 1 => anchor, 2 => tstr, record-timing, * int => any }   ; text layout: core.md 6.2
 
-play-resolved = { 0 => 12, 1 => anchor, 2 => int, 3 => tstr, * int => any }
+play-resolved = { 0 => 12, 1 => anchor, 2 => int, 3 => tstr, record-timing, * int => any }
 
 ; cairn: kind 13, only when header key 6 names cairn-recorder or spgn-recorder.
 ; From any other producer, kind 13 is an unknown-record.
@@ -260,6 +270,7 @@ net-message = {
   4 => bstr,                    ; PacketWriter payload, no message-bus header
   5 => uint,                    ; message type ID (build-specific)
   ? 6 => true,                  ; held until the local player reached the location
+  record-timing,                ; cairn (E12)
   * int => any
 }
 
@@ -283,5 +294,26 @@ branch-source = {
   4 => int,                     ; last source record the replayer performed
   5 => tstr,                    ; hand-off reason
   6 => uint,                    ; branch time, Unix seconds
+  * int => any
+}
+
+; ------------------------------------------------------------------ cairn: decision timing (E12)
+
+; On every record Cairn 0.3.0 and later writes (the preamble gets 23, 24 and 28 only). Milliseconds from a
+; monotonic clock; one clock per segment (a new run, a resume, a hand-off), whose first record carries key 24.
+; A record without key 23 is untimed and ends the segment it is in. See spec/extensions/cairn.md E12.
+record-timing = (
+  ? 22 => uint,                 ; think: active ms the game had waited for this local decision
+  ? 23 => uint,                 ; ms since the previous record of the segment (or since the segment started)
+  ? 24 => uint,                 ; first record of a segment: when its clock started, Unix ms (UTC)
+  ? 25 => uint,                 ; of the key-23 gap: ms paused (the game's pause flag); present when > 0
+  ? 26 => uint,                 ; of the key-23 gap: ms with the window unfocused, not paused; present when > 0
+  ? 27 => uint,                 ; ms from the input this record stands for to the record; present when > 0
+  ? 28 => game-speed,           ; at a segment's start and when the speed changes
+)
+
+game-speed = {
+  1 => tstr,                    ; fast-mode setting by name: "Normal", "Fast", "Instant"
+  2 => uint,                    ; engine time scale in thousandths (1000 = normal)
   * int => any
 }

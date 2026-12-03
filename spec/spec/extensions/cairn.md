@@ -11,9 +11,9 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.2.0` (E9–E11 added); `0.1.0` wrote E1–E8 |
+| Producer version | `0.3.0` (E12 added); `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
 | Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props` |
-| Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs` |
+| Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
 
@@ -47,6 +47,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E9 | header key **120**, preamble key **20**, session key **20** | header, preamble, Session | each player's own unlocks | has only the merged unlocks of keys 104–106 (core 4.5) |
 | E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
+| E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -325,6 +326,166 @@ RewardClaim or ShopBuy record.
 
 **Without it.** A reader sees an ordinary run. That is correct for replaying: the records are one consistent run.
 
+## E12. Decision timing: record keys 22–28
+
+**What.** How long the player took over each decision, and when every record was written. From Cairn Recorder 0.3.0
+every record carries the time since the record before it, and every decision of the local player carries how long the
+game had been waiting for it.
+
+| Key | Type | On | Content |
+|---|---|---|---|
+| 22 | uint | the local player's decisions | **Think time**: active ms from the moment the game was last ready for an input to the input. Absent when no ready moment is known yet in the segment. |
+| 23 | uint | every record | Ms since the previous record of the segment; on a segment's first record, ms since the segment's clock started. |
+| 24 | uint | a segment's first record | When the segment's clock started, Unix ms (UTC), from the recording computer's wall clock. |
+| 25 | uint | *opt*, when > 0 | Of the key-23 gap, ms with the game paused (the game's own pause flag, `RunManager.IsPaused`, set by the pause menu). |
+| 26 | uint | *opt*, when > 0 | Of the key-23 gap, ms with the game window unfocused and the game not paused. |
+| 27 | uint | *opt*, when > 0 | Ms from the input this record stands for to the record (an action queued behind others; a purchase that completes after it started; a teammate's action from its arrival in the local queue). |
+| 28 | map | a segment's first record, and the first record after a change | Game speed: 1 = the game's fast-mode setting by name (`Normal`, `Fast`, `Instant`; `PrefsSave.FastMode`), 2 = the engine time scale in thousandths (1000 = normal). |
+
+Keys are added after the record's own keys, in ascending order. The preamble gets keys 23, 24 and 28 only. All times
+are whole milliseconds from a monotonic clock (`Stopwatch`), never adjusted for the wall clock. **[source]**, **[tests]**
+
+Example (from the vector `cairn-timing.spgn`): a card play written 4.3 s after the record before it, after 4.2 s of
+thought, then a second play clicked 350 ms later while the first still resolved, started 720 ms after the click:
+
+```
+{0: 1, 1: 6, 2: 5, 3: 1, 4: h'0107', 5: "NetPlayCardAction", 6: 7, 22: 4200, 23: 4300}
+{0: 7, 1: 6, ..., 23: 650}
+{0: 1, 1: 7, 2: 5, 3: 1, 4: h'0108', 5: "NetPlayCardAction", 6: 8, 22: 350, 23: 420, 27: 720}
+```
+
+### Reading the times
+
+**Segments.** One clock runs per play session. A segment starts with the preamble (a new run), a session record (a
+resume) or the first record after a replay's hand-off (E11), and that record carries key 24. Walking the records in
+order, a record's time in its segment is the sum of key 23 from the segment's first record to it, and its wall-clock
+time is key 24 plus that sum. **A record without key 23 is untimed and ends the segment it is in**; the next record
+with key 24 starts a new one. Records with key 23 but no key 24 before them in an unbroken run are untimed too.
+
+That rule covers every mix of producers: a journal started by Cairn 0.2 and resumed by 0.3 (untimed, then a segment
+from the session record), the reverse (a segment, then untimed records from the older recorder's session record on),
+and a branch of a branch (each hand-off by 0.3 starts its own segment, so earlier seams stay visible even though key
+21 keeps only the latest source).
+
+**Decisions.** Which records are the local player's decisions is the reader's own classification (Cairn Playback's
+replay script, for example). Key 22 is on: Action records the local player asked for, Choice records of the local
+player, their RewardClaim records for gold, relics, potions and special cards and for skips, their ShopBuy records,
+and their aux `event_option`, `rest_option` and `crystal_sphere_click`. Records that follow from another decision
+carry no key 22: a card reward's RewardClaim (its Choice carries the pick), a card removal or upgrade reward's
+RewardClaim, the RestOption record after its aux, the aux `shop_purchase` summary.
+
+### Design
+
+**1. Where the time goes: a delta on every record, think time on decisions.**
+
+- *Every record, not only inputs.* Animations, enemy turns, room transitions and a teammate's play are all time the
+  player spent in the run; a reader that wants "how long did floor 12 take" or "how long did the enemy turn last" needs
+  times on boundaries and checksums too. Having key 23 everywhere also makes the rule for segments simple: a record
+  without it breaks the chain.
+- *Deltas, not offsets.* An offset since the segment start grows past 65.5 s within a minute and costs 5 bytes
+  (CBOR uint32) for the rest of the session. A delta is usually one or three bytes: 0–23 ms fits the key's own
+  byte, under 256 ms two bytes, under 65.5 s three. Deltas also survive copying: a branched tape copies the source's
+  records byte for byte (E11), and their deltas still mean what they meant.
+- *Always written, even when 0.* Leaving key 23 out for 0 would save two bytes on records written in the same
+  millisecond, but a missing key 23 must mean "untimed", or a resume by an older recorder would read as a run of
+  zero-length gaps.
+- *Keys 22–28, the same on every kind.* No record kind uses 22–28, so one number means the same on every record.
+  Keys 22 and 23, the frequent ones, encode in one byte (CBOR keys 0–23); the rare ones (24–28) take two. Spirebird's
+  own keys stop at 14, so the low twenties are less likely to collide than the next free numbers would be (see
+  open-questions 1).
+
+**2. When a decision was offered: key 22.** Without it, "how long it took" is only the gap since the previous record,
+which mixes thinking with animations and with whatever the game recorded in between (checksums, triggered
+actions). The recorder keeps a *ready* moment, the last time the game started waiting on the local player, and key
+22 is the active time from it to the input. The game becomes ready when:
+
+- any boundary is written (a turn starts, a room is entered, a combat ends and rewards appear, …);
+- an action of the local player, or of no player (the game's own), finishes executing (`ActionExecutor.AfterActionExecuted`);
+- an action of the local player pauses for their choice (`ActionQueueSet.PauseActionForPlayerChoice`): the choice is offered;
+- an overlay screen opens or closes (`NOverlayStack.Push`/`Remove`: rewards, card rewards, card and grid selections);
+- the map opens for the next move (`NMapScreen.Open`, not when the player opens it from the top bar);
+- the local player makes an input: the next decision's clock starts from there (the player can act again).
+
+So the think time of a card play within a turn is from the later of the previous play and the end of whatever
+it triggered, to the click. A play queued while the previous one still resolves has a think time measured from the
+previous click, and key 27 says how long it waited in the queue.
+
+The input moment of an action is the player's request (`ActionQueueSynchronizer.RequestEnqueue`), not its execution:
+on a co-op client the action reaches the local queue only after the host's echo, so the request is the only moment
+the click is seen. A request the game holds during the enemy turn counts from the first request. For other decisions
+the input moment is when the game reports the decision (the hooks the recorder already uses); for a purchase it is
+the purchase's start, and key 27 covers the rest.
+
+Not ready moments: capstone screens (deck view, card piles, settings), which the player opens to think, and a
+teammate's actions finishing, which do not wait on the local player.
+
+*Why a derived number, not "offered" records.* Recording each offer as its own record would add records (and so shift
+record indices that replayers report, as in E11) and would need a hook per screen type. Key 22 needs none of that,
+and the gap since the previous record (key 23) is still there for readers who define think time differently.
+
+**3. Save and quit, resumes, pauses.**
+
+- *Save and quit and resume*: the time away from the run is between two segments. Key 23 never spans it: the session
+  record starts a new segment with its own key 24. A reader that wants the wall-clock gap subtracts the end of the
+  last segment from the next one's key 24; the recording computer's clock may have changed in between, so that gap is
+  only as good as that clock. Records a resume undoes (core 6.5) keep their times: the time was spent, but their
+  decisions do not stand, so per-decision statistics should use the decisions a replay script keeps.
+- *Pause menu*: key 25. It follows the game's own pause flag, which the game also uses to stop its run timer in single
+  player (`RunManager.IsPaused`). In co-op the pause menu does not stop the game, but it still means the local
+  player is not deciding, so it is counted the same way.
+- *Window unfocused*: key 26, from the root window's focus signals (`focus_exited`/`focus_entered`), counted only
+  while not paused so the two never overlap. Whether the player was thinking (a wiki open in another window) or away is
+  not knowable; the key lets a reader choose. The clock assumes the window is focused when a segment starts.
+  **[inferred]**: that Godot raises these signals for the operating system's focus changes; not yet seen in a played
+  run. A headless game reports no focus changes.
+- *Think time leaves both out*: key 22 counts active time only. Key 23 stays wall-clock time, so summing key 23 still
+  gives the real length of a segment, and key 23 minus keys 25 and 26 gives its active time.
+
+**4. Co-op.** Times are the recording machine's. A teammate's decisions are timed by when they arrived:
+
+- A teammate's action: its Action record's key 27 is the time since it entered the local queue (`ActionQueueSet.ActionEnqueued`,
+  raised when the host enqueues it, or when the host's message reaches a client). No key 22: the recorder cannot see
+  when the teammate's screen was ready.
+- A teammate's out-of-combat decision: its kind-13 record's time is when the game handed the message to its handlers.
+  For a message held until the local player reached its location (E1 key 6), that is the release, not the arrival.
+- **Accuracy**: arrival = the teammate's click + their network latency (one way, host relay included for a
+  client-to-client message), typically tens of milliseconds, up to a few hundred on a poor connection, plus up to a
+  frame. A reader can estimate a teammate's think time from shared ready moments (turn starts, room entries are
+  the same events for every player, give or take that latency) to their arrival. A teammate's pauses and focus are
+  not visible. The local player's own think time does not depend on the network: their clicks are timed at the
+  request, even on a client.
+- On a client, the local player's own actions run only after the host's echo, so their key 27 includes the round
+  trip.
+
+**5. In-progress tapes (E6) and branched tapes (E11).**
+
+- *E6*: an in-progress tape is the journal so far, so its records carry the same times as the final tape will. The
+  records after the resume point keep theirs.
+- *E11*: copied records keep their bytes and so their times and segments. The player's own play after the hand-off is
+  a new segment: its first record carries key 24 (the hand-off moment's wall clock). No ready moment is known at the
+  hand-off, so the first decision after it has no key 22: with Cairn Playback's deferred Take over the hand-off is the
+  player's first move itself, and how long they looked before it is not observable.
+- *Branched preamble*: E11 re-encodes the preamble to add key 21 and keeps every other key, so the source's first
+  segment keeps its key 24.
+
+### Size
+
+Measured on four real single-player tapes of 155–163 KB (about 1,950 records and 800 decision records each, 40–59
+minute runs), re-encoded with keys 22–28 using the record gaps and think times of the same runs' Spire Codex
+journals: **+6.7 to +8.1 KB, 4.2 % to 5.2 %**. The range is the gap model for records Spire Codex has no row for
+(clustered next to the previous timed record, or spread evenly between). By the record counts, key 23 is roughly two thirds of it and key 22 the
+rest (estimated, not measured apart); segments, pauses and speed changes are negligible. **[tests]** (a probe, not kept in the suite), not yet
+confirmed on a recorded tape.
+
+### Without it
+
+A reader ignores keys 22–28 (unknown keys, core 9.2) and reads every record as before. It has no times except
+preamble key 8 and session key 2, in whole seconds. Two tapes of the same run always differ in these keys; a tool
+comparing tapes (`spgn-diff`) treats them as expected differences.
+
+**Not yet seen in the game:** a tape recorded with E12. The hooks exist in v0.111.0 and v0.114.0 and the mod builds
+for both; the times have been tested only with a simulated clock and on re-encoded real tapes.
+
 ---
 
 ## Differences in values (no new numbers)
@@ -358,4 +519,6 @@ Confirmed in Cairn Playback's reader (`f6dbae2`, `ProducerTests`): the producer 
 producers, kind 13 is an unknown record, result 3 reads as no result, and the E2–E6 keys read as absent. E9 is read
 (each player starts with their recorded unlocks). E10 is read on branch `claude/modifier-props`: the settings are
 applied to each modifier, before the run-history file is consulted. E7 and E8 are written but not yet read. E11 needs
-no reader support: a branched tape replays as an ordinary run.
+no reader support: a branched tape replays as an ordinary run. E12 is not read by Cairn Playback yet; the shared
+reader library (`src/Spgn/TapeTiming.cs` in Cairn Recorder, to be copied to Cairn Playback) exposes each record's time,
+segment, think time, pauses, lag and game speed, and reads the keys only on Cairn tapes.

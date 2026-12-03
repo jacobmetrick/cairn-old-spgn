@@ -385,6 +385,10 @@ save, so a resumed run carries it even when the command was typed in a session n
 Written whenever the preamble has key 32 or a command was recorded, so a tape without key 132 comes from an older
 recorder. **A tape used the console when key 132.3 > 0 or key 132.2 is true**; key 132.4 > 0 means it changed the run.
 
+**Seen in the game** (2026-12-03, v0.114.0, single player, SAVFMT3ADC5Z): 11 typed commands, each recorded with the right
+flags and player; header key 132 = {1: false, 2: true, 3: 11, 4: 9}; Cairn Playback 0.9.18 replays the tape headless
+with no divergence.
+
 **Size:** a command record is about 30–40 bytes (most of it the 8-byte net ID and the anchor); preamble key 32 and header
 key 132 add about 12 bytes to a tape. A run without console use pays only those 12 bytes. Always on.
 

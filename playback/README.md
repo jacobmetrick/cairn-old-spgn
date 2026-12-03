@@ -76,6 +76,14 @@ Spirebird's format (kind 13, result 3, owner keys and the rest; see `docs/FORMAT
 tapes from `spgn-recorder` or `cairn-recorder` (its name from recorder commit 915dbc8 on). On a Spirebird tape, or one from an unknown recorder,
 they are left unread, so a number Spirebird later uses for something else is never taken for ours.
 
+**Dev console commands (0.9.18, Cairn E14):** Cairn Recorder 0.4.0 writes each console command as a kind-15 record
+before its effects. A command that changes the run (the game's `IsNetworked` commands: gold, card, relic, act, …) is
+run at its place through the game's own console, `DevConsole.ProcessNetCommand(player, line)`, for the recorded
+player; a refused or failing command is a divergence. Other commands (unlock, achievement, cloud, leaderboard, log, …)
+act on the machine, not the run, and are never run: the log shows them as "not replayed". In co-op the
+`ConsoleCmdGameAction` record replays the command and the console record is only shown. When the tape's header says
+the run used the console, the log opens with a note. Checked with the spgn-spec vector `cairn-console`.
+
 **Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and
 before the resume were undone in the real run, so the replay skips them and carries on without reloading.
 

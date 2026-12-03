@@ -408,6 +408,10 @@ public sealed class ReplayScript
         // A teammate's message (spgn-recorder co-op extension). A replayer that drives every player turns these into
         // the teammate's inputs itself (docs/COOP-PLAN.md); in the script they are what the teammate did.
         NetMessageRecord => StepRole.Info,
+        // A console command that changes the run (E14) is an input the replayer issues, unless a co-op
+        // ConsoleCmdGameAction ran it: then that action record is the input. Other commands touch only the
+        // recording machine (progress, settings, UI) and must not be replayed.
+        ConsoleCommandRecord { ChangesRun: true, GameActionId: null } => StepRole.Input,
         _ => StepRole.Info,
     };
 }

@@ -549,7 +549,8 @@ command, with key 5 naming it; every peer's tape gets both, whoever typed the co
 **Replaying.** Joining the name and arguments with single spaces gives back a line that the game splits into the same
 command and arguments. A replayer:
 
-- MUST run a record with key 6 true and no key 5 at its place in the record order, for the player in key 4, through
+- MUST run a record with key 6 true and no key 5 at its place in the record order, once the game has finished the
+  actions of the records before it (the console runs a command at once, outside the action queue), for the player in key 4, through
   the game's own console path (`ProcessNetCommand(Player, line)` in v0.114.0), and wait for the command's task;
 - MUST NOT run a record with key 5: its action record is the input, and running both would apply the command twice;
 - MUST NOT run a record with key 6 false or absent: those commands act on the replaying machine (they could unlock its
@@ -595,7 +596,12 @@ floor 1: `gold 99` (keys 6 and 7 true), `unlock all` (6 false, 7 true), `log Gen
 {1: false, 2: true, 3: 4, 4: 1}. A conforming reader MUST read 9 records with a valid CRC, find exactly one command
 to run (record 4, `gold 99`, player 1), and label the tape as having used the console.
 
-**Not yet seen in the game:** a tape recorded with E14 in a played run, and a co-op command record (key 5).
+**Seen in the game** (2026-12-03, v0.114.0, Cairn Recorder 0.4.0, single player, seed SAVFMT3ADC5Z, a defeat on floor 7): 11
+commands typed in a played run (gold, relic, potion, log, a typo, card to hand, energy, draw, card to deck, heal, gold)
+were all recorded with the keys above; header key 132 = {1: false, 2: true, 3: 11, 4: 9}. Cairn Playback 0.9.18 replayed
+the tape headless with no divergence (70/70 steps, every boundary and state checksum), running the 9 run-changing
+commands and showing the other 2. A first try that ran `draw 1` without waiting for the previous card play to finish
+diverged at that play's state checksum, hence the waiting rule above. **Not yet seen:** a co-op command record (key 5).
 
 ---
 

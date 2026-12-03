@@ -49,6 +49,8 @@ public static class ExpectedRules
         ["header.120"] = "each player's own unlocks: a Cairn Recorder extension",
         ["header.5.8"] = "modifier settings: a Cairn Recorder extension (spgn-spec E10)",
         ["header.121"] = "branched-tape source: a Cairn Recorder extension (spgn-spec E11)",
+        ["header.130"] = "mod builds: a Cairn Recorder extension (spgn-spec E13)",
+        ["header.131"] = "Harmony patches no loaded mod owns: a Cairn Recorder extension (spgn-spec E13)",
     };
 
     private static readonly Dictionary<(int Kind, string Key), string> RecordRules = new()
@@ -60,6 +62,9 @@ public static class ExpectedRules
         [(0, "20")] = "each player's own unlocks: a Cairn Recorder extension",
         [(0, "5.8")] = "modifier settings: a Cairn Recorder extension (spgn-spec E10)",
         [(0, "21")] = "branched-tape source: a Cairn Recorder extension (spgn-spec E11)",
+        [(0, "30")] = "mod builds: a Cairn Recorder extension (spgn-spec E13)",
+        [(0, "31")] = "Harmony patches no loaded mod owns: a Cairn Recorder extension (spgn-spec E13)",
+        [(4, "30")] = "mod builds of the resumed game: a Cairn Recorder extension (spgn-spec E13)",
         [(4, "2")] = "resume time: each recorder reads its own clock",
         [(4, "20")] = "each player's own unlocks: a Cairn Recorder extension",
         [(7, "5")] = "combat-state dump (base64): on by default in Spirebird, off by default in Cairn Recorder",

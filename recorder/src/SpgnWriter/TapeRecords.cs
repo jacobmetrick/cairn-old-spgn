@@ -151,6 +151,13 @@ public sealed class PreambleInfo
     /// an extension). See <see cref="TapeBranch"/>.
     /// </summary>
     public BranchInfo? BranchedFrom { get; init; }
+    /// <summary>
+    /// Each loaded mod's build, in the order of <see cref="Mods"/> (preamble key 30, header key 130; spgn-spec E13).
+    /// Empty when unknown.
+    /// </summary>
+    public List<ModBuildInfo> ModInventory { get; init; } = new();
+    /// <summary>Harmony patches that belong to no loaded mod, by owner ID (preamble key 31, header key 131; E13).</summary>
+    public List<UnattributedPatches> UnattributedPatches { get; init; } = new();
 }
 
 /// <summary>
@@ -246,6 +253,9 @@ public static class TapeRecords
         if (p.PlayerUnlocks.Count > 0) map.Add(20, PlayerUnlockInfo.MapToCbor(p.PlayerUnlocks));
         // Key 21, an extension: the tape this one branched from.
         if (p.BranchedFrom != null) map.Add(21, p.BranchedFrom.ToCbor());
+        // Keys 30 and 31, an extension (spgn-spec E13): each mod's build, and patches no loaded mod owns.
+        if (p.ModInventory.Count > 0) map.Add(30, ModBuildInfo.ListToCbor(p.ModInventory));
+        if (p.UnattributedPatches.Count > 0) map.Add(31, p.UnattributedPatches.Select(u => (object?)u.ToCbor()).ToList());
         return map;
     }
 
@@ -270,6 +280,8 @@ public static class TapeRecords
         FirstRunProfile = raw.Bool(14) ?? false,
         PlayerUnlocks = PlayerUnlockInfo.MapFromCbor(raw.Map(20)),
         BranchedFrom = BranchInfo.FromCbor(raw.Map(21)),
+        ModInventory = ModBuildInfo.ListFromCbor(raw.List(30)) ?? new List<ModBuildInfo>(),
+        UnattributedPatches = SpgnWriter.UnattributedPatches.ListFromCbor(raw.List(31)),
     };
 
     public static CMap NetIdTable(long anchor, string text) => new() { { 0, (int)RecordKind.NetIdTable }, { 1, anchor }, { 2, text } };
@@ -333,17 +345,19 @@ public static class TapeRecords
 
     /// <summary>
     /// A session record (resume). Key 20 (<paramref name="playerUnlocks"/>, an extension) is each player's unlocks as
-    /// the resumed save holds them, keyed by net ID.
+    /// the resumed save holds them, keyed by net ID. Key 30 (<paramref name="modInventory"/>, spgn-spec E13) is the
+    /// resumed game's mod inventory, given only when it differs from the preamble's.
     /// </summary>
     public static CMap Session(long anchor, long resumedAtUnix, IReadOnlyDictionary<int, long> runRng,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng,
-        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null)
+        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null, IReadOnlyList<ModBuildInfo>? modInventory = null)
     {
         var map = new CMap
         {
             { 0, (int)RecordKind.Session }, { 1, anchor }, { 2, resumedAtUnix }, { 3, RngMap(runRng) }, { 4, PlayerRngMap(playerRng) },
         };
         if (playerUnlocks is { Count: > 0 }) map.Add(20, PlayerUnlockInfo.MapToCbor(playerUnlocks));
+        if (modInventory is { Count: > 0 }) map.Add(30, ModBuildInfo.ListToCbor(modInventory));
         return map;
     }
 

@@ -21,16 +21,25 @@ public sealed class BranchInfo
     public string Reason { get; init; } = "";
     /// <summary>When the branch started (Unix seconds, UTC).</summary>
     public long BranchedUnix { get; init; }
+    /// <summary>
+    /// The live game's mod inventory (key 7, spgn-spec E13), only when it differs from the copied preamble's key 30.
+    /// </summary>
+    public List<ModBuildInfo>? LiveInventory { get; init; }
 
-    public CMap ToCbor() => new()
+    public CMap ToCbor()
     {
-        { 1, SourceName },
-        { 2, SourceCrc },
-        { 3, LastCopiedIndex },
-        { 4, LastPerformedIndex },
-        { 5, Reason },
-        { 6, BranchedUnix },
-    };
+        var map = new CMap
+        {
+            { 1, SourceName },
+            { 2, SourceCrc },
+            { 3, LastCopiedIndex },
+            { 4, LastPerformedIndex },
+            { 5, Reason },
+            { 6, BranchedUnix },
+        };
+        if (LiveInventory is { Count: > 0 }) map.Add(7, ModBuildInfo.ListToCbor(LiveInventory));
+        return map;
+    }
 
     public static BranchInfo? FromCbor(CborMap? raw) => raw == null ? null : new BranchInfo
     {
@@ -40,6 +49,7 @@ public sealed class BranchInfo
         LastPerformedIndex = raw.Int(4) ?? -1,
         Reason = raw.String(5) ?? "",
         BranchedUnix = raw.Long(6) ?? 0,
+        LiveInventory = ModBuildInfo.ListFromCbor(raw.List(7)),
     };
 }
 
@@ -84,6 +94,9 @@ public static class TapeBranch
                    && last + 1 < tape.Records.Count && tape.Records[last + 1] is ShopBuyRecord) last--;
         }
 
+        bool hasPreamble = tape.Records.Count > 0 && tape.Records[0].Kind == RecordKind.Preamble;
+        // E13: the live game's mods, when they are not the ones the copied preamble names.
+        var sourceInventory = hasPreamble ? ModBuildInfo.ListFromCbor(tape.Records[0].Raw.List(30)) : fallbackPreamble.ModInventory;
         var branch = new BranchInfo
         {
             SourceName = sourceName,
@@ -92,10 +105,10 @@ public static class TapeBranch
             LastPerformedIndex = lastPerformedIndex,
             Reason = reason,
             BranchedUnix = unix,
+            LiveInventory = ModBuildInfo.SameInventory(sourceInventory, fallbackPreamble.ModInventory) ? null : fallbackPreamble.ModInventory,
         };
 
         var records = new List<byte[]>(last + 2);
-        bool hasPreamble = tape.Records.Count > 0 && tape.Records[0].Kind == RecordKind.Preamble;
         records.Add(WithBranch(hasPreamble ? tape.Records[0].Raw.Raw : Decode(TapeRecords.Preamble(fallbackPreamble)), branch));
         long anchor = 0;
         for (int i = hasPreamble ? 1 : 0; i <= last; i++)

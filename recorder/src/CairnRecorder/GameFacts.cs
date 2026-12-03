@@ -55,6 +55,7 @@ internal static class GameFacts
         {
             ModEntry.LogError($"Could not read the unlock state for the preamble (left out): {ex.Message}");
         }
+        var (inventory, unattributed) = ModInventory();
         return new PreambleInfo
         {
             Seed = state.Rng.StringSeed ?? "",
@@ -86,7 +87,23 @@ internal static class GameFacts
             UnseenEncounters = unseenEncounters,
             FirstRunProfile = firstRun,
             PlayerUnlocks = PlayerUnlocks(state),
+            ModInventory = inventory,
+            UnattributedPatches = unattributed,
         };
+    }
+
+    /// <summary>
+    /// E13's mod inventory (each loaded mod's build and patch summary, in <see cref="LoadedMods"/> order) and the
+    /// Harmony patches no loaded mod owns. Empty lists when they cannot be read.
+    /// </summary>
+    public static (List<ModBuildInfo> Inventory, List<UnattributedPatches> Unattributed) ModInventory()
+    {
+        try { return ModBuilds.Read(); }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the mod inventory (left out): {ex.Message}");
+            return (new List<ModBuildInfo>(), new List<UnattributedPatches>());
+        }
     }
 
     /// <summary>

@@ -46,6 +46,9 @@ internal sealed class RecordingSession
     private bool _disarmed;
     private bool _ended;
     private int _faults;
+    // E13: the mod inventory and unattributed patches at the session's start, for the run-end patch check.
+    private List<ModBuildInfo> _inventoryAtStart = new();
+    private List<UnattributedPatches> _unattributedAtStart = new();
 
     private ActionExecutor? _executor;
     private PlayerChoiceSynchronizer? _choices;
@@ -207,6 +210,8 @@ internal sealed class RecordingSession
         var session = new RecordingSession(state, new JournalWriter(path), prefix.SourceIncomplete, branched: true)
         {
             _anchor = prefix.LastAnchor,
+            _inventoryAtStart = fallback.ModInventory,
+            _unattributedAtStart = fallback.UnattributedPatches,
         };
         if (sourceProblem != null)
         {
@@ -272,15 +277,21 @@ internal sealed class RecordingSession
         var session = new RecordingSession(state, new JournalWriter(path), startedIncomplete);
         if (!resumed || startedIncomplete)
         {
-            session.Emit(TapeRecords.Preamble(GameFacts.Preamble(state, resumed)));
+            var preamble = GameFacts.Preamble(state, resumed);
+            (session._inventoryAtStart, session._unattributedAtStart) = (preamble.ModInventory, preamble.UnattributedPatches);
+            session.Emit(TapeRecords.Preamble(preamble));
             session.Emit(TapeRecords.NetIdTable(session.NextAnchor(), GameFacts.NetIdTableText()));
             if (startedIncomplete)
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), "resumed a saved run with no journal; the start of the run is missing"));
         }
         else
         {
+            (session._inventoryAtStart, session._unattributedAtStart) = GameFacts.ModInventory();
+            // Session key 30 (E13): the resumed game's mods, only when they differ from the preamble's.
+            var recorded = PreambleInventory(path);
+            var changed = recorded != null && ModBuildInfo.SameInventory(recorded, session._inventoryAtStart) ? null : session._inventoryAtStart;
             session.Emit(TapeRecords.Session(session.NextAnchor(), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state)));
+                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state), changed));
             if (droppedTail > 0)
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }
@@ -291,6 +302,37 @@ internal sealed class RecordingSession
     }
 
     internal const string TruncatedPrefix = "journal truncated:";
+
+    /// <summary>The mod inventory (key 30) of a journal's preamble; null when the journal cannot be read.</summary>
+    private static List<ModBuildInfo>? PreambleInventory(string journalPath)
+    {
+        try
+        {
+            var journal = JournalReader.Read(journalPath);
+            if (journal.Maps.Count == 0 || journal.Maps[0].Int(0) != (int)RecordKind.Preamble) return null;
+            return TapeRecords.ReadPreamble(journal.Maps[0]).ModInventory;
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the journal's mod inventory (the session record carries the live one): {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// E13's run-end check: a Fault record naming the mods (and unattributed Harmony owners) whose patches differ from
+    /// the session's start, so a reader knows behaviour changed during the run.
+    /// </summary>
+    private void CheckPatchDrift() => Guarded("mod patch check", () =>
+    {
+        if (_inventoryAtStart.Count == 0 && _unattributedAtStart.Count == 0) return;
+        var (inventory, unattributed) = GameFacts.ModInventory();
+        var ids = GameFacts.LoadedMods().Select(m => m.Id).ToList();
+        var changed = PatchDrift.Changed(ids, _inventoryAtStart, inventory, _unattributedAtStart, unattributed);
+        if (changed.Count == 0) return;
+        ModEntry.Log("Mod patches changed during the run: " + string.Join(", ", changed));
+        Emit(TapeRecords.Fault(NextAnchor(), PatchDrift.FaultMessage(changed)));
+    });
 
     /// <summary>Cuts a record that a crash left half-written, so new records are not appended after garbage.</summary>
     private static int TrimTruncatedTail(string path)
@@ -359,6 +401,7 @@ internal sealed class RecordingSession
     public void End(bool isVictory, SerializableRunScore score)
     {
         if (_ended) return;
+        CheckPatchDrift();
         // Write the boundary before marking the session ended: Guarded() skips everything once _ended is set.
         WriteBoundary(BoundaryType.RunEnd, includeRng: true);
         _ended = true;

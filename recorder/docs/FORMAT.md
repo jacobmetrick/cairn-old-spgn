@@ -207,6 +207,37 @@ character whose cards it adds (`CharacterModel`; the game throws without it), an
 run-history file had it. Confirmed from the v0.114.0 game code: `CharacterCards` is the only modifier with a saved
 property. Specified as spgn-spec E10; tested (`ModifierPropsTests`), not yet recorded in a played custom run.
 
+## Mod builds (extension, spgn-spec E13 part A)
+
+**Preamble key 30** (header key **130** copies it): an array in the order of preamble key 4 (the loaded mods), one map
+per mod: 1 source (1 = `mods` folder, 2 = Steam Workshop, the game's `ModSource`), 2 Workshop item ID (Workshop mods
+only), 3 `false` when the manifest sets `affects_gameplay` to false (absent otherwise), 4 and 5 the first 16 bytes of
+SHA-256 of `<id>.dll` and `<id>.pck` (the files the game loads, `ModManager.TryLoadMod`), 6 the number of the mod's
+registered assemblies that have no file under its folder (present when above 0), 7 the patch summary
+`[methods, methods outside UI code, digest (8 bytes)]`, 8 the sorted hashes of other DLLs loaded from inside the mod's
+folder (its registered assemblies and any loaded assembly whose file is under the folder). No folder paths.
+
+- **Patches** (key 7): every Harmony patch (`Harmony.GetAllPatchedMethods`, `GetPatchInfo`) is attributed to the mod
+  whose assembly declares the patch method: the mod's registered assemblies, any assembly loaded from inside its folder,
+  then the game's `AssemblyInfo.ModForType`. One line per patch, `<declaring type full name>.<method>(<parameter type
+  full names, comma-separated>)\t<prefix|postfix|transpiler|finalizer>`; the digest is the first 8 bytes of SHA-256 of
+  the lines sorted by ordinal comparison and joined with `\n` (UTF-8). Methods are counted once per mod. UI code is a
+  method declared in `MegaCrit.Sts2.Core.Nodes`, `.Audio`, `.Animation`, `.Bindings.MegaSpine`, `.Localization`,
+  `MegaCrit.Nodes`, `Godot` (and their sub-namespaces) or a namespace containing "vfx": a heuristic.
+- **Preamble key 31** (header key **131**): patches whose patch method belongs to no loaded mod, by Harmony owner ID:
+  `[[owner, methods, outside UI, digest], …]`, sorted by owner. Absent when there are none.
+- **Session key 30:** the resumed game's inventory, only when it differs from the journal's preamble (a mod updated or
+  added between sessions). **Branched tapes:** preamble key 21 gains **key 7** = the live game's inventory, only when it
+  differs from the copied preamble's key 30.
+- **When:** files are hashed once per launch in the background, starting when the game has loaded every mod; a run
+  start waits at most two seconds for it and hashes what is left itself. The patch summary is read at run start (and
+  resume, and branch).
+- **Run end:** if any mod's (or unattributed owner's) patch summary differs from the session's start, a **Fault**
+  record names them (`mod patches changed during the run …`, owners as `harmony:<id>`). Like every fault it marks the
+  tape incomplete.
+
+Tested (`ModInventoryTests`): round trip, tapes with and without mods, session and branch keys, digest rules.
+
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.
 - The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.

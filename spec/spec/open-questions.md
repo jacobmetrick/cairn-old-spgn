@@ -17,7 +17,7 @@ Questions:
    the producer named in key 6 and never allocated.
 2. Can Cairn's current numbers be adopted into the core as they are, or must they move? If Spirebird has already used
    kind 13, result 3, integrity key 8, boundary key 12, RewardClaim key 9, ShopBuy key 8, RestOption key 5, Action key
-   6, aux keys 8–10, run params key 7 or reward type 7 in an unreleased version, we would rather move than clash.
+   6, aux keys 8–10, run params key 7, reward type 7 or record keys 22–28 (E12, on every kind) in an unreleased version, we would rather move than clash.
 3. Should aux types (text) have a registry too, or a prefix rule (`cairn.action_resumed`) for new ones?
 4. Who keeps the registry: this repo, a Spirebird page, or both?
 
@@ -112,3 +112,12 @@ Questions:
    format as it stands? Either would let other tools read and write tapes without guessing at what is allowed.
 2. **A format description from Spirebird.** If Spirebird would rather publish its own description, this repository
    would follow it and mark any differences as Cairn extensions.
+
+## 8. Timing
+
+1. **Per-record times.** Spirebird tapes have only the start time (preamble key 8) and resume times (session key 2),
+   in whole seconds. Cairn's E12 adds a millisecond delta to every record and a think time to the player's decisions
+   (keys 22–28, see [`extensions/cairn.md`](extensions/cairn.md)). Would Spirebird want times in the core, and if so,
+   would it take E12's shape (a delta per record, clock segments started by key 24) or another?
+2. **Keys shared by every kind.** E12 is the first extension whose keys mean the same on every record kind. Should
+   the core reserve a range of record keys for such cross-kind keys, so a kind's own keys never collide with them?

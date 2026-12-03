@@ -11,12 +11,14 @@ namespace CairnPlayback;
 /// recorded as stuck instead of waiting for a click. One line per tape goes to
 /// <c>cairn-playback/checks/check-TIME.txt</c> in the game's user folder (and the game's log), then the game quits.
 /// Tapes are copied into the mod's folder first, as from the tape list; originals are only read.
+/// <para>A start file (<c>NAME.cairnstart.json</c>, <see cref="Spgn.StartPoint"/>) in a checked folder replays its tape
+/// from the save it holds, at the record it names, to the end: how a hand-off from a simulator is tested.</para>
 /// </summary>
 internal static class BulkCheck
 {
     public const string Argument = "--cairn-check";
 
-    private static Queue<(string Path, int? Slot, string Label)>? _queue;
+    private static Queue<(string Path, int? Slot, string Label, Spgn.StartPoint? Start)>? _queue;
     private static string _currentLabel = "";
     private static string? _output;
     private static ulong _started;
@@ -52,7 +54,7 @@ internal static class BulkCheck
         {
             if (_output != null || RequestedPaths() is not { Length: > 0 } paths) return;
             var tapes = Expand(paths).ToList();
-            _queue = new Queue<(string, int?, string)>(tapes);
+            _queue = new Queue<(string, int?, string, Spgn.StartPoint?)>(tapes);
             _total = tapes.Count;
             _started = Time.GetTicksMsec();
             string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
@@ -69,11 +71,24 @@ internal static class BulkCheck
     /// Every recording, and a co-op tape once from each player's seat: first the recording player's, then each
     /// other player's ("Watch as"), which runs the replay's other path for the recording player's own decisions.
     /// </summary>
-    private static IEnumerable<(string Path, int? Slot, string Label)> Expand(string paths)
+    private static IEnumerable<(string Path, int? Slot, string Label, Spgn.StartPoint? Start)> Expand(string paths)
     {
         foreach (string file in Files(paths))
         {
-            yield return (file, null, Path.GetFileName(file));
+            // A start file (Spgn.StartPoint): its tape, replayed from the save it holds at the record it names.
+            if (file.EndsWith(Spgn.StartPoint.Suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                (string, int?, string, Spgn.StartPoint?)? started = null;
+                try
+                {
+                    var (tapePath, start) = Spgn.StartPoint.Load(file);
+                    started = (tapePath, null, $"{Path.GetFileName(tapePath)} from record #{start.Record} ({Path.GetFileName(file)})", start);
+                }
+                catch (Exception ex) { Write($"refused	-	-	{Path.GetFileName(file)}	{ex.Message}"); }
+                if (started is { } s) yield return s;
+                continue;
+            }
+            yield return (file, null, Path.GetFileName(file), null);
             Spgn.SpgnTape? tape = null;
             // A co-op Spire Codex journal with the action stream translates into a tape, so it is checked from every seat too.
             try { tape = Spgn.Recording.Load(file).Tape; } catch (Exception) { }
@@ -81,7 +96,7 @@ internal static class BulkCheck
             if (tape == null || tape.PlayerIds.Count < 2 || tape.LocalPlayerId is not { } recorder) continue;
             int recording = tape.SlotOf(recorder);
             for (int slot = 0; slot < tape.PlayerIds.Count; slot++)
-                if (slot != recording) yield return (file, slot, $"{Path.GetFileName(file)} as player {slot + 1}");
+                if (slot != recording) yield return (file, slot, $"{Path.GetFileName(file)} as player {slot + 1}", null);
         }
     }
 
@@ -92,7 +107,8 @@ internal static class BulkCheck
             string path = raw.Trim('"');
             if (Directory.Exists(path))
             {
-                foreach (string f in Directory.EnumerateFiles(path, "*.spgn").Concat(Directory.EnumerateFiles(path, "*.jsonl")).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                foreach (string f in Directory.EnumerateFiles(path, "*.spgn").Concat(Directory.EnumerateFiles(path, "*.jsonl"))
+                    .Concat(Directory.EnumerateFiles(path, "*" + Spgn.StartPoint.Suffix)).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                     yield return f;
             }
             else if (File.Exists(path)) yield return path;
@@ -110,12 +126,12 @@ internal static class BulkCheck
             ((SceneTree)Engine.GetMainLoop()).Quit();
             return;
         }
-        var (tape, slot, label) = _queue.Dequeue();
+        var (tape, slot, label, start) = _queue.Dequeue();
         _currentLabel = label;
         try
         {
             string copy = TapeBrowser.CopyTape(tape);
-            await ReplayController.StartAsync(copy, viewSlot: slot, check: true);
+            await ReplayController.StartAsync(copy, viewSlot: slot, check: true, start: start);
         }
         catch (Exception ex)
         {

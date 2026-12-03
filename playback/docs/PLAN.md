@@ -267,3 +267,64 @@ as the replay's own move (not the 1.5 s grace after it). Found by the recorder s
 0.9.17: a Spire Codex v10 co-op journal recorded with the action stream replays as co-op from any seat. It is
 translated into a Cairn tape in memory (`CodexCoopTape`) and replayed by the existing co-op driver; see COOP-PLAN.md,
 "Spire Codex co-op journals". Co-op journals without the stream are still refused.
+
+## 6. Starting from a save (branch claude/sim-seek-start, 2026-12-03)
+
+Asked for: seek by simulating the run in Spire Mentor's Rust engine up to the target, handing the state to the game
+as a save, and replaying from there. Tapes stay small (no stored room saves). This section covers the Playback side;
+the simulator side is mentor-accuracy's `seek.py`.
+
+### What a start is (built)
+
+- `Spgn.StartPoint`: a `SerializableRun` (the game's own save JSON) and the tape record the replay starts at. As a file,
+  `NAME.cairnstart.json` = `{"format": "cairn-start/1", "tape": "TAPE.spgn", "record": N, "source": "...",
+  "save": {...}}`, the tape path relative to the file.
+- The game saves a run only inside the map move into a room (`RunManager.EnterMapPointInternal`): after the old room's
+  exit, before the new room is built. So `record` is the new room's first record, the one after the old room's
+  RoomExit. Loading the save builds that room and raises its entry boundaries, which are those records.
+- `ReplayScript.StartingAt(record)` marks every step before it Discarded (the same role as records a save-and-quit
+  undid) and keeps the rest. Decision numbers and the decision count stay the whole tape's. A record that does not
+  begin a room (an input before the room's entry boundary) is refused.
+- `RunSetup.StartFromSave` loads the run the way the main menu's Continue does (`RunState.FromSerializable`, set-up,
+  `InitializeNetworking`, `NGame.LoadRun`). `SetUpSavedSingleplayer` is not called, because it rewrites the profile's
+  run save to count the reload (`SaveManager.IncrementNumReloads`) and turns saving on. Instead its private steps run
+  with saving off (`SavedRun.SetUp`), so a start never touches `current_run.save`. Each player's unlocks are replaced
+  with the replay's (`RunUnlocks`), whoever made the save.
+- `ReplayController.StartAsync(..., start:)`, and the headless check replays every `*.cairnstart.json` it finds next to
+  the tapes.
+
+### Confirmed in the game (v0.114.0, headless, 2026-12-03)
+
+5GA605Z88E8V (Silent, A1, defeat on floor 2): Spire Mentor's save at the map move into floor 2 (record #10), loaded by
+Playback, replayed clean to the end of the tape:
+- every boundary;
+- all 34 state checksums (`NetFullCombatState`), compared as usual.
+
+The full tape from the start in the same check was also clean: 12.9 s against 4.9 s from the save, with the setup
+included. No `current_run*.save` was written in the environment.
+
+One timing difference was handled: the loaded combat room rolls its first enemy intents before it raises RoomEntered,
+so the room entry's MonsterAi counter is one ahead. The game's own Continue of the same save showed the same thing. The
+first room entry of a loaded start also passes with the state at combat set-up. Inferred cause: with nothing queued from
+the room entry, `CombatManager.StartCombatInternal` doesn't yield before `AfterCreatureAdded`.
+
+Not confirmed yet: a long run. The installed build is v0.114.0, and the only modifier-free v0.114.0 tapes are this one
+and one 1-floor tape. Long runs need Spire Mentor's `SEALED_DECK` modifier (most v0.114.0 tapes) or a Playback build for
+v0.113.1. What could still differ there is listed in mentor-accuracy's README (save export gaps): relic and card props
+(per-instance counters such as Happy Flower's), and saved `max_energy`.
+
+### Co-op (designed, not built)
+
+- The start file and the script change don't depend on the player count: a co-op script started at a record keeps
+  every player's records after it, as now.
+- `RunSetup.StartFromSave` already loads a save with several players: the replay is host (`ReplayHostService`), combat
+  state sync is off as in `StartCoop`, and each player's unlocks go to the save's player with that net ID. A co-op save
+  must carry the tape's net IDs (`save.players[i].net_id`); one that doesn't is refused. Like the tape itself, such a
+  file holds Steam IDs, so it must never be printed or committed.
+- The save point is the same for everyone: the host saves inside the map move, and the move is the host's. The
+  teammates' messages after the start record are delivered as now.
+- What it needs: a co-op save to start from. Either the game's own `current_run_mp.save` written in a co-op test
+  session, which is the quickest test of the Playback side, or a simulator with co-op (Spire Mentor has none).
+- Open question for the co-op replay owners: a teammate message recorded before the start record, delivered after it
+  in the original session. Reward picks can arrive before their reward set (COOP-PLAN risk list). A room's first record
+  is after the room exit, so it is probably clean, but this is unchecked.

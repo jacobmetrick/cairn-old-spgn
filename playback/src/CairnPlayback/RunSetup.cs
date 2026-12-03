@@ -302,6 +302,41 @@ internal static class RunSetup
             player, shouldSave: false, plan.Acts, plan.Modifiers, plan.Seed, plan.GameMode, plan.IsCustom, plan.Ascension);
     }
 
+    /// <summary>
+    /// Loads the run from a save instead of starting it (<see cref="StartPoint"/>), without saving. The steps are the
+    /// main menu's Continue (<c>NMainMenu.OnContinueButtonPressedAsync</c>): <c>RunState.FromSerializable</c>,
+    /// <c>RunManager.SetUpSavedSingleplayer</c>, <c>InitializeNetworking</c>, <c>NGame.LoadRun</c>. In place of
+    /// <c>SetUpSavedSingleplayer</c>, which writes the profile's run save (it counts the reload with
+    /// <c>SaveManager.IncrementNumReloads</c>) and turns saving on, its own steps run with saving off
+    /// (<see cref="SavedRun"/>), so the player's <c>current_run.save</c> is never touched. A co-op plan loads with the
+    /// replay as host (<see cref="ReplayHostService"/>), as <see cref="StartCoop"/> does for a new run.
+    /// <para>Each player's unlocks are the replay's (<see cref="RunUnlocks"/>), not the save's: they decide what can
+    /// be offered, so they must be the recorded run's, whoever wrote the save.</para>
+    /// </summary>
+    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start)
+    {
+        var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
+        if (!read.Success || read.SaveData is not { } save)
+            throw new InvalidDataException($"The start save could not be read: {read.Status} {read.ErrorMessage}");
+        var ids = plan.IsCoop ? plan.PlayerIds.ToList() : new List<ulong> { SingleplayerNetId };
+        if (save.Players.Count != ids.Count)
+            throw new InvalidDataException($"The start save has {save.Players.Count} player(s), the recording {ids.Count}.");
+        for (int i = 0; i < save.Players.Count; i++)
+        {
+            int slot = plan.IsCoop ? ids.IndexOf(save.Players[i].NetId) : 0;
+            if (slot < 0) throw new InvalidDataException($"The start save's player {i + 1} is not one of the recording's players.");
+            save.Players[i].UnlockState = plan.PlayerUnlocks[slot].ToSerializable();
+        }
+        var state = RunState.FromSerializable(save);
+        MegaCrit.Sts2.Core.Multiplayer.Game.INetGameService service = plan.IsCoop
+            ? new ReplayHostService(plan.LocalPlayerId)
+            : new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
+        SavedRun.SetUp(state, save, service, disableCombatStateSync: plan.IsCoop);
+        NGame.Instance!.ReactionContainer.InitializeNetworking(service);
+        await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
+        return state;
+    }
+
     private static readonly System.Reflection.MethodInfo? StartRunMethod =
         typeof(NGame).GetMethod("StartRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 

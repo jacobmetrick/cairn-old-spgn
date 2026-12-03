@@ -72,7 +72,7 @@ internal static class GameFacts
                 ModifierProps = state.Modifiers.Select(ModifierProps).ToList(),
                 Daily = RunManager.Instance.DailyTime.HasValue,
                 PlayerCount = state.Players.Count,
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
                 // v0.111 has no separate flag: custom runs are GameMode.Custom (3).
                 IsCustom = state.GameMode == GameMode.Custom,
 #else

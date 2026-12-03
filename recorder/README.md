@@ -36,6 +36,26 @@ dotnet test tests/CairnRecorder.Tests -c Release
 ```
 Tests that compare against real tapes read `tapes/` at the repository root (git-ignored); copy tapes there.
 
+### Game versions
+`GameVersions.props` lists the game builds the mod compiles for, oldest first, as major.minor
+(`<Sts2GameVersions>0.111;0.113</Sts2GameVersions>`). A build is listed only when the game changed something the
+recorder has to handle; v0.114 changed nothing, so it builds as `v0113`. The project and `build.ps1` read this list;
+nothing else names the versions.
+- `GameTarget` is the version without its dot (`v0111`, `v0113`). It defaults to the newest entry; any other value fails
+  the build. `build.ps1` also checks the game at `-GamePath`: the target must be the newest entry at or below its version.
+- Building for a target defines one flag per listed build up to and including it: `v0113` defines `STS2_0111_OR_LATER`
+  and `STS2_0113_OR_LATER`; `v0111` defines only `STS2_0111_OR_LATER`.
+- Code for something a build introduced goes under that build's flag, `#if STS2_0113_OR_LATER`, and the older fallback
+  under `#else` or `#if !STS2_0113_OR_LATER`. The flag stays on for every later build, so later versions need no edits.
+- The newest target builds into `bin/Release` and packages `content/CairnRecorder`, whose manifest `min_game_version`
+  must be that version (`build.ps1` checks). Older targets build into `bin/Release-vMMMM` and get a generated
+  `content/CairnRecorder-vMMMM` with `min_game_version` set to that version.
+
+To add a game build, for example 0.115: append it (`0.111;0.113;0.115`), set `min_game_version` in
+`content/CairnRecorder/CairnRecorder.json` to `0.115.0`, and put what 0.115 changed under `#if STS2_0115_OR_LATER`.
+The previous newest build becomes `-GameTarget v0113`, built against a copy of that game. `AuditedGameVersions`
+(`src/SpgnWriter/TapeRecords.cs`) lists the exact game versions checked, separately.
+
 ## Comparing two tapes of the same run
 `tools/spgn-diff` compares, for example, Spirebird's tape and this recorder's tape of one run:
 ```powershell

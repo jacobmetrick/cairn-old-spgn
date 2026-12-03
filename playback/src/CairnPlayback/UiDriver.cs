@@ -600,7 +600,7 @@ internal static class UiDriver
 
     private static MerchantEntry? RecordedSlot(MerchantInventory inv, ShopBuyRecord buy)
     {
-#if !STS2_V0111 // MerchantEntry.Id is new in v0.114; v0.111 matches by slot below
+#if STS2_0114_OR_LATER // MerchantEntry.Id is new in v0.114; v0.111 matches by slot below
         if (buy.EntryId is { } id && inv.AllEntries.FirstOrDefault(e => e.Id == id) is { } byId) return byId;
 #endif
         IReadOnlyList<MerchantEntry> list = buy.EntryKind switch
@@ -755,7 +755,7 @@ internal static class UiDriver
     internal static MerchantEntry? FindEntry(MerchantInventory inv, ShopBuyRecord buy)
     {
         // A tape translated from a Spire Codex journal names the entry, which also tells a colorless card from a character card.
-#if !STS2_V0111 // MerchantEntry.Id is new in v0.114; v0.111 matches by slot below
+#if STS2_0114_OR_LATER // MerchantEntry.Id is new in v0.114; v0.111 matches by slot below
         if (buy.EntryId is { } id && inv.AllEntries.FirstOrDefault(e => e.Id == id && e.IsStocked && (buy.Model == null || ModelOf(e) == buy.Model)) is { } byId)
             return byId;
 #endif

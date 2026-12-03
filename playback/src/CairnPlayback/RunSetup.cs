@@ -298,7 +298,7 @@ internal static class RunSetup
     {
         if (plan.IsCoop) return StartCoop(plan);
         var player = Player.CreateForNewRun(plan.Character, plan.PlayerUnlocks[0], SingleplayerNetId);
-#if STS2_V0111
+#if !STS2_0114_OR_LATER
         // v0.111's StartNewSingleplayerRun makes the player itself, with the profile's unlocks. Its steps, with the
         // player the plan made (the tape's unlocks).
         return StartSingleplayerV0111(plan, player);
@@ -308,7 +308,7 @@ internal static class RunSetup
 #endif
     }
 
-#if STS2_V0111
+#if !STS2_0114_OR_LATER
     private static async Task<RunState> StartSingleplayerV0111(RunPlan plan, Player player)
     {
         var state = GameBuild.CreateRunState(new[] { player }, plan.Acts, plan.Modifiers, plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);

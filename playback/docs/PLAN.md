@@ -46,7 +46,7 @@ Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder ta
 - Install the old build in a separate folder, never over the live install. Steam must not update it: run it outside the Steam library or with offline mode.
 
 ### Making the mod run on it (v0.111 build done, 2026-12-02)
-- `build.ps1 -GameTarget v0111 -GamePath <v0.111.0 copy>` builds a separate DLL (`STS2_V0111`, own bin/obj, package
+- `build.ps1 -GameTarget v0111 -GamePath <v0.111.0 copy>` builds a separate DLL (flag `STS2_0111_OR_LATER` only, no `STS2_0114_OR_LATER`; own bin/obj, package
   `content/CairnPlayback-v0111`). Every per-version call is in `src/CairnPlayback/GameBuild.cs`. At load the mod
   compares its target with `release_info.json`'s version (major.minor) and patches nothing on another build.
 - Confirmed from the decompiled v0.111.0 `sts2.dll` (and fixed through `GameBuild`): no `MerchantSynchronizer`

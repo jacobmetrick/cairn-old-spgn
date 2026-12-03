@@ -28,7 +28,7 @@ public class GameDecodingTests
         }
     }
 
-#if !STS2_V0111 // Recorded on v0.114: the v0.111 build has older action layouts.
+#if STS2_0114_OR_LATER // Recorded on v0.114: the v0.111 build has older action layouts.
     /// <summary>Tapes recorded on the installed build (v0.114.0, by SpgnRecorder) decode with no fallback.</summary>
     [TapeFact("9LJM56441HVB", "N5WQALPVD6BR")]
     public void CurrentBuildTapesDecode()
@@ -57,7 +57,7 @@ public class GameDecodingTests
         var picks = actions.Where(a => a.Record.TypeName == nameof(NetPickRelicAction)).ToList();
         Assert.Equal(4, picks.Count);
         Assert.All(picks, p => Assert.True(p.Ok, p.Error));
-#if !STS2_V0111
+#if STS2_0114_OR_LATER
         // v0.111 has no round index.
         Assert.All(picks, p => Assert.Equal(0, ((NetPickRelicAction)p.Action!).roundIndex));
 #endif

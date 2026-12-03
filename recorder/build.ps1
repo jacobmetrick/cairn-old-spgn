@@ -7,6 +7,24 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'src\CairnRecorder\CairnRecorder.csproj'
+
+# The target must match the game being compiled against: v0111 against the default (current Steam) install
+# fails with CS0117 on members that only exist in v0.111. The game's release_info.json names its version.
+$releaseInfo = Join-Path $GamePath 'release_info.json'
+if (Test-Path $releaseInfo) {
+    $gameVersion = (Get-Content $releaseInfo -Raw | ConvertFrom-Json).version
+    $isV0111 = $gameVersion -like 'v0.111.*'
+    if ($GameTarget -eq 'v0111' -and -not $isV0111) {
+        throw "GameTarget v0111 needs a v0.111 game, but '$GamePath' is $gameVersion. Pass -GamePath with a v0.111.0 copy."
+    }
+    if ($GameTarget -eq 'v0113' -and $isV0111) {
+        throw "'$GamePath' is $gameVersion. Pass -GameTarget v0111 to build for it."
+    }
+    Write-Host "Building for $GameTarget against game $gameVersion."
+} else {
+    Write-Warning "No release_info.json in '$GamePath'; cannot check that the game matches GameTarget $GameTarget."
+}
+
 dotnet build $project -c Release "-p:Sts2Path=$GamePath" "-p:GameTarget=$GameTarget"
 if ($LASTEXITCODE -ne 0) { throw 'Mod build failed.' }
 

@@ -21,6 +21,7 @@ The game has no undo, so going back means restoring an earlier state and replayi
 3. **Back across rooms.** Same, starting from the previous room's checkpoint.
 4. **Cursor bookkeeping.** `ReplayController` keeps all position state in plain fields (`Cursor`, `_consumedBoundaries`, `_observedActionCursor`, `_snapshots`, `_preExecuted`). A checkpoint copies them, and restoring sets them back. The script and the decoded payloads never change, so restoring is cheap.
 5. **Combat-only shortcut (optional).** Inside a combat, the game's own `CombatReplay` path (`RunManager.SetUpReplay`, `NetReplayGameService`) can replay from a room snapshot without UI clicks. That is the same mechanism FasterSL uses to rewind a turn.
+   The Rewind mod (Nexus 211, v0.26.21) rewinds turns this way too, but without `SetUpReplay`. It loads the room-entry save as a normal single-player run, then re-enqueues the recorded `GameAction`s. See section 4 and `C:\Users\jacob\Development\mod-research\rewind\FINDINGS.md`.
 
 ### Risks
 - **Inferred:** loading a snapshot through `SetUpSavedSingleplayer` calls `SaveManager.IncrementNumReloads`. That touches the profile's save bookkeeping. The replay must use a path that skips it: call `InitializeShared` and `InitializeSavedRun` via reflection, or patch `IncrementNumReloads` while a replay is active.
@@ -173,6 +174,17 @@ Inferred: a check is bound by the work done in each frame (game logic, the repla
 by game time, which is why x10 was no faster than x4. UndoAndRedo's x25 replays one fight from a saved room with
 `NonInteractiveMode`, so it does far less work per replayed action. Not yet known: what fills a 17 ms frame with no
 rendering; a CPU profile of a check (for example `dotnet-trace`) would show it.
+
+The Rewind mod and its co-op companion QuickLink (Nexus 211 and 280, decompiled 2026-12-02) are described in
+`C:\Users\jacob\Development\mod-research\rewind\FINDINGS.md`, which ends with ideas for this replayer. In short:
+- Rewind rebuilds the room from its entry save and replays this combat's actions up to the target turn. It never
+  replays the run from its start.
+- It uses no `NonInteractiveMode` and no Instant fast mode, and keeps game time at 5 to 10x.
+- About eight Harmony patches skip animations during its replay. Instant mode here already covers its
+  `Cmd.CustomScaledWait` stub, and card trails are already off. Not taken yet: `skipCardPileVisuals` forced on
+  `CardCmd.AutoPlay` and `CardModel.OnPlayWrapper`, `AddDuringManualCardPlay` snapped, and `AnimMultiCardPlay` and
+  the power-card fly effect stubbed.
+- It checks no checksum.
 
 ## 5. Checking every v0.114 tape (0.9.12 to 0.9.15, 2026-12-02)
 

@@ -11,9 +11,9 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.3.0` (E12 added); `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props` |
-| Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs` |
+| Producer version | `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`) |
+| Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
 
@@ -49,6 +49,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
 | E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
 | E13 | preamble keys **30**, **31**, header keys **130**, **131**, session key **30**, E11 key 21 key **7** | preamble, header, Session | each mod's build and a summary of its Harmony patches (part A; kind 14 and boundary key 30 are reserved for mod state, not built yet) | has each mod's ID and version only, not its build |
+| E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -544,6 +545,119 @@ loaded mod.
 
 **Without it.** A reader has each mod's ID and version (header key 3) but cannot tell two builds of the same version
 apart, nor which mods patch gameplay code.
+## E14. Dev console commands: record kind 15, preamble and session key 32, header key 132
+
+E13 is the number of the mod-declared data proposal (branch `claude/cranky-bartik-d03783`, `design/mod-declared-data.md`),
+which asks for kind 14 and keys 30, 31, 130 and 131. E14 uses none of them.
+
+**What.** Each command the game's dev console runs becomes one record, written before the command's effects, so a
+replayer can run it at the same point. The preamble and each session record say whether the full console was on and
+whether the run was already marked as having used a debug command; the header sums up the whole tape, so a tool can
+label a run without reading its body. **[source]** Cairn Recorder 0.4.0, branch `claude/console-commands`. That branch starts from 0.2.2, without E12 (0.3.0, a separate branch); the two touch different keys and merge in either order.
+
+**Why.** A run where someone typed `gold 999` or `relic …` either diverges on replay or, read without the command,
+looks like a clean run. Before E14 nothing on a Cairn tape showed it.
+
+### How the game runs a command (v0.114.0, from the decompile)
+
+- The private `DevConsole.ProcessCommand(Player, string cmdName, string[] args)` runs every command. It drops blank
+  arguments, matches the name case-insensitively, answers `help` itself, and runs the command's `Process`. Two public
+  paths reach it: a typed line (`ProcessCommand(string)`, split on spaces, the player is the local one) and a line
+  received for a player (`ProcessNetCommand(Player, string)`). `clear` and `exit` are handled by the console window
+  and never reach it.
+- Each command has `IsNetworked` and `DebugOnly`. In a real multiplayer run a typed command with `IsNetworked` is not
+  run at once: the game enqueues a `ConsoleCmdGameAction(player, line, inCombat)` (net form
+  `NetConsoleCmdGameAction {cmd, inCombat}`), which every peer runs through the action queue by calling
+  `ProcessNetCommand` for the issuing player. In single player, and for commands without `IsNetworked`, the command
+  runs at once, on the typing player's machine only.
+- **Which commands change the run:** exactly those with `IsNetworked` (act, afflict, ancient, block, card, damage, die,
+  draw, enchant, energy, event, fight, godmode, gold, heal, kill, potion, power, relic, remove_card, room, stars,
+  travel, upgrade, win). The rest act on the machine, not the run: the profile (`unlock`, `achievement`,
+  `unsee-popup`), Steam (`cloud` deletes cloud saves, `leaderboard` uploads scores), settings (`instant`) and the UI or
+  logs.
+- **RNG.** Read in the command files only: `act` generates its rooms from `Rng.UpFront`, a run stream that replaying
+  the command through the game reproduces; `fight` without a seed argument seeds its encounter from
+  `Rng.CreateChaoticSeed()`, which cannot be reproduced. **[inferred]** Commands that add cards, relics, potions or
+  powers may use run RNG through the hooks those items trigger, as the same items do in normal play.
+- **What enables the commands.** Only `cloud`, `getlogs`, `log` and `open` are not `DebugOnly`. The others are
+  available when the game runs modded (`ModManager.IsRunningModded()`), on a development branch, or with the setting
+  `SettingsSave.FullConsole`. A Cairn tape is always recorded with a mod loaded, so every command was available
+  whatever key 32.1 says; the setting records what the player chose.
+- **The game's own flag.** Running a `DebugOnly` command calls `RunState.ExtraFields.MarkDebugToolUsed()`. The flag
+  (`UsedDebugCommand`) is kept in the run save, so it survives a save and quit.
+
+### Record kind 15: ConsoleCommand
+
+| Key | Type | Meaning |
+|---|---|---|
+| 2 | tstr | The command name as typed. |
+| 3 | array of tstr | The arguments, blanks removed, as the command receives them. Absent when there are none. |
+| 4 | uint | The issuing player's net ID. Absent when the game passed no player. |
+| 5 | uint | The game action ID (E4) of the `ConsoleCmdGameAction` that ran the command. Co-op only; absent when the command ran directly. |
+| 6 | bool | The command's `IsNetworked`. **True means the command changes the run.** |
+| 7 | bool | The command's `DebugOnly`. |
+
+Keys 6 and 7 are both absent when the game has no command of that name (a typo, or `help`): such a record changed
+nothing. The record's anchor is the next anchor, like any input. In co-op the action record (kind 1) of the
+`ConsoleCmdGameAction` comes first, when the action starts; the command record follows when the action runs the
+command, with key 5 naming it; every peer's tape gets both, whoever typed the command. **[source]**
+
+**Replaying.** Joining the name and arguments with single spaces gives back a line that the game splits into the same
+command and arguments. A replayer:
+
+- MUST run a record with key 6 true and no key 5 at its place in the record order, once the game has finished the
+  actions of the records before it (the console runs a command at once, outside the action queue), for the player in key 4, through
+  the game's own console path (`ProcessNetCommand(Player, line)` in v0.114.0), and wait for the command's task;
+- MUST NOT run a record with key 5: its action record is the input, and running both would apply the command twice;
+- MUST NOT run a record with key 6 false or absent: those commands act on the replaying machine (they could unlock its
+  profile, upload scores or delete its cloud saves) and do not change the run;
+- SHOULD show every record to the viewer, run or not.
+
+A record between a room's entry and a later save and quit is undone by the reload like any other input (core 6.5, Session).
+
+### Preamble key 32, session key 32
+
+A map: key 1 = `SettingsSave.FullConsole` (bool), key 2 = the run's `ExtraFields.UsedDebugCommand` (bool). Either is
+absent when the recorder could not read it; the key is absent when neither could be read. The session record's key 2
+shows a flag set in a session nobody recorded. **[source]**
+
+### Header key 132
+
+A map, written by recorders that write preamble key 32 or saw a command: key 1 = preamble key 32.1; key 2 = the debug
+flag, true when preamble key 32.2 or any session key 32.2 is true or any kind-15 record has key 7 true; key 3 = the
+number of kind-15 records; key 4 = how many of them have key 6 true. All four are computed from the records, so a
+tape finalized from a journal after a crash has the same header. **[source]** **[tests]**
+
+**A tape used the console when key 132.3 > 0 or key 132.2 is true. The console changed the run when key 132.4 > 0**,
+or when key 132.2 is true for a command the tape did not record. A tape without key 132 comes from a recorder before
+E14 and says nothing either way.
+
+### Size
+
+A command record is 30–40 bytes (most of it the 8-byte net ID and the anchor; E12 keys add a few more). Preamble key
+32 and header key 132 add about 12 bytes to every tape. A run without console use pays only those. **[source]**
+(counted from the encoding, not measured on a played run).
+
+### Without it
+
+A reader skips kind 15 as an unknown kind (core 9.1) and ignores preamble, session and header keys 32 and 132 (core
+9.2). It reads the rest of the run, but a replay of a tape with run-changing commands diverges at the first one, and
+the tape reads as a clean run.
+
+### Test vector
+
+`vectors/cairn-console.spgn`: single player, Cairn 0.4.0. Preamble key 32 = {1: false, 2: false}. In an event room on
+floor 1: `gold 99` (keys 6 and 7 true), `unlock all` (6 false, 7 true), `log Generic Debug` (both false), `gld 5`
+(no keys 6 and 7). The room exit's state anchor has 198 gold, 99 more than at the room entry. Header key 132 =
+{1: false, 2: true, 3: 4, 4: 1}. A conforming reader MUST read 9 records with a valid CRC, find exactly one command
+to run (record 4, `gold 99`, player 1), and label the tape as having used the console.
+
+**Seen in the game** (2026-12-03, v0.114.0, Cairn Recorder 0.4.0, single player, seed SAVFMT3ADC5Z, a defeat on floor 7): 11
+commands typed in a played run (gold, relic, potion, log, a typo, card to hand, energy, draw, card to deck, heal, gold)
+were all recorded with the keys above; header key 132 = {1: false, 2: true, 3: 11, 4: 9}. Cairn Playback 0.9.18 replayed
+the tape headless with no divergence (70/70 steps, every boundary and state checksum), running the 9 run-changing
+commands and showing the other 2. A first try that ran `draw 1` without waiting for the previous card play to finish
+diverged at that play's state checksum, hence the waiting rule above. **Not yet seen:** a co-op command record (key 5).
 
 ---
 
@@ -581,3 +695,8 @@ applied to each modifier, before the run-history file is consulted. E7 and E8 ar
 no reader support: a branched tape replays as an ordinary run. E12 is not read by Cairn Playback yet; the shared
 reader library (`src/Spgn/TapeTiming.cs` in Cairn Recorder, to be copied to Cairn Playback) exposes each record's time,
 segment, think time, pauses, lag and game speed, and reads the keys only on Cairn tapes.
+
+E14 is read on Cairn Playback branch `claude/console-commands` (0.9.18): kind 15 only on Cairn tapes; a record with
+key 6 true and no key 5 is an input, run through `DevConsole.ProcessNetCommand` for the player in key 4; every other
+kind-15 record is logged at its step and not run; the replay log opens with a note when header key 132 shows console
+use.

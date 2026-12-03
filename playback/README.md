@@ -82,7 +82,9 @@ run at its place through the game's own console, `DevConsole.ProcessNetCommand(p
 player; a refused or failing command is a divergence. Other commands (unlock, achievement, cloud, leaderboard, log, …)
 act on the machine, not the run, and are never run: the log shows them as "not replayed". In co-op the
 `ConsoleCmdGameAction` record replays the command and the console record is only shown. When the tape's header says
-the run used the console, the log opens with a note. Checked with the spgn-spec vector `cairn-console`.
+the run used the console, the log opens with a note. A command waits until the game has finished the queued actions
+of earlier records, because the console runs it at once. Checked with the spgn-spec vector `cairn-console`, and in the
+game (2026-12-03, headless): a played v0.114.0 run with 11 commands (SAVFMT3ADC5Z) replays with no divergence, 70/70.
 
 **Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and
 before the resume were undone in the real run, so the replay skips them and carries on without reloading.

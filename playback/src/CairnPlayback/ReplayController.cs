@@ -1455,7 +1455,7 @@ internal sealed class ReplayController
         while (!_stopped && Time.GetTicksMsec() < until) await NextFrameAsync();
     }
 
-    private async Task NextFrameAsync()
+    internal async Task NextFrameAsync()
     {
         _wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tree = (SceneTree)Engine.GetMainLoop();

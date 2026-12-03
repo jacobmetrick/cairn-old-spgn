@@ -43,6 +43,21 @@ internal static class ConsoleReplay
             c.Diverge(step, "console", $"the game's dev console is not available; cannot run `{record.Line}`");
             return false;
         }
+        // The console runs a command at once, outside the action queue, while replayed inputs go through the queue.
+        // The player typed the command after the earlier records had happened, so wait until the game has finished
+        // them: an idle executor on two frames in a row (it is idle for a moment between queued actions). Without
+        // this, `draw 1` right after a card play drew before the play's state checksum (SAVFMT3ADC5Z, record #26).
+        c.SetWaiting($"Waiting until the game is idle to run console `{record.Line}`");
+        for (int idleFrames = 0; idleFrames < 2;)
+        {
+            if (!await c.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 30))
+            {
+                c.Diverge(step, "console", $"the game stayed busy; cannot run `{record.Line}`");
+                return false;
+            }
+            await c.NextFrameAsync();
+            idleFrames = RunManager.Instance.ActionExecutor.IsRunning ? 0 : idleFrames + 1;
+        }
         c.Log.Line($"#{step.Record.Index} step {step.Number}: console `{record.Line}`");
         object? result;
         try { result = method.Invoke(console, new object?[] { player, record.Line }); }

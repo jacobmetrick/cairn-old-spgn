@@ -75,7 +75,7 @@ public class CoopTapeTests
         // Turn starts carry no state for anyone, by design.
         Assert.All(tape.Records.OfType<BoundaryRecord>().Where(b => b.Type == BoundaryType.TurnStart), b => Assert.Null(b.PlayerStates));
     }
-#if !STS2_V0111 // These co-op tapes were recorded on v0.113/v0.114; the v0.111 build has other message types.
+#if STS2_0114_OR_LATER // These co-op tapes were recorded on v0.113/v0.114; the v0.111 build has other message types.
 
     /// <summary>Actions, choices and teammates' messages decode with the installed game's own types and serializers.</summary>
     [CoopTapeTheory]

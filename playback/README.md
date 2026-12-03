@@ -180,6 +180,25 @@ journal `tapes/SEED-START.jsonl` and its `.spgn` tape (v8: YZG7Z1T6S8HN, 5N4GN1N
 9LJM56441HVB, G07J6XLRCB8N). `EveryPairedV9JournalMatchesItsTape` checks input counts for every single-player v9
 journal in `tapes/` that has its tape beside it. The v0.114 decoding test needs the 9LJM56441HVB and N5WQALPVD6BR tapes.
 
+### Game versions
+`GameVersions.props` lists the game builds the mod compiles for, oldest first, as major.minor
+(`<Sts2GameVersions>0.111;0.114</Sts2GameVersions>`). A build is listed only when the game changed something the mod has
+to handle. Both projects and `build.ps1` read this list; nothing else names the versions.
+- `GameTarget` is the version without its dot (`v0111`, `v0114`). It defaults to the newest entry; any other value fails
+  the build.
+- Building for a target defines one flag per listed build up to and including it: `v0114` defines `STS2_0111_OR_LATER`
+  and `STS2_0114_OR_LATER`; `v0111` defines only `STS2_0111_OR_LATER`.
+- Code for something a build introduced goes under that build's flag, `#if STS2_0114_OR_LATER`, and the older fallback
+  under `#else` or `#if !STS2_0114_OR_LATER`. The flag stays on for every later build, so later versions need no edits.
+- `GameBuild.Target` (the major.minor the DLL accepts at load) comes from the target, as assembly metadata.
+- The newest target builds into `bin/Release` and packages `content/CairnPlayback`, whose manifest `min_game_version`
+  must be that version (`build.ps1` checks). Older targets build into `bin/Release-vMMMM` and get a generated
+  `content/CairnPlayback-vMMMM` with `min_game_version` set to that version.
+
+To add a game build, for example 0.115: append it (`0.111;0.114;0.115`), set `min_game_version` in
+`content/CairnPlayback/CairnPlayback.json` to `0.115.0`, and put what 0.115 changed under `#if STS2_0115_OR_LATER`.
+The previous newest build becomes `-GameTarget v0114`, built against a copy of that game.
+
 ## Layout
 - `src/Spgn`: standalone tape reader (no game dependency): container, CBOR, typed records, net-ID table, deck CRC, replay script.
   `src/Spgn/Codex`: Spire Codex journal reader and script builder.

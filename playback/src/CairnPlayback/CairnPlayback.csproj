@@ -9,18 +9,10 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
-    <!-- Game build to compile against: v0114 (default) or v0111. Each target has its own bin and obj folders. The
-         per-version code lives in GameBuild.cs. -->
-    <GameTarget Condition="'$(GameTarget)' == ''">v0114</GameTarget>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(GameTarget)' == 'v0111'">
-    <DefineConstants>$(DefineConstants);STS2_V0111</DefineConstants>
-    <OutputPath>bin\$(Configuration)-v0111\</OutputPath>
-    <IntermediateOutputPath>obj\$(Configuration)-v0111\</IntermediateOutputPath>
-  </PropertyGroup>
-  <Target Name="CheckGameTarget" BeforeTargets="ResolveReferences">
-    <Error Condition="'$(GameTarget)' != 'v0114' And '$(GameTarget)' != 'v0111'" Text="GameTarget must be v0114 or v0111." />
-  </Target>
+  <!-- Game build to compile against (GameTarget, default the newest) and its STS2_*_OR_LATER flags. Older targets get
+       their own bin and obj folders. The per-version code lives in GameBuild.cs. -->
+  <Import Project="../../GameVersions.props" />
   <ItemGroup>
     <!-- The reader library is compiled into the mod so the game loads a single DLL. -->
     <Compile Include="../Spgn/**/*.cs" Exclude="../Spgn/bin/**;../Spgn/obj/**" LinkBase="Spgn" />

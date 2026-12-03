@@ -47,6 +47,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E9 | header key **120**, preamble key **20**, session key **20** | header, preamble, Session | each player's own unlocks | has only the merged unlocks of keys 104–106 (core 4.5) |
 | E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
+| E13 | preamble keys **30**, **31**, header keys **130**, **131**, session key **30**, E11 key 21 key **7** | preamble, header, Session | each mod's build and a summary of its Harmony patches (part A; kind 14 and boundary key 30 are reserved for mod state, not built yet) | has each mod's ID and version only, not its build |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -324,6 +325,64 @@ pending context (an open card reward, removal or shop purchase), so a claim comp
 RewardClaim or ShopBuy record.
 
 **Without it.** A reader sees an ordinary run. That is correct for replaying: the records are one consistent run.
+
+---
+
+## E13. Mod builds: preamble keys 30, 31, header keys 130, 131, session key 30
+
+E13 is "mod builds and mod state" ([`../../design/mod-declared-data.md`](../../design/mod-declared-data.md)). Part A,
+the inventory, is built and described here. Record kind **14** (ModState) and boundary key **30** (mod state digest)
+are reserved for parts B–D and are not written yet. Numbers were checked against E12 (keys 22–28, no record kind) and
+E14 (kind 15, key 32, header key 132), which use none of them.
+
+**What.** Preamble key **30** (the header copies it to key **130**): an array in the order of preamble key 4 (the
+loaded mods), entry *i* describing mod *i*. Header key 3 is not used for the order, since producers append metadata
+entries to it (core 4.0.1).
+
+| Key | Type | Content |
+|---|---|---|
+| 1 | uint | Source, the game's `ModSource`: 1 = `mods` folder, 2 = Steam Workshop (0 = unknown). |
+| 2 | uint | *opt* Workshop item ID (Workshop mods only). |
+| 3 | bool | *opt*, present only when `false`: the manifest's `affects_gameplay`. |
+| 4 | bytes (16) | *opt* First 16 bytes of SHA-256 of `<id>.dll`, the file the game loaded. Absent when the manifest has no DLL. |
+| 5 | bytes (16) | *opt* The same for `<id>.pck`. |
+| 6 | uint | *opt* Registered assemblies (`Mod.assemblies`) with no file in the mod's folder, e.g. generated at run time; present when above 0. |
+| 7 | `[uint, uint, bytes (8)]` | *opt* Patch summary: methods the mod patches with Harmony, how many of them are outside UI code, digest. Absent when it patches none. |
+| 8 | array of bytes (16) | *opt* Hashes of other DLLs loaded from inside the mod's folder, sorted bytewise. |
+
+- **Patch attribution.** Every Harmony patch (`Harmony.GetAllPatchedMethods`, `GetPatchInfo`) belongs to the mod
+  whose assembly declares the patch method: one of the mod's registered assemblies, an assembly loaded from a file
+  inside the mod's folder, or else the game's `AssemblyInfo.ModForType`. Harmony owner IDs are free-form and are not
+  used for mods.
+- **Digest.** One line per patch: `<declaring type full name>.<method name>(<parameter type full names joined by
+  ",">)` + tab + `prefix`, `postfix`, `transpiler` or `finalizer`. The lines are sorted by ordinal comparison, joined
+  with `\n`, encoded as UTF-8; the digest is the first 8 bytes of their SHA-256. A method counts once per mod.
+- **UI code** (the second count): methods declared in `MegaCrit.Sts2.Core.Nodes`, `MegaCrit.Sts2.Core.Audio`,
+  `MegaCrit.Sts2.Core.Animation`, `MegaCrit.Sts2.Core.Bindings.MegaSpine`, `MegaCrit.Sts2.Core.Localization`,
+  `MegaCrit.Nodes`, `Godot` or their sub-namespaces, or in a namespace containing "vfx" (any case). A heuristic.
+- **Preamble key 31** (header key **131**): patches whose patch method belongs to no loaded mod, grouped by Harmony
+  owner ID and sorted by it: `[[owner, methods, outside UI, digest], …]`. Absent when there are none.
+- **Session key 30:** the resumed game's inventory, only when it differs from the preamble's (a mod updated, added or
+  removed between sessions). **E11 key 21 key 7:** the live game's inventory on a branched tape, only when it differs
+  from the copied preamble's key 30 (a source without key 30 counts as different).
+- **Run end:** if a mod's or unattributed owner's patch summary differs from the one at the session's start, the
+  recorder writes a Fault record before the run-end boundary naming them (owners as `harmony:<id>`). Like any fault it
+  marks the tape incomplete.
+- **When:** files are hashed once per game launch, off the game thread, once the game has loaded every mod; patches are
+  summarized at run start, resume and branch. No folder paths are written. **[source]**, **[tests]**
+
+**Why.** The version string is whatever the author typed and local builds often keep it, so the hash names the exact
+build. ARAM: Mayhem's `<id>.dll` is a loader that loads its real code from a variant DLL in its folder, which key 8
+pins. The patch summary says what the code did to the game in this session: the same build patches differently
+depending on its config and the other mods present, and the non-UI count is a zero-work signal of which mods change
+gameplay, better than the self-declared `affects_gameplay`. Key 31 catches code that patches the game without being a
+loaded mod.
+
+**Not yet seen in the game:** a tape with key 30. **[inferred]**: the hashing finishes long before the first run starts
+(the recorder waits at most two seconds and hashes what is left itself).
+
+**Without it.** A reader has each mod's ID and version (header key 3) but cannot tell two builds of the same version
+apart, nor which mods patch gameplay code.
 
 ---
 

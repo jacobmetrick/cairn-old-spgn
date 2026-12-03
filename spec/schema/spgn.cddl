@@ -31,6 +31,8 @@ spgn-header = {
   ? 107 => bool,                ; Autoslay
   ? 120 => player-unlocks,      ; cairn: each player's own unlocks
   ? 121 => branch-source,       ; cairn: the replayed tape a branched tape starts with
+  ? 130 => mod-inventory,       ; cairn E13: each loaded mod's build, preamble key 4 order
+  ? 131 => unattributed-patches, ; cairn E13: Harmony patches no loaded mod owns
   * int => any
 }
 
@@ -108,6 +110,8 @@ preamble = {
   ? 14 => true,                 ; first-run profile
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks
   ? 21 => branch-source,        ; cairn: as header key 121
+  ? 30 => mod-inventory,        ; cairn E13: as header key 130
+  ? 31 => unattributed-patches, ; cairn E13: as header key 131
   * int => any
 }
 
@@ -177,6 +181,7 @@ session = {
   3 => run-rng,
   4 => player-rng,
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
+  ? 30 => mod-inventory,        ; cairn E13: the resumed game's mods, only when they differ from the preamble's
   * int => any
 }
 
@@ -283,5 +288,24 @@ branch-source = {
   4 => int,                     ; last source record the replayer performed
   5 => tstr,                    ; hand-off reason
   6 => uint,                    ; branch time, Unix seconds
+  ? 7 => mod-inventory,         ; cairn E13: the live game's mods, only when they differ from the copied preamble's
   * int => any
 }
+
+; cairn (E13): each loaded mod's build, in the order of preamble key 4
+mod-inventory = [* mod-build]
+mod-build = {
+  1 => 0 / 1 / 2 / uint,        ; source: unknown / mods folder / Steam Workshop (the game's ModSource)
+  ? 2 => uint,                  ; Workshop item ID
+  ? 3 => false,                 ; affects_gameplay, only when false
+  ? 4 => bstr .size 16,         ; SHA-256 of <id>.dll, first 16 bytes
+  ? 5 => bstr .size 16,         ; SHA-256 of <id>.pck, first 16 bytes
+  ? 6 => uint,                  ; registered assemblies with no file in the mod's folder, when > 0
+  ? 7 => patch-summary,         ; Harmony patches whose patch method the mod declares
+  ? 8 => [+ bstr .size 16],     ; other DLLs loaded from the mod's folder, sorted
+  * int => any
+}
+; patched methods, of them outside UI code, SHA-256/8 of the sorted patch lines (cairn.md E13)
+patch-summary = [methods: uint, non-ui: uint, digest: bstr .size 8]
+; Harmony owner ID, then its patch summary
+unattributed-patches = [+ [owner: tstr, methods: uint, non-ui: uint, digest: bstr .size 8]]

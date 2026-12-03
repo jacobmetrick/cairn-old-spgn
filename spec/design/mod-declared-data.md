@@ -678,7 +678,12 @@ Proposed, all meaningful only on Cairn tapes (core 9.3):
 | key **7** | inside ModState (kind 14): full patch map, only with `record_patch_map` |
 | key **7** | inside E11's preamble key 21 / header key 121 |
 
-**Depends on E12.** E12 (decision timing) is not final. Its draft adds keys 22–27 to every record kind, the preamble
+**Checked 2026-12-03:** E12 is final on spgn-spec branch `claude/decision-timing` (`6126c66`) with keys 22–28 on
+every record and no record kind; E14 (console commands, branch `claude/console-commands`, `a7985f9`) took kind 15,
+preamble and session key 32 and header key 132. None of E13's numbers is taken, so they stand as proposed. Part A
+(inventory) is built and described in `spec/extensions/cairn.md`.
+
+**Depended on E12** (kept for the record). E12 (decision timing) was not final when this was written. Its draft adds keys 22–27 to every record kind, the preamble
 included, and no new record kind. E13 therefore starts its keys at 30 to leave E12 room, and takes kind 14 on the
 assumption that E12 needs no record kind. If E12 takes kind 14, ModState becomes the next free kind; if E12's final
 number is not E12, this extension takes the number after it. Settle both when E12 is final.

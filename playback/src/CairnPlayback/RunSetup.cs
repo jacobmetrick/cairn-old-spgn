@@ -330,7 +330,7 @@ internal static class RunSetup
     /// <para>Each player's unlocks are the replay's (<see cref="RunUnlocks"/>), not the save's: they decide what can
     /// be offered, so they must be the recorded run's, whoever wrote the save.</para>
     /// </summary>
-    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, IEnumerable<Spgn.ChoiceRecord> choicesBefore)
+    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, IEnumerable<Spgn.ChoiceRecord> choicesBefore, Spgn.RunCounters counters)
     {
         var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
         if (!read.Success || read.SaveData is not { } save)
@@ -350,6 +350,7 @@ internal static class RunSetup
             : new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
         SavedRun.SetUp(state, save, service, disableCombatStateSync: plan.IsCoop);
         FastForwardChoiceIds(state, choicesBefore, plan.IsCoop);
+        FastForwardRunCounters(state, counters, plan.IsCoop);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
         return state;
@@ -377,6 +378,31 @@ internal static class RunSetup
             next[slot] = Math.Max(next[slot], c.ChoiceId + 1);
         }
         if (next.Count > 0) RunManager.Instance.PlayerChoiceSynchronizer.FastForwardChoiceIds(next);
+    }
+
+    /// <summary>
+    /// The other ID counters a save doesn't hold (<see cref="Spgn.RunCounters"/>): the next action ID, the next hook
+    /// ID and each player's next reward set ID. All three are in the state checksum; on N5WQALPVD6BR, started from a
+    /// floor-2 save with only the choice IDs set, <c>lastExecutedActionId</c> was the first difference. The game's
+    /// own combat replays set the same three (<c>NMultiplayerTest</c>).
+    /// </summary>
+    private static void FastForwardRunCounters(RunState state, Spgn.RunCounters counters, bool coop)
+    {
+        RunManager.Instance.ActionQueueSet.FastForwardNextActionId(counters.NextActionId);
+        RunManager.Instance.ActionQueueSynchronizer.FastForwardHookId(counters.NextHookId);
+        var next = new List<int>();
+        foreach (var (owner, count) in counters.NextRewardIds)
+        {
+            int slot = 0;
+            if (coop)
+            {
+                if (state.GetPlayer(owner) is not { } player) continue;
+                slot = state.GetPlayerSlotIndex(player);
+            }
+            while (next.Count <= slot) next.Add(0);
+            next[slot] += count;
+        }
+        if (next.Count > 0) RunManager.Instance.RewardsSetSynchronizer.FastForwardRewardIds(next);
     }
 
     private static readonly System.Reflection.MethodInfo? StartRunMethod =

@@ -9,10 +9,12 @@ Status: 0.6.0, built against the installed game (v0.114.0, commit `a7b9a9c0`); i
 earlier builds (v0.111.0 Spirebird tapes, v0.113.1 tapes and journals) still load, and are expected to diverge; the
 replayer shows where. Stepping backwards and loading old builds are planned in [docs/PLAN.md](docs/PLAN.md).
 
-The mod is built against one `sts2.dll`, so it runs on one game build. v0.113.x is not kept: Steam installs only the
-current build, the mod could not be checked against v0.113 any more, and the v0.114 code it uses (the relic pick's round
-index) does not exist there. Per-build differences in *recordings* stay in the reader (for example the v0.113 relic pick
-layout below and the v0.111 game-mode numbering).
+Each DLL is built against one `sts2.dll`, so it runs on one game build. There are two builds: v0.114 (the default) and
+v0.111, for replaying v0.111.0 Spirebird tapes on the build they were recorded on (`build.ps1 -GameTarget v0111`, below).
+The game calls that differ between the two are in `src/CairnPlayback/GameBuild.cs`. At load the mod logs which build it
+was made for; on any other game build it patches nothing and logs why. v0.113.x is not kept: the mod could not be
+checked against v0.113 any more. Per-build differences in *recordings* stay in the reader (for example the v0.113 relic
+pick layout below and the v0.111 game-mode numbering).
 
 ## Using it
 1. Install (below) and start the game.
@@ -149,6 +151,9 @@ the .spgn tape of the same run (captured at set-up) matches the game.
 ```powershell
 .\build.ps1 -Install          # Release build, package in content/CairnPlayback, ZIP in artifacts, install into the game
 dotnet test tests/CairnPlayback.Tests
+# v0.111 build: package in content/CairnPlayback-v0111 (generated), ZIP CairnPlayback-VERSION-v0111.zip
+.\build.ps1 -GamePath 'C:\Games\Slay the Spire 2 v0.111.0' -GameTarget v0111
+dotnet test tests/CairnPlayback.Tests "-p:Sts2Path=C:/Games/Slay the Spire 2 v0.111.0" -p:GameTarget=v0111
 dotnet run --project tools/spgn-info -- <tape.spgn> --summary --records
 dotnet run --project tools/spgn-info -- <journal.jsonl> --records   # a Spire Codex journal as a replay script
 ```

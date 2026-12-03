@@ -124,6 +124,10 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        // Cairn E14: say up front that the run used the dev console; each command is logged at its step.
+        if (script.Tape is { } recorded && ConsoleUse.FromHeader(recorded.Header) is { Used: true } console)
+            controller.Log.Line($"Note: this run used the dev console: {console.Commands} command(s), {console.RunChanging} of them change the run and are replayed" +
+                (console.DebugFlag == true ? "; the game marked the run as debug-tool-used" : "") + ".");
         try
         {
             CoopView.Reset();
@@ -692,6 +696,9 @@ internal sealed class ReplayController
             return await TeammateInputAsync(step);
         switch (step.Role)
         {
+            case StepRole.Info when step.Record is ConsoleCommandRecord command:
+                Log.Line($"#{step.Record.Index} step {step.Number}: {ConsoleReplay.Skipped(command)}");
+                return true;
             case StepRole.Info:
             case StepRole.Discarded:
             case StepRole.ResumeEcho:
@@ -845,6 +852,8 @@ internal sealed class ReplayController
                 return await UiDriver.ClaimRewardAsync(this, step, claim);
             case ShopBuyRecord buy:
                 return await UiDriver.BuyAsync(this, step, buy);
+            case ConsoleCommandRecord command:
+                return await ConsoleReplay.IssueAsync(this, step, command);
             default:
                 Diverge(step, step.Record.Describe(), "the replayer cannot perform this decision yet; do it by hand and press Skip");
                 return false;
@@ -1446,7 +1455,7 @@ internal sealed class ReplayController
         while (!_stopped && Time.GetTicksMsec() < until) await NextFrameAsync();
     }
 
-    private async Task NextFrameAsync()
+    internal async Task NextFrameAsync()
     {
         _wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tree = (SceneTree)Engine.GetMainLoop();

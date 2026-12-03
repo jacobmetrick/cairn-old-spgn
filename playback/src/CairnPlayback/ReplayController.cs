@@ -480,6 +480,7 @@ internal sealed class ReplayController
         _loadedRoomEntered = true;
         _combatBegan = null;
         Observe(BoundaryType.RoomEnter, snapshot);
+        E13Prototype.OnRoomEntered(this); // THROWAWAY E13 prototype
     }
     // The recorders write a combat end at CombatEnded. At normal speed nothing changes between CombatWon and it, but the
     // combat screen rolls the rewards on CombatWon, after its victory animation: with fast mode Instant (a fast-forward)

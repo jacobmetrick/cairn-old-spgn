@@ -53,6 +53,7 @@ internal static class BulkCheck
     /// <summary>Called whenever the main menu is ready: starts a check run once, then the next tape of it.</summary>
     public static void OnMainMenu()
     {
+        if (E13Prototype.OnMainMenu()) return; // THROWAWAY E13 prototype
         if (_queue == null)
         {
             if (_output != null || RequestedPaths() is not { Length: > 0 } paths) return;

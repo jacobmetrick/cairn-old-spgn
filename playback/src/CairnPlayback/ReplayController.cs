@@ -100,7 +100,9 @@ internal sealed class ReplayController
     /// <param name="viewSlot">Co-op tapes: the slot of the player whose view to show (default: the recording player).</param>
     /// <param name="seekFloor">Fast-forward to this floor and pause at its first decision (see <see cref="FastSeek"/>).</param>
     /// <param name="check">Unattended check (<see cref="BulkCheck"/>): fast-forward to the end, stop when stuck.</param>
-    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null, bool check = false)
+    /// <param name="start">Start from this save at this record instead of the beginning of the run (<see cref="StartPoint"/>).</param>
+    public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null, bool check = false,
+        StartPoint? start = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         ReplayScript script;
@@ -115,8 +117,10 @@ internal sealed class ReplayController
         {
             ulong? view = viewSlot is { } slot && slot >= 0 && slot < tape.PlayerIds.Count ? tape.PlayerIds[slot] : null;
             script = ReplayScript.Build(tape, view);
+            if (start != null) script = script.StartingAt(start.Record);
             (actions, choices) = TapeDecoder.DecodeAll(tape);
         }
+        if (start != null && tape == null) throw new NotSupportedException("Only a tape can start from a save.");
         var plan = RunSetup.Plan(script);
         var controller = new ReplayController(tapePath, script, plan, actions, choices);
         if (script.IsCoop && script.Tape is { } coopTape)
@@ -132,7 +136,14 @@ internal sealed class ReplayController
         {
             CoopView.Reset();
             controller.Hook();
-            await RunSetup.Start(plan);
+            if (start != null)
+            {
+                controller.Log.Line($"Starting from a save at record #{start.Record}" + (start.Source is { } by ? $" (made by {by})" : "")
+                    + "; the records before it are not replayed.");
+                await RunSetup.StartFromSave(plan, start,
+                    script.Tape!.Records.OfType<ChoiceRecord>().Where(c => c.Index < start.Record));
+            }
+            else await RunSetup.Start(plan);
             ReplayRun = new WeakReference<RunState>(RunManager.Instance.DebugOnlyGetState()!);
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
@@ -425,8 +436,18 @@ internal sealed class ReplayController
     private void OnCombatSetUp(CombatState _)
     {
         _combatBegan = null;
-        Observe(BoundaryType.CombatStart);
+        _combatSetUp = CaptureNow(nameof(BoundaryType.CombatStart));
+        Observe(BoundaryType.CombatStart, _combatSetUp);
     }
+
+    // A replay started from a save (StartPoint): the loaded combat room rolls its first enemy intents before it raises
+    // RoomEntered, so the room entry's MonsterAi counter is one ahead of the recording's, every other value equal and the
+    // combat start, every turn start and every state checksum after it matching (5GA605Z88E8V floor 2 from Spire Mentor's
+    // save; the game's own Continue of that save showed the same, 2026-12-02). Inferred: with nothing queued from the room
+    // entry, CombatManager.StartCombatInternal does not yield before AfterCreatureAdded. So the first room entry of a
+    // loaded start also passes with the state at combat set-up, before any intent.
+    private StateSnapshot? _combatSetUp;
+    private bool _loadedRoomEntered;
 
     // A combat room raises RoomEntered after it starts the combat's turn loop (CombatRoom.StartCombat). At normal speed
     // the loop then waits 0.5 s before the first turn (CombatManager.StartCombatInternal), so the recorders write the
@@ -445,6 +466,13 @@ internal sealed class ReplayController
             snapshot.Alternative = _combatBegan;
             snapshot.AlternativeNote = "the state when the combat began (the replay's first turn ran before the room-entered event)";
         }
+        if (snapshot != null && Script.StartRecord != null && !_loadedRoomEntered && _combatSetUp != null
+            && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom)
+        {
+            snapshot.Alternative = _combatSetUp;
+            snapshot.AlternativeNote = "the state at combat set-up (a loaded combat room rolls its first intents before the room-entered event)";
+        }
+        _loadedRoomEntered = true;
         _combatBegan = null;
         Observe(BoundaryType.RoomEnter, snapshot);
     }

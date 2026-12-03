@@ -35,6 +35,7 @@ internal sealed class ChecksumCheck
     {
         _replay = replay;
         _journal = script.Tape?.Journal != null;
+        _loadedStart = script.StartRecord != null;
         // Up to the first resume only. A resumed game reloads its save and rebuilds the room, while the replay never
         // reloads: after that, checksums of a combat differ although every boundary still matches (in the game, first
         // seen on 0HMKWXD21573 and GF3JAA623YPV, both at the first turn of the fight after a resume). Inferred: the
@@ -50,6 +51,13 @@ internal sealed class ChecksumCheck
     }
 
     private bool _afterResume;
+
+    /// <summary>
+    /// The replay started from a loaded save (<see cref="ReplayScript.StartRecord"/>). Unlike after a resume, its
+    /// checksums are compared as usual: on 5GA605Z88E8V, started from Spire Mentor's floor-2 save, all 34 matched the
+    /// recording (2026-12-03), so the bookkeeping a resume restarts is not in the way here.
+    /// </summary>
+    private readonly bool _loadedStart;
     private readonly bool _journal;
 
     /// <summary>Recorded checksums after the tape's first resume, which are not compared.</summary>
@@ -96,5 +104,6 @@ internal sealed class ChecksumCheck
         $"State checksums: {Compared} of {_expected.Count} recorded compared, {Differing} differ"
         + (SkippedRecorded > 0 ? $", {SkippedRecorded} recorded ones not produced by the replay" : "")
         + (Unmatched > 0 ? $", {Unmatched} live ones without a recorded match" : "")
-        + (NotComparedAfterResume > 0 ? $"; {NotComparedAfterResume} after the tape's first resume not compared" : "") + ".";
+        + (NotComparedAfterResume > 0 ? $"; {NotComparedAfterResume} after the tape's first resume not compared" : "")
+        + (_loadedStart ? " (started from a loaded save)" : "") + ".";
 }

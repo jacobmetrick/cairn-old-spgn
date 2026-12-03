@@ -126,7 +126,38 @@ public sealed class ReplayScript
 
     public IReadOnlyList<ReplayStep> Steps { get; }
 
-    public int DecisionCount { get; }
+    public int DecisionCount { get; private init; }
+
+    /// <summary>
+    /// The record a replay started from a save begins at (<see cref="StartingAt"/>), or null when it starts with the
+    /// run.
+    /// </summary>
+    public int? StartRecord { get; private init; }
+
+    /// <summary>
+    /// This script for a replay that starts from a save at tape record <paramref name="record"/> (see
+    /// <see cref="StartPoint"/>): every step before it becomes <see cref="StepRole.Discarded"/>, as the records a
+    /// save-and-quit undid are, and the rest keep their roles. Decision numbers stay the whole tape's. The record must
+    /// begin a room: no player input or choice may come before the room's entry boundary.
+    /// </summary>
+    public ReplayScript StartingAt(int record)
+    {
+        if (Tape == null) throw new InvalidOperationException("Only a tape can start from a save.");
+        if (!Steps.Any(s => s.Record.Index == record)) throw new ArgumentOutOfRangeException(nameof(record), $"No record #{record} on the tape.");
+        foreach (var s in Steps.Where(s => s.Record.Index >= record && s.Role is not (StepRole.Discarded or StepRole.ResumeEcho)).OrderBy(s => s.Record.Index))
+        {
+            if (s.Record is BoundaryRecord { Type: BoundaryType.RoomEnter }) break;
+            if (s.IsDecision)
+                throw new ArgumentException($"Record #{record} does not begin a room: {s.Record} comes before the room's entry.", nameof(record));
+        }
+        var steps = Steps.Select(s => s.Record.Index < record && s.Role != StepRole.Discarded ? s with { Role = StepRole.Discarded } : s).ToList();
+        return new ReplayScript(Source, Tape, steps, LocalPlayerId)
+        {
+            ResumePoint = ResumePoint,
+            DecisionCount = DecisionCount,
+            StartRecord = record,
+        };
+    }
 
     /// <summary>
     /// On an in-progress tape, the room-entry boundary the run would resume from: the replay ends there. Null on

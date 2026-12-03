@@ -9,10 +9,13 @@ using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 #if !STS2_V0111
 using MegaCrit.Sts2.Core.Entities.Save;
 #endif
+using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -262,5 +265,66 @@ internal static class CrystalSpherePatches
     private static void Click(CrystalSphereMinigame __instance, CrystalSphereCell clickedCell)
     {
         if (clickedCell != null) RecordingSession.Current?.RecordCrystalSphereClick(__instance, clickedCell);
+    }
+}
+
+// ------------------------------------------------------------------ decision timing (spgn-spec E12)
+
+/// <summary>
+/// The local player asked for an action: a card play, potion, end of turn, map move or relic pick. On a client the
+/// action reaches the local queue only after the host's echo, so this is the input moment.
+/// </summary>
+[HarmonyPatch(typeof(ActionQueueSynchronizer), nameof(ActionQueueSynchronizer.RequestEnqueue))]
+internal static class ActionRequestPatch
+{
+    private static void Prefix(GameAction action)
+    {
+        if (action != null) RecordingSession.Current?.OnActionRequested(action);
+    }
+}
+
+/// <summary>An action paused for its owner's choice: when it is the local player's, the game now waits on them.</summary>
+[HarmonyPatch(typeof(ActionQueueSet), nameof(ActionQueueSet.PauseActionForPlayerChoice))]
+internal static class ChoiceOfferedPatch
+{
+    private static void Postfix(GameAction action)
+    {
+        if (action != null) RecordingSession.Current?.OnChoiceOffered(action.OwnerId);
+    }
+}
+
+/// <summary>
+/// The game's pause flag (the pause menu). The game's own run timer leaves the same time out in single player.
+/// </summary>
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.IsPaused), MethodType.Setter)]
+internal static class PausedPatch
+{
+    private static void Postfix(bool value) => RecordingSession.Current?.OnPausedChanged(value);
+}
+
+/// <summary>
+/// Overlay screens (rewards, card rewards, card selection, …) opening or closing change what the player is asked:
+/// the game waits on them from here.
+/// </summary>
+[HarmonyPatch(typeof(NOverlayStack))]
+internal static class OverlayPatches
+{
+    [HarmonyPostfix, HarmonyPatch(nameof(NOverlayStack.Push))]
+    private static void Pushed() => RecordingSession.Current?.MarkReady();
+
+    [HarmonyPostfix, HarmonyPatch(nameof(NOverlayStack.Remove))]
+    private static void Removed() => RecordingSession.Current?.MarkReady();
+}
+
+/// <summary>
+/// The map opened for the next move. Opened from the top bar, it is the player looking at the map, not the game
+/// offering the move, so it is not a ready moment.
+/// </summary>
+[HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.Open))]
+internal static class MapOpenedPatch
+{
+    private static void Postfix(bool isOpenedFromTopBar)
+    {
+        if (!isOpenedFromTopBar) RecordingSession.Current?.MarkReady();
     }
 }

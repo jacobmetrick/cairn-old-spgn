@@ -74,6 +74,15 @@ public static class ExpectedRules
         [(10, "5")] = "rest-site player: a Cairn Recorder extension",
     };
 
+    /// <summary>Record keys 22–28: think time, time since the previous record, segment start, paused, unfocused, input lag, game speed.</summary>
+    private static readonly HashSet<string> TimingKeys = new() { "22", "23", "24", "25", "26", "27", "28" };
+
+    private static string TopKey(string path)
+    {
+        int end = path.IndexOfAny(new[] { '.', '[' });
+        return end < 0 ? path : path[..end];
+    }
+
     /// <summary>A rule covers its own path and everything inside it (<c>6</c> covers <c>6[0]</c> and <c>6.1</c>).</summary>
     private static IEnumerable<string> SelfAndParents(string path)
     {
@@ -90,6 +99,8 @@ public static class ExpectedRules
     {
         // A dump present on both sides must match; only a dump missing on one side is expected.
         if (kind == (int)RecordKind.Checksum && keyPath is "5" or "6" && left != null && right != null) return null;
+        // Decision timing (E12) is on every record and differs between any two recordings, even of the same run.
+        if (TimingKeys.Contains(TopKey(keyPath))) return "decision timing: a Cairn Recorder extension (spgn-spec E12)";
         foreach (string p in SelfAndParents(keyPath))
             if (RecordRules.TryGetValue((kind, p), out string? reason)) return reason;
         // The ID table's first comment line names the recorder; the rest must be identical.

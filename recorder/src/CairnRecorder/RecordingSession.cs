@@ -43,6 +43,8 @@ internal sealed class RecordingSession
     // Started from a replay's hand-off: the run is not saved, so it can never be resumed.
     private readonly bool _branched;
     private long _anchor;
+    // Decision timing (spgn-spec E12).
+    private readonly TapeClock _clock = new();
     private bool _disarmed;
     private bool _ended;
     private int _faults;
@@ -65,8 +67,13 @@ internal sealed class RecordingSession
     private readonly HashSet<Reward> _skippedRewards = new(ReferenceEqualityComparer.Instance);
     // Owner of each game action seen starting, for action_resumed records.
     private readonly Dictionary<uint, ulong> _actionOwners = new();
+    // When each game action entered the local queue (clock ms), for the lag of its Action record.
+    private readonly Dictionary<uint, long> _enqueuedAt = new();
+    // The local player's action requests not yet executed, oldest first: the input moment of their Action records.
+    private readonly List<(GameAction Action, Type Type, TapeClock.Input Input)> _requests = new();
 
-    private sealed record PendingShopBuy(MerchantEntry Entry, ShopEntryKind Kind, int Slot, string? Model, int Price, bool? Upgraded);
+    private sealed record PendingShopBuy(MerchantEntry Entry, ShopEntryKind Kind, int Slot, string? Model, int Price, bool? Upgraded,
+        TapeClock.Input? Input = null);
 
     private RecordingSession(RunState state, JournalWriter journal, bool startedIncomplete, bool branched = false)
     {
@@ -208,6 +215,8 @@ internal sealed class RecordingSession
         {
             _anchor = prefix.LastAnchor,
         };
+        // The copied records keep their own times; the player's play is a new clock segment from the hand-off.
+        session._clock.StartSegment();
         if (sourceProblem != null)
         {
             session.Emit(TapeRecords.NetIdTable(session.NextAnchor(), GameFacts.NetIdTableText()));
@@ -270,6 +279,8 @@ internal sealed class RecordingSession
 
         bool startedIncomplete = resumed && !exists;
         var session = new RecordingSession(state, new JournalWriter(path), startedIncomplete);
+        // Each play session (a new run or a resume) is a clock segment of its own.
+        session._clock.StartSegment();
         if (!resumed || startedIncomplete)
         {
             session.Emit(TapeRecords.Preamble(GameFacts.Preamble(state, resumed)));
@@ -308,8 +319,13 @@ internal sealed class RecordingSession
         var rm = RunManager.Instance;
         _executor = rm.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
+        _executor.AfterActionExecuted += OnAfterActionExecuted;
         _queues = rm.ActionQueueSet;
-        if (_queues != null) _queues.ActionResumed += OnActionResumed;
+        if (_queues != null)
+        {
+            _queues.ActionResumed += OnActionResumed;
+            _queues.ActionEnqueued += OnActionEnqueued;
+        }
         _choices = rm.PlayerChoiceSynchronizer;
         _choices.PlayerChoiceReceived += OnPlayerChoiceReceived;
         _restSite = rm.RestSiteSynchronizer;
@@ -328,15 +344,30 @@ internal sealed class RecordingSession
             _checksums = tracker;
             _checksums.ChecksumGenerated += OnChecksumGenerated;
         }
+        try { _clock.SetPaused(rm.IsPaused); }
+        catch { /* timing only */ }
+        _onFocusChanged ??= OnFocusChanged;
+        FocusWatch.Start(_onFocusChanged);
     }
+
+    private Action<bool>? _onFocusChanged;
 
     private void Unsubscribe()
     {
         try
         {
             var rm = RunManager.Instance;
-            if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
-            if (_queues != null) _queues.ActionResumed -= OnActionResumed;
+            if (_executor != null)
+            {
+                _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
+                _executor.AfterActionExecuted -= OnAfterActionExecuted;
+            }
+            if (_queues != null)
+            {
+                _queues.ActionResumed -= OnActionResumed;
+                _queues.ActionEnqueued -= OnActionEnqueued;
+            }
+            FocusWatch.Stop(_onFocusChanged);
             if (_choices != null) _choices.PlayerChoiceReceived -= OnPlayerChoiceReceived;
             if (_restSite != null) _restSite.AfterPlayerOptionChosen -= OnRestSiteOptionChosen;
             if (_treasure != null) _treasure.RelicsAwarded -= OnRelicsAwarded;
@@ -547,8 +578,26 @@ internal sealed class RecordingSession
 
     private long NextAnchor() => ++_anchor;
 
-    private void Emit(CMap record)
+    /// <summary>
+    /// The game speed (E12 key 28): the fast-mode setting, which the player can change mid-run, and the engine time
+    /// scale (a debug control, also open to other mods). Both change how long the game's animations take.
+    /// </summary>
+    private void ReadSpeed()
     {
+        try
+        {
+            string fastMode = MegaCrit.Sts2.Core.Saves.SaveManager.Instance.PrefsSave.FastMode.ToString();
+            _clock.SetSpeed(fastMode, (long)Math.Round(Godot.Engine.TimeScale * 1000));
+        }
+        catch { /* timing only: the last known speed stays */ }
+    }
+
+    /// <param name="input">The local player's input this record stands for (think time and lag, spgn-spec E12).</param>
+    /// <param name="inputAtMs">For other records, the clock time of the request the record stands for (lag only).</param>
+    private void Emit(CMap record, TapeClock.Input? input = null, long? inputAtMs = null)
+    {
+        ReadSpeed();
+        _clock.Stamp(record, input, inputAtMs);
         if (!_journal.Append(CborEncoder.Encode(record)) && !_disarmed)
         {
             _disarmed = true;
@@ -568,7 +617,12 @@ internal sealed class RecordingSession
             _faults++;
             _disarmed = true;
             ModEntry.LogError($"Recorder fault in {what}; recording stops for this session and the tape will be marked incomplete. {ex}");
-            try { _journal.Append(CborEncoder.Encode(TapeRecords.Fault(_anchor, $"{what}: {ex.GetType().Name}: {ex.Message}"))); }
+            try
+            {
+                var fault = TapeRecords.Fault(_anchor, $"{what}: {ex.GetType().Name}: {ex.Message}");
+                _clock.Stamp(fault);
+                _journal.Append(CborEncoder.Encode(fault));
+            }
             catch { /* nothing more to do */ }
         }
     }
@@ -588,6 +642,8 @@ internal sealed class RecordingSession
             roomEnter ? GameFacts.CurrentRestOptions(_state) : null,
             player == null ? null : GameFacts.PlayerStates(_state, includeRelics: runEnd)));
         if (type is BoundaryType.RoomEnter or BoundaryType.RoomExit) ResetRoomContext();
+        // A boundary changes what the player can do next (a turn, a room, rewards): the game waits on them from here.
+        _clock.MarkReady();
         if (roomEnter) ScheduleInProgressTape();
     });
 
@@ -660,6 +716,8 @@ internal sealed class RecordingSession
         _pendingShops.Clear();
         _skippedRewards.Clear();
         _actionOwners.Clear();
+        _enqueuedAt.Clear();
+        _requests.Clear();
     }
 
     private List<int> DeckIndices(ulong owner)
@@ -702,8 +760,12 @@ internal sealed class RecordingSession
         return _packet.Buffer.AsSpan(0, _packet.BytePosition).ToArray();
     }
 
-    private void WriteAux(string type, ulong owner, string? data = null, string? data2 = null, int? index = null, int? gold = null) =>
-        Emit(TapeRecords.Aux(NextAnchor(), type, owner, data, data2, index, gold));
+    private void WriteAux(string type, ulong owner, string? data = null, string? data2 = null, int? index = null, int? gold = null,
+        TapeClock.Input? input = null) =>
+        Emit(TapeRecords.Aux(NextAnchor(), type, owner, data, data2, index, gold), input);
+
+    /// <summary>The input of a decision by <paramref name="owner"/>, when that is the local player (E12 think time).</summary>
+    private TapeClock.Input? LocalInput(ulong owner) => owner == GameFacts.LocalOwner(_state) ? _clock.TakeInput() : null;
 
     // ------------------------------------------------------------------ game events
 
@@ -733,8 +795,65 @@ internal sealed class RecordingSession
             return;
         }
         INetAction net = action.ToNetAction();
-        Emit(TapeRecords.Action(NextAnchor(), net.ToId(), action.OwnerId, Serialize(net), net.GetType().Name, action.Id));
+        var input = TakeRequest(action);
+        long? enqueued = action.Id is { } aid && _enqueuedAt.Remove(aid, out long at) ? at : null;
+        Emit(TapeRecords.Action(NextAnchor(), net.ToId(), action.OwnerId, Serialize(net), net.GetType().Name, action.Id),
+            input, input == null ? enqueued : null);
     });
+
+    /// <summary>The local player's request for this action, if it was theirs: the same object, or the oldest of its type.</summary>
+    private TapeClock.Input? TakeRequest(GameAction action)
+    {
+        if (_requests.Count == 0 || action.OwnerId != GameFacts.LocalOwner(_state)) return null;
+        int i = _requests.FindIndex(r => ReferenceEquals(r.Action, action));
+        // On a client the action comes back from the host as a new object of the same type.
+        if (i < 0) i = _requests.FindIndex(r => r.Type == action.GetType());
+        if (i < 0) return null;
+        var input = _requests[i].Input;
+        _requests.RemoveAt(i);
+        return input;
+    }
+
+    /// <summary>
+    /// The local player asked for an action (a card play, potion, end of turn, map move, relic pick…). On a client the
+    /// action reaches the queue only after the host's echo, so its input moment is taken here, not at the enqueue.
+    /// </summary>
+    public void OnActionRequested(GameAction action) => Guarded("action request", () =>
+    {
+        // A request held during the enemy turn is requested again at the player's turn; the first one is the input.
+        if (_requests.Any(r => ReferenceEquals(r.Action, action))) return;
+        if (_requests.Count >= 64) _requests.RemoveAt(0);
+        _requests.Add((action, action.GetType(), _clock.TakeInput()));
+    });
+
+    private void OnActionEnqueued(GameAction action) => Guarded("action enqueued", () =>
+    {
+        if (action.Id is { } id) _enqueuedAt[id] = _clock.NowMs;
+    });
+
+    /// <summary>
+    /// An action finished. When it was the local player's or no player's (the game's own), the game is ready for the
+    /// local player again. A teammate's action finishing does not count: it does not wait on the local player.
+    /// </summary>
+    private void OnAfterActionExecuted(GameAction action) => Guarded("action finished", () =>
+    {
+        ulong owner = action.OwnerId;
+        if (owner == GameFacts.LocalOwner(_state) || !_state.Players.Any(p => p.NetId == owner)) _clock.MarkReady();
+    });
+
+    /// <summary>A screen opened or closed (E12): the game now waits on the local player.</summary>
+    public void MarkReady() => Guarded("ready", () => _clock.MarkReady());
+
+    /// <summary>An action paused for its owner's choice (E12): a ready moment when the owner is the local player.</summary>
+    public void OnChoiceOffered(ulong owner) => Guarded("choice offered", () =>
+    {
+        if (owner == GameFacts.LocalOwner(_state)) _clock.MarkReady();
+    });
+
+    /// <summary>The game's pause flag changed (E12).</summary>
+    public void OnPausedChanged(bool paused) => Guarded("pause", () => _clock.SetPaused(paused));
+
+    private void OnFocusChanged(bool focused) => Guarded("focus", () => _clock.SetUnfocused(!focused));
 
     /// <summary>A game action resumed after a player choice, as in the game's own combat replay events.</summary>
     private void OnActionResumed(uint actionId) => Guarded("action resumed", () =>
@@ -746,7 +865,7 @@ internal sealed class RecordingSession
     private void OnPlayerChoiceReceived(Player player, uint choiceId, NetPlayerChoiceResult result) => Guarded("choice", () =>
     {
         Emit(TapeRecords.Choice(NextAnchor(), choiceId, player.NetId, Serialize(result), (int)result.type,
-            GameFacts.CurrentEventPage(_state)));
+            GameFacts.CurrentEventPage(_state)), LocalInput(player.NetId));
         ObserveChoice(player.NetId, result);
     });
 
@@ -782,7 +901,7 @@ internal sealed class RecordingSession
     private void OnRestSiteOptionChosen(RestSiteOption option, bool chosen, ulong playerId) => Guarded("rest option", () =>
     {
         if (option == null) return;
-        if (chosen) WriteAux(AuxRecord.RestOption, playerId, option.OptionId);
+        if (chosen) WriteAux(AuxRecord.RestOption, playerId, option.OptionId, input: LocalInput(playerId));
         var indices = DeckIndices(playerId);
         Emit(TapeRecords.RestOption(NextAnchor(), option.OptionId ?? "", indices, chosen, playerId));
         indices.Clear();
@@ -833,7 +952,7 @@ internal sealed class RecordingSession
                 if (option.Length == 0) option = null;
             }
         }
-        WriteAux(AuxRecord.EventOption, owner, eventId, option, index);
+        WriteAux(AuxRecord.EventOption, owner, eventId, option, index, input: LocalInput(owner));
     });
 
     public void RecordCardSelect(IReadOnlyList<CardModel> offer, Player? player, CardModel? chosen) => Guarded("card select", () =>
@@ -872,21 +991,24 @@ internal sealed class RecordingSession
         ulong owner = RewardOwner(reward);
         _pendingCardRewards.Remove(owner);
         _pendingDeckRewards.Remove(owner);
+        // Claiming a card, removal or upgrade reward opens a screen; its pick (a Choice record) carries that decision's
+        // think time, and the screen opening is the next ready moment.
+        var input = LocalInput(owner);
         switch (reward)
         {
             case GoldReward gold:
-                Emit(TapeRecords.RewardClaim(NextAnchor(), gold.RewardsSetIndex, RewardType.Gold, gold: gold.Amount, owner: owner));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), gold.RewardsSetIndex, RewardType.Gold, gold: gold.Amount, owner: owner), input);
                 break;
             case RelicReward relic when relic.Relic != null:
-                Emit(TapeRecords.RewardClaim(NextAnchor(), relic.RewardsSetIndex, RewardType.Relic, relic.Relic.Id.ToString(), owner: owner));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), relic.RewardsSetIndex, RewardType.Relic, relic.Relic.Id.ToString(), owner: owner), input);
                 break;
             case PotionReward potion when potion.Potion != null:
-                Emit(TapeRecords.RewardClaim(NextAnchor(), potion.RewardsSetIndex, RewardType.Potion, potion.Potion.Id.ToString(), owner: owner));
+                Emit(TapeRecords.RewardClaim(NextAnchor(), potion.RewardsSetIndex, RewardType.Potion, potion.Potion.Id.ToString(), owner: owner), input);
                 break;
             case SpecialCardReward special:
                 var card = special.ToSerializable().SpecialCard;
                 if (card?.Id != null)
-                    Emit(TapeRecords.RewardClaim(NextAnchor(), special.RewardsSetIndex, RewardType.SpecialCard, card.Id.ToString(), card.CurrentUpgradeLevel > 0, owner: owner));
+                    Emit(TapeRecords.RewardClaim(NextAnchor(), special.RewardsSetIndex, RewardType.SpecialCard, card.Id.ToString(), card.CurrentUpgradeLevel > 0, owner: owner), input);
                 break;
             case CardRemovalReward removal:
                 // Written once the deck pick arrives as a choice.
@@ -926,7 +1048,7 @@ internal sealed class RecordingSession
             CardReward => RewardType.Card,
             _ => null,
         };
-        if (type is { } t) Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, t, skipped: true, owner: owner));
+        if (type is { } t) Emit(TapeRecords.RewardClaim(NextAnchor(), reward.RewardsSetIndex, t, skipped: true, owner: owner), LocalInput(owner));
     });
 
     private static RewardType DeckRewardType(Reward reward) =>
@@ -984,7 +1106,7 @@ internal sealed class RecordingSession
             else if ((i = IndexOf(inventory.RelicEntries, entry)) >= 0) { kind = ShopEntryKind.Relic; slot = i; }
             else if ((i = IndexOf(inventory.PotionEntries, entry)) >= 0) { kind = ShopEntryKind.Potion; slot = i; }
         }
-        _pendingShops[owner] = new PendingShopBuy(entry, kind, slot, model, ignoreCost ? 0 : entry.Cost, upgraded);
+        _pendingShops[owner] = new PendingShopBuy(entry, kind, slot, model, ignoreCost ? 0 : entry.Cost, upgraded, LocalInput(owner));
     });
 
     private static int IndexOf<T>(IReadOnlyList<T>? list, MerchantEntry entry) where T : MerchantEntry
@@ -1015,12 +1137,12 @@ internal sealed class RecordingSession
         {
             var indices = DeckIndices(owner);
             if (indices.Count == 0) return;
-            Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, null, pending.Price, null, indices, owner));
+            Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, null, pending.Price, null, indices, owner), pending.Input);
             indices.Clear();
             return;
         }
         if (pending.Model == null) return;
-        Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, pending.Model, pending.Price, pending.Upgraded, null, owner));
+        Emit(TapeRecords.ShopBuy(NextAnchor(), pending.Kind, pending.Slot, pending.Model, pending.Price, pending.Upgraded, null, owner), pending.Input);
     });
 
     /// <summary>Cards removed from the deck at a rest site (deck indices for the rest-option record).</summary>
@@ -1127,5 +1249,5 @@ internal sealed class RecordingSession
     /// <summary>A Crystal Sphere cell click: <c>x,y</c>, the tool in use, and the divinations left after it.</summary>
     public void RecordCrystalSphereClick(CrystalSphereMinigame game, CrystalSphereCell cell) => Guarded("crystal sphere click", () =>
         WriteAux(AuxRecord.CrystalSphereClick, GameFacts.LocalOwner(_state), $"{cell.X},{cell.Y}",
-            game.CrystalSphereTool.ToString(), game.DivinationCount - 1));
+            game.CrystalSphereTool.ToString(), game.DivinationCount - 1, input: _clock.TakeInput()));
 }

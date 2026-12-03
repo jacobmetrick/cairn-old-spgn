@@ -6,6 +6,13 @@
     <IsPackable>false</IsPackable>
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
+    <GameTarget Condition="'$(GameTarget)' == ''">v0114</GameTarget>
+  </PropertyGroup>
+  <!-- dotnet test -p:GameTarget=v0111 -p:Sts2Path=... tests the v0.111 build against that game's assemblies. -->
+  <PropertyGroup Condition="'$(GameTarget)' == 'v0111'">
+    <DefineConstants>$(DefineConstants);STS2_V0111</DefineConstants>
+    <OutputPath>bin\$(Configuration)-v0111\</OutputPath>
+    <IntermediateOutputPath>obj\$(Configuration)-v0111\</IntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />

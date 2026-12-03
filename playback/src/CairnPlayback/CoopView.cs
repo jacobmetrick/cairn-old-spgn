@@ -64,7 +64,7 @@ internal static class CoopView
         typeof(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame).GetField("_completionSource", Any);
 
     internal static void SphereBuilt(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame sphere) =>
-        Spheres[sphere.Owner.NetId] = sphere;
+        Spheres[GameBuild.SphereOwner(sphere)!.NetId] = sphere;
 
     /// <summary>
     /// One of the recording player's Crystal Sphere divinations, applied to their sphere on the host. After the last one,
@@ -106,13 +106,19 @@ internal static class CoopView
     /// <summary>A Blitz merchant purchase, as <c>MerchantEntryPurchasedMessage</c> for that player's entry of this type.</summary>
     private static async Task<bool> BlitzPurchaseAsync(ReplayController c, ReplayStep step, ReplayHostService host, AuxRecord aux, string entryType)
     {
+#if STS2_V0111
+        // v0.111 has no MerchantEntryPurchasedMessage: a teammate's purchase cannot be delivered to the host.
+        await Task.CompletedTask;
+        c.Diverge(step, "shop", $"{c.PlayerLabel(aux.Owner)}'s purchase cannot be replayed on game v0.111 (no purchase message)");
+        return false;
+#else
         string who = c.PlayerLabel(aux.Owner);
         var player = RunManager.Instance.DebugOnlyGetState()?.GetPlayer(aux.Owner);
         MegaCrit.Sts2.Core.Entities.Merchant.MerchantEntry? entry = null;
         c.SetWaiting($"Waiting for {who}'s Blitz merchant ({entryType})");
         bool found = player != null && await c.WaitUntilAsync(() =>
         {
-            var inventory = RunManager.Instance.MerchantSynchronizer.GetInventoryFor(player);
+            var inventory = GameBuild.InventoryFor(player);
             entry = inventory?.BlitzEntries.FirstOrDefault(e => e.IsStocked && e.GetType().Name == entryType);
             return entry is { Id: not null };
         }, 15);
@@ -124,6 +130,7 @@ internal static class CoopView
         c.Log.Line($"#{aux.Index} step {step.Number}: {who} buys Blitz {entryType} (entry {entry!.Id})");
         host.Deliver(new MerchantEntryPurchasedMessage { id = entry.Id!.Value, Location = Location }, aux.Owner);
         return true;
+#endif
     }
 
     /// <summary>
@@ -148,7 +155,7 @@ internal static class CoopView
             return false;
         }
         revealed.Clear();
-        revealed.AddRange(message.rewards.Select(r => MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereItem.FromSerializable(r, sphere.Owner)));
+        revealed.AddRange(message.rewards.Select(r => MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereItem.FromSerializable(r, GameBuild.SphereOwner(sphere)!)));
         c.Log.Line($"#{step.Record.Index} step {step.Number}: Crystal Sphere finished with the {revealed.Count} recorded item(s)");
         completion.TrySetResult();
         return true;
@@ -335,6 +342,12 @@ internal static class CoopView
     /// <summary>A purchase, as <c>MerchantEntryPurchasedMessage</c> with the entry's ID in that player's own shop.</summary>
     private static async Task<bool> PurchaseAsync(ReplayController c, ReplayStep step, ReplayHostService host, ShopBuyRecord buy)
     {
+#if STS2_V0111
+        // v0.111 has no MerchantEntryPurchasedMessage: a teammate's purchase cannot be delivered to the host.
+        await Task.CompletedTask;
+        c.Diverge(step, "shop", $"{c.PlayerLabel(buy.Owner ?? 0)}'s purchase cannot be replayed on game v0.111 (no purchase message)");
+        return false;
+#else
         ulong owner = buy.Owner ?? 0;
         var player = RunManager.Instance.DebugOnlyGetState()?.GetPlayer(owner);
         string who = c.PlayerLabel(owner);
@@ -342,7 +355,7 @@ internal static class CoopView
         c.SetWaiting($"Waiting for {who}'s shop");
         bool found = player != null && await c.WaitUntilAsync(() =>
         {
-            var inventory = RunManager.Instance.MerchantSynchronizer.GetInventoryFor(player);
+            var inventory = GameBuild.InventoryFor(player);
             return inventory != null && (entry = UiDriver.FindEntry(inventory, buy)) is { Id: not null };
         }, 15);
         if (!found)
@@ -353,6 +366,7 @@ internal static class CoopView
         c.Log.Line($"#{buy.Index} step {step.Number}: {who} buys {buy.EntryKind} {buy.Model} (entry {entry!.Id})");
         host.Deliver(new MerchantEntryPurchasedMessage { id = entry.Id!.Value, Location = Location }, owner);
         return true;
+#endif
     }
 
     private static readonly HashSet<(ulong Player, int Floor)> ChestsOpened = new();

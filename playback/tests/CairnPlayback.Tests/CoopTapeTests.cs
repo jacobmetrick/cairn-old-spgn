@@ -75,6 +75,7 @@ public class CoopTapeTests
         // Turn starts carry no state for anyone, by design.
         Assert.All(tape.Records.OfType<BoundaryRecord>().Where(b => b.Type == BoundaryType.TurnStart), b => Assert.Null(b.PlayerStates));
     }
+#if !STS2_V0111 // These co-op tapes were recorded on v0.113/v0.114; the v0.111 build has other message types.
 
     /// <summary>Actions, choices and teammates' messages decode with the installed game's own types and serializers.</summary>
     [CoopTapeTheory]
@@ -91,6 +92,7 @@ public class CoopTapeTests
         Assert.All(decoded, m => Assert.True(m.Ok && m.LeftoverBits < 8, $"{seed} #{m.Record.Index} {m.Record.TypeName}: {m.Error} leftover {m.LeftoverBits}"));
         Assert.All(decoded, m => Assert.Equal(m.Record.TypeName, m.Message!.GetType().Name));
     }
+#endif
 
     /// <summary>A teammate's reward pick names a reward set and an index the game's handler can apply.</summary>
     [CoopTapeFact("ULVJWWA3VLAL")]

@@ -181,7 +181,7 @@ internal static class CodexDriver
         }
         c.Log.Line($"#{step.Record.Index} step {step.Number}: map vote {coord.Col},{coord.Row}");
         // The map screen's own path: the synchronizer fills in the source location and map generation count.
-        RunManager.Instance.MapSelectionSynchronizer.OnLocalPlayerVotedFor(new MapCoord(coord.Col, coord.Row));
+        GameBuild.VoteForMapCoord(new MapCoord(coord.Col, coord.Row));
         if (await c.WaitForObservedActionAsync(step, nameof(NetVoteForMapCoordAction), 10)) return true;
         c.Diverge(step, "map", $"the game did not take the vote for {coord.Col},{coord.Row}");
         return false;
@@ -201,7 +201,7 @@ internal static class CodexDriver
                 if (byId >= 0) index = byId;
             }
         }
-        var action = new NetPickRelicAction { relicIndex = index, roundIndex = TapeDecoder.TreasureRound() }.ToGameAction(ReplayController.Me!);
+        var action = GameBuild.WithTreasureRound(new NetPickRelicAction { relicIndex = index }, TapeDecoder.TreasureRound).ToGameAction(ReplayController.Me!);
         return await c.EnqueueAsync(step, action, nameof(NetPickRelicAction), $"treasure relic {index} {r.Model}");
     }
 

@@ -412,7 +412,7 @@ internal sealed class ReplayController
         // The local selector, not a per-player one: with a per-player selector the game reserves no choice ID, does
         // not pause the action for the choice (so no resume and no new action ID) and reports nothing, unlike the live
         // run. With the local selector it does all of that except the report, which ReplaySelector makes itself.
-        _selectorScope = RunManager.Instance.CardSelectorStack.UseLocalSelector(new ReplaySelector(_broker, player));
+        _selectorScope = GameBuild.UseLocalSelector(new ReplaySelector(_broker, player));
     }
 
     private void OnRunStarted(RunState _) => Observe(BoundaryType.RunStart);
@@ -761,7 +761,7 @@ internal sealed class ReplayController
             // checked as they are now.
             Waiting = $"Waiting for the game to reach {description}";
             Changed?.Invoke();
-            if (!await WaitUntilAsync(() => RunManager.Instance.HasRunEnded, TimeoutFor(type)))
+            if (!await WaitUntilAsync(() => GameBuild.HasRunEnded, TimeoutFor(type)))
             {
                 Diverge(step, description, "the run did not end");
                 return (false, null);
@@ -870,7 +870,7 @@ internal sealed class ReplayController
                 break;
             case NetPickRelicAction pick:
                 await UiDriver.OpenTreasureChestAsync(this);
-                pick.roundIndex = TapeDecoder.TreasureRound();
+                pick = GameBuild.WithTreasureRound(pick, TapeDecoder.TreasureRound);
                 action = pick;
                 break;
             case NetVoteToMoveToNextActAction:
@@ -1283,7 +1283,7 @@ internal sealed class ReplayController
             CoopView.OpenRecordingPlayersChest(this, step, host, record.Owner);
         if (action is NetPickRelicAction pick)
         {
-            pick.roundIndex = TapeDecoder.TreasureRound();
+            pick = GameBuild.WithTreasureRound(pick, TapeDecoder.TreasureRound);
             action = pick;
         }
         string who = PlayerLabel(record.Owner);

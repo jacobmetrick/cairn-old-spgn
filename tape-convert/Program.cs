@@ -117,6 +117,9 @@ static class Converter
                     break;
                 case ChecksumRecord k:
                     row["context"] = k.Context;
+                    row["checksum"] = k.Value;
+                    // TAPE_CONVERT_RAW=1: the recorded state's bytes too, for diffs the decoded view hides.
+                    if (Environment.GetEnvironmentVariable("TAPE_CONVERT_RAW") == "1") { row["state_b64"] = k.StateBase64; row["state_text"] = k.StateText; }
                     if (scope != null && k.StateBase64 is { Length: > 0 } b64)
                         row["combat"] = DecodeCombatState(b64, out var err) ?? (object?)new { error = err };
                     break;

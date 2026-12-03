@@ -152,9 +152,22 @@ The two most-subscribed mods with gameplay settings both do what part B relies o
   so a resume or a teammate gets the same cards.
 
 Their authors did this for save and quit and co-op, and it is also exactly what a replay needs. One consequence: a
-mod's saved state can be large. Auto-Anthonyology's pool snapshot describes more than 80 generated cards, and E10
-already copies modifier props into the preamble and header with no size limit. **[inferred]**: tens of KB; to be
-measured on a real run. Section 5 caps E13's entries; E10 needs the same cap.
+mod's saved state can be large, and E10 copied modifier props into the preamble and header with no size limit. Sizes
+estimated from the sources (2026-12-03; **[source]** for what is saved, **reasoned, not measured** for the byte counts;
+neither mod is installed on this machine and no run file holds their modifiers):
+
+| Mod, property (all on its modifier) | Holds | Estimated size |
+|---|---|---|
+| Auto-Anthonyology (`6518a31`), `PoolSnapshot` (string) | `"AA1:"` + Base64(GZip(JSON)) of all 7 generated pools, 606 cards, each with descriptions in two languages, operations, art paths, upgrade plan (`ChaosMode/ChaosPoolSnapshot.cs`) | about 150–400 KB; the mod itself guards at 512,000 characters |
+| Auto-Anthonyology, `SurpriseKnowledge` (string) | known card IDs | under 2 KB |
+| ARAM: Mayhem (`dd79723`), `SavedHextechRunConfigurationSnapshotJson` (string) | the frozen `rune_config.json` settings: hex counts, reroll limits, disabled rune/hex/forge IDs, rarity weights (`HextechMayhem.RunConfiguration.cs`) | about 1.4 KB with the default config; over 4 KB only when about 150 or more runes are disabled (up to about 13 KB) |
+| ARAM: Mayhem, `SavedPlayerRuneConfigDisabledIdsJson` | disabled player rune IDs | about 0.8 KB default, up to 8.5 KB |
+| ARAM: Mayhem, `SavedCombatTrackingJson`, `SavedTelemetryChoicesJson`, `SavedRuneSelectionJournalJson` | per-run tracking | 0.5–3 KB each; the telemetry list can pass 4 KB with 4 players |
+| ARAM: Mayhem, about 15 other props | ints, int arrays, short strings | under 100 bytes each |
+
+So the 4 KB cap (section 5) keeps ARAM: Mayhem's frozen configuration with default settings and leaves out
+Auto-Anthonyology's pool, which that mod regenerates from the run seed anyway. **E10 now has the same cap** (Cairn
+Recorder `8048daf`): a string or int-array property over 4 KB of CBOR is left out and named in key 6.
 
 ## 2. Part A: the mod inventory
 
@@ -377,7 +390,7 @@ under the player's own settings without any record of the change.
 
 So 0.5–5 KB on a 150 KB tape with the defaults. For comparison, a whole run save is 75–86 KB of JSON and about 9 KB
 compressed mid-run; writing it at every room entry would double a tape, which is why E13 keeps only the mod-owned parts.
-**[inferred]** for the ARAM and Auto-Anthonyology figures: measure them on real runs before building.
+Estimates for ARAM: Mayhem and Auto-Anthonyology from their sources are in 1.6; not yet measured on real runs.
 
 **Cap:** a save-entry or code entry whose CBOR is over 4 KB is not written. Key 6 names it with
 `"<pointer or config/code name>: too large (<n> bytes)"`, and the boundary digest still covers it, so Playback can still
@@ -469,6 +482,72 @@ without the reader knowing why. A replayer SHOULD treat kind 14 as information, 
   declaring type is better where attribution is needed, and attribution is optional anyway.
 
 ## 10. Open questions and what needs a prototype
+
+### Prototype results (2026-12-03, v0.114.0)
+
+| # | Question (handoff stage 3) | Answer |
+|---|---|---|
+| 1 | Restore through the resume path (7.1 step 4) | **Not settled: not run.** Needs ARAM: Mayhem in a running game, which is not installed here. What the code says is below. |
+| 2 | Every run save write goes through `RunSaveManager.SaveRun` | **Yes**, with one limit: co-op clients write no run save. |
+| 3 | Mod-added JSON members found by the `sts2.dll` types' `[JsonPropertyName]` names | **Yes**: no false positives on 600 run files and 2 run saves; every injected member found. |
+| 4 | The game ignores an `spgn` key in a mod manifest | **Yes**, by the game's own parser run offline; not yet loaded in the game. |
+
+**1. Restore through the resume path.** Not run. Evidence gathered instead:
+- ARAM: Mayhem restores its frozen configuration in the **setter of a `[SavedProperty]`**
+  (`SavedHextechRunConfigurationSnapshotJson` → `RestoreRunConfigurationSnapshot`, which sets
+  `_runContext.RunConfigurationSnapshot`; `HextechMayhem.SavedState.cs:110`, `HextechMayhem.RunConfiguration.cs:277`,
+  `dd79723`). **[source]** So the fallback, `SavedProperties.Fill` on the modifier, would also put the recorded
+  configuration back. That is enough for ARAM's configuration, as long as nothing the mod computed from the player's own
+  `rune_config.json` at run start outlives the setter. **[inferred]**: not checked.
+- Still open: whether reloading a replay's own patched save mid-run is accepted by the game. Also whether mods that
+  keep state outside props (BaseLib `save_dict_*`, RitsuLib's `_ritsulib`) restore through it. Only the full resume path
+  reaches those; the fallback reaches props only.
+- To settle it: install ARAM: Mayhem in a test profile, record a run with a non-default `rune_config.json`, change the
+  file, replay it, and check which configuration the replay uses.
+
+**2. Run save writes.** **[decompile]** Every in-run write of `current_run.save` / `current_run_mp.save` goes through
+`RunSaveManager.SaveRun(SerializableRun, bool)`:
+- The other overload, `SaveRun(AbstractRoom?)`, builds `RunManager.ToSave()` and calls it.
+- Callers: `SaveManager.SaveRun` (room entry, events, combat end, `RunManager`) and `SaveManager.IncrementNumReloads`.
+- It serializes with `JsonSerializationUtility.GetTypeInfo<SerializableRun>()`, writes through the save store, then
+  raises `RunSaveManager.Saved`.
+- The only other writers of those paths are outside a run: cloud sync, `ModManager.CopyUnmoddedSaveFilesIfNeeded`
+  and profile deletion.
+
+RitsuLib injects `_ritsulib` in a prefix on the save store's `WriteFile`/`WriteFileAsync` (`GodotFileIo`,
+`CloudSaveStore`), active only inside its own prefix/postfix on both `SaveRun` overloads
+(`src/RunData/Patches/RunSavedDataPatches.cs`, `RunSavedDataSaveStoreWritePatch`, `RunSavedDataSaveRunPatch`, `d1e0665`).
+**[source]** So the file read when `RunSaveManager.Saved` fires holds RitsuLib's bytes.
+
+**Limit:** `SaveRun(AbstractRoom?)` saves only in single player or as the co-op **host**. A co-op client's machine writes
+no run save, so a client's tape gets part B only from the host's save. A client could serialize `RunManager.ToSave()`
+itself, but that misses data injected at write time (RitsuLib). Part B is **host and single-player only** unless a
+later design adds a client path.
+
+**3. Mod-added members.** Prototype (scratch console program, game's `sts2.dll`, not committed). It walks a save's JSON
+along the game's own type metadata (`JsonSerializationUtility.DefaultResolver`, without resolvers mods add) and calls a
+member mod-added when no member of the `sts2.dll` type declares it: `[JsonPropertyName]`, or a public property or field
+without `[JsonIgnore]`. Results:
+- **No false positives.** 600 run histories (`RunHistory`, 276,495 objects, 400 from the modded profile) and 2 run
+  saves (`SerializableRun`, one single player and one co-op, 874 objects) gave 0 members flagged.
+- **Every injected member found.** BaseLib-style `save_dict_Int32` on a player, `save_dict_String` on a card and
+  `save_dict_Boolean` on a relic, RitsuLib's top-level `_ritsulib`, and an extra member on an act were all found, on the
+  right type.
+- **Use the attributes, not the generated metadata.** Comparing with the generated metadata's property names instead
+  gave 10 false positives (fields such as `SerializableRng.s0`, `SavedProperties.ints`), so implement rule 3 from the
+  attributes as written in 3.1.
+- **Not walked:** `map_point_history[][].player_stats[].event_choices[].variables`, typed `object` (free-form) in the
+  run history only. The run save has none.
+- **Not tried:** a save BaseLib or RitsuLib actually wrote. Neither writes on this machine; the member names come from
+  their sources.
+
+**4. `spgn` key in a manifest.** **[decompile]** `ModManifest.ReadFromStream` deserializes with the game's
+`MegaCritSerializerContext`, generated with `UnmappedMemberHandling = Skip`. Run offline through the game's own
+`ModManifest.ReadFromStream`, a manifest with `"spgn": {"config": [...]}` parsed with the same id, `has_dll` and
+`affects_gameplay` as the same manifest without it, and no errors. Not yet loaded by a running game (that needs a
+restart); it is the same code path.
+
+### Questions
 
 1. Resuming a replay's run from its own patched save at the first save point (7.1 step 4): does the game accept it
    mid-room, and do mods behave as on a real resume? The fallback (`SavedProperties.Fill`) covers props only.

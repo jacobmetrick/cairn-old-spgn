@@ -279,7 +279,9 @@ public class CoopReplayTests
         {
             MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.OptionIndexChosenMessage o => $"option {o.type} {o.optionIndex}",
             MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.RewardSelectedMessage r => $"reward set {r.setId} index {r.rewardIndex}",
+#if !STS2_V0111
             MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync.MerchantEntryPurchasedMessage p => $"entry {p.id}",
+#endif
             var other => other?.GetType().Name ?? "?",
         }).ToList();
         Assert.Equal(new[]

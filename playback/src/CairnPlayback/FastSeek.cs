@@ -119,6 +119,26 @@ internal static class NoTrailsWhileSeeking
 }
 
 /// <summary>
+/// No punching show at the Punch Off event during a fast-forward. <c>PunchOff.AfterEventStarted</c> starts
+/// <c>PunchEachOther</c>, a loop of attack animations, hit sparks and waits that runs until an option is chosen or the
+/// room is left; it changes no game state (confirmed in the decompiled v0.111.0 and v0.114.0 code). In Instant fast mode
+/// its <c>Cmd.Wait</c> calls return at once, so it spawns effects as fast as frames allow. An unattended v0.111 check
+/// logged "Handle is not initialized" from this loop 15 times and then died with an access violation (0xC0000005) in
+/// GXJ8RA5EJAU1; that the loop caused the crash is inferred from the log, not proven.
+/// </summary>
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Models.Events.PunchOff), "PunchEachOther")]
+internal static class NoPunchOffShowWhileSeeking
+{
+    [HarmonyPrefix]
+    public static bool Prefix(ref Task __result)
+    {
+        if (FastSeek.Current == null) return true;
+        __result = Task.CompletedTask;
+        return false;
+    }
+}
+
+/// <summary>
 /// Keeps the frame rate uncapped during a fast-forward. When the window loses focus, <c>NBackgroundModeHandler</c> caps
 /// the game at 30 frames a second (and restores its own saved cap when focus returns); the replay advances a frame at a
 /// time, so a fast-forward in a background window ran at about half speed (first windowed check, 0.9.4). The handler

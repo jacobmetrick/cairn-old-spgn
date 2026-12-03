@@ -39,14 +39,42 @@ Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder ta
 - The recording build's `ModelIdHash`, for checking that the loaded content matches.
 
 ### Getting the build
+- Done (2026-12-02): every build from v0.96.1 to v0.114.0 is archived on the user's server, and the `sts2-envs` test
+  environments fetch one per version (`sts2env.ps1 fetch v0.111.0`). The notes below are how they were obtained.
 - There is no official legacy branch. Old builds come from Steam depot manifests: `download_depot 2868840 2868841 <manifestId>` in the Steam console, or DepotDownloader with the user's own login.
 - The manifest ID for v0.111.0 must be looked up, for example on SteamDB's depot history for 2868841. Downloading needs the user's Steam login and their decision; the replayer must never do it by itself.
 - Install the old build in a separate folder, never over the live install. Steam must not update it: run it outside the Steam library or with offline mode.
 
-### Making the mod run on it
-- The mod compiles against `sts2.dll`. Build one DLL per supported game version with `-p:Sts2Path=<old install>`. CI or `build.ps1` can loop over versions. Engine APIs the replayer uses (`CardSelectorStack`, `ActionQueueSynchronizer.RequestEnqueue`, the boundary events, `NGame.StartNewSingleplayerRun`) must be checked per version. Anything missing goes behind a small per-version adapter layer.
-- `RunSetup.MapGameMode` already handles the v0.111 game-mode numbering. Other per-version facts belong in one place next to it.
-- At load time, compare the tape's `GameVersion` and `ModelIdHash` with the running build, and say plainly when they differ (the log already records the version).
+### Making the mod run on it (v0.111 build done, 2026-12-02)
+- `build.ps1 -GameTarget v0111 -GamePath <v0.111.0 copy>` builds a separate DLL (`STS2_V0111`, own bin/obj, package
+  `content/CairnPlayback-v0111`). Every per-version call is in `src/CairnPlayback/GameBuild.cs`. At load the mod
+  compares its target with `release_info.json`'s version (major.minor) and patches nothing on another build.
+- Confirmed from the decompiled v0.111.0 `sts2.dll` (and fixed through `GameBuild`): no `MerchantSynchronizer`
+  (inventories are on `MerchantRoom.Inventories`, the shop buys through `MerchantEntry.OnTryPurchaseWrapper`, card
+  removal through its own three-argument version, with no network message and no in-flight flag); no
+  `MapSelectionSynchronizer.OnLocalPlayerVotedFor` (the map screen queues `VoteForMapCoordAction` itself); no
+  `NetPickRelicAction.roundIndex`; no Blitz or Dread (`GameMode.Custom` is 3 instead of a custom flag); selectors on
+  `CardSelectCmd` (`UseSelector(…, localOnly: true)`) instead of `RunManager.CardSelectorStack`; no
+  `RunManager.HasRunEnded` or `Proceed`; `NGame.StartNewSingleplayerRun` builds the player itself from the profile's
+  unlocks (the v0.111 build repeats its steps with the tape's unlocks); `CrystalSphereMinigame.Owner` is private.
+- Checked by name against the v0.111.0 decompile: every string-named Harmony patch and reflected member. Missing there,
+  and handled: `TreasureRoomRelicSynchronizer._currentRound`, `MerchantInventory._purchaseInFlight`. The other patched
+  methods have the same signatures (`RunManager.OnEnded` returns `SerializableRun` instead of a progress result; the
+  patch does not read it).
+- Not supported on the v0.111 build: a teammate's shop purchase in a co-op replay (v0.111 has no purchase message), and
+  Blitz. Spirebird co-op tapes are refused anyway.
+- `RunSetup.MapGameMode` handles the v0.111 game-mode numbering of tapes.
+- Still to do: compare the tape's `ModelIdHash` with the running build at load.
+- Replay gaps found by the v0.111.0 Spirebird tapes, fixed in shared code (both builds): a shop card removal opened
+  and cancelled (an empty deck choice with no removal purchase after it); Tiny Mailbox's potion claims, written before
+  the HEAL rest option that offers them; map votes after a resume, whose recorded map generation count is lower than
+  the replay's (the game dropped them, and each floor waited 8 s for the fallback); the Fake Merchant event's shop,
+  which is in an event room; Cauldron's potion claims, written before the shop purchase that offers them (28_09 floor
+  36).
+- A fast-forward skips the Punch Off event's punching animation (`PunchOff.PunchEachOther`, effects only). In Instant
+  fast mode it spawned effects every frame; one unattended check logged "Handle is not initialized" from it and then
+  died with an access violation in GXJ8RA5EJAU1 (the link between the two is inferred). Another check died silently
+  in 26_10_2026_1P with no Punch Off in its log; its cause is unknown, and the tape replayed clean on the next pass.
 
 ### Modded tapes
 Tapes recorded with Ultimate Custom Run (for example REWZXLEPV5VT, model hash 2938043763) need the same UCR version loaded, because the modifier IDs (`HEADSTART`, `CARD_SWARM`…) only exist there. The tape stores mod versions but no DLL hash, so the right UCR build has to be picked by version string from UCR's git history.

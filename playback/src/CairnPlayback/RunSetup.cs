@@ -298,9 +298,26 @@ internal static class RunSetup
     {
         if (plan.IsCoop) return StartCoop(plan);
         var player = Player.CreateForNewRun(plan.Character, plan.PlayerUnlocks[0], SingleplayerNetId);
+#if STS2_V0111
+        // v0.111's StartNewSingleplayerRun makes the player itself, with the profile's unlocks. Its steps, with the
+        // player the plan made (the tape's unlocks).
+        return StartSingleplayerV0111(plan, player);
+#else
         return NGame.Instance!.StartNewSingleplayerRun(
             player, shouldSave: false, plan.Acts, plan.Modifiers, plan.Seed, plan.GameMode, plan.IsCustom, plan.Ascension);
+#endif
     }
+
+#if STS2_V0111
+    private static async Task<RunState> StartSingleplayerV0111(RunPlan plan, Player player)
+    {
+        var state = GameBuild.CreateRunState(new[] { player }, plan.Acts, plan.Modifiers, plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);
+        RunManager.Instance.SetUpNewSingleplayer(state, shouldSave: false);
+        if (StartRunMethod == null) throw new MissingMethodException(nameof(NGame), "StartRun");
+        await (Task)StartRunMethod.Invoke(NGame.Instance, new object[] { state })!;
+        return state;
+    }
+#endif
 
     private static readonly System.Reflection.MethodInfo? StartRunMethod =
         typeof(NGame).GetMethod("StartRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -314,8 +331,7 @@ internal static class RunSetup
     private static async Task<RunState> StartCoop(RunPlan plan)
     {
         var players = plan.PlayerIds.Select((id, slot) => Player.CreateForNewRun(plan.Characters[slot], plan.PlayerUnlocks[slot], id)).ToList();
-        var state = RunState.CreateForNewRun(players, plan.Acts.Select(a => a.ToMutable()).ToList(), plan.Modifiers,
-            plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);
+        var state = GameBuild.CreateRunState(players, plan.Acts, plan.Modifiers, plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);
         var service = new ReplayHostService(plan.LocalPlayerId);
         RunManager.Instance.SetUpTest(state, service, disableCombatStateSync: true, shouldSave: false);
         RunManager.Instance.GenerateRooms();

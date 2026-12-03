@@ -416,7 +416,7 @@ internal sealed class ReplayController
         // The local selector, not a per-player one: with a per-player selector the game reserves no choice ID, does
         // not pause the action for the choice (so no resume and no new action ID) and reports nothing, unlike the live
         // run. With the local selector it does all of that except the report, which ReplaySelector makes itself.
-        _selectorScope = RunManager.Instance.CardSelectorStack.UseLocalSelector(new ReplaySelector(_broker, player));
+        _selectorScope = GameBuild.UseLocalSelector(new ReplaySelector(_broker, player));
     }
 
     private void OnRunStarted(RunState _) => Observe(BoundaryType.RunStart);
@@ -768,7 +768,7 @@ internal sealed class ReplayController
             // checked as they are now.
             Waiting = $"Waiting for the game to reach {description}";
             Changed?.Invoke();
-            if (!await WaitUntilAsync(() => RunManager.Instance.HasRunEnded, TimeoutFor(type)))
+            if (!await WaitUntilAsync(() => GameBuild.HasRunEnded, TimeoutFor(type)))
             {
                 Diverge(step, description, "the run did not end");
                 return (false, null);
@@ -849,6 +849,7 @@ internal sealed class ReplayController
             case AuxRecord aux when ReplayScript.IsBlitzPurchase(aux):
                 return await UiDriver.BuyBlitzAsync(this, step, ReplayScript.BlitzEntryType(aux)!);
             case RewardClaimRecord claim:
+                await StartSourceForClaimAsync(step);
                 return await UiDriver.ClaimRewardAsync(this, step, claim);
             case ShopBuyRecord buy:
                 return await UiDriver.BuyAsync(this, step, buy);
@@ -874,12 +875,22 @@ internal sealed class ReplayController
         Changed?.Invoke();
         switch (action)
         {
-            case NetVoteForMapCoordAction:
+            case NetVoteForMapCoordAction vote:
                 await UiDriver.AdvanceToMapAsync(this);
+                // The map generation count restarts when a run is loaded, so votes recorded after a resume carry a
+                // lower count than the replay's, which plays through without reloading; the game drops a vote whose
+                // count is lower than its own (18E0P229R2SD, 5PG07TU25SEA: Spirebird v0.111.0 tapes of 3 and 2
+                // sessions). The vote is for the recorded coordinate on the live map.
+                if (vote.destination is { } dest && dest.mapGenerationCount != RunManager.Instance.MapSelectionSynchronizer.MapGenerationCount)
+                {
+                    dest.mapGenerationCount = RunManager.Instance.MapSelectionSynchronizer.MapGenerationCount;
+                    vote.destination = dest;
+                    action = vote;
+                }
                 break;
             case NetPickRelicAction pick:
                 await UiDriver.OpenTreasureChestAsync(this);
-                pick.roundIndex = TapeDecoder.TreasureRound();
+                pick = GameBuild.WithTreasureRound(pick, TapeDecoder.TreasureRound);
                 action = pick;
                 break;
             case NetVoteToMoveToNextActAction:
@@ -1127,6 +1138,13 @@ internal sealed class ReplayController
     /// <summary>Starts the recorded input a choice belongs to, if its screen is up. True when something was started.</summary>
     private async Task<bool> StartInputThatAsksForChoiceAsync(ReplayStep choiceStep)
     {
+        // A card removal the player opened in a shop and cancelled: an empty deck choice and no removal purchase after
+        // it (07_10_2026_1P floor 27, a Spirebird v0.111.0 tape). Open the removal service; the empty choice cancels it.
+        if (IsCancelledShopRemoval(choiceStep) && await UiDriver.OpenCardRemovalAsync(this, choiceStep))
+        {
+            Log.Line($"#{choiceStep.Record.Index}: opened the shop's card removal for this empty deck choice (cancelled in the recording).");
+            return true;
+        }
         for (int i = Cursor + 1; i < Script.Steps.Count && i <= Cursor + 12; i++)
         {
             var s = Script.Steps[i];
@@ -1165,6 +1183,63 @@ internal sealed class ReplayController
         // Card rewards that the player skipped are recorded only after the map vote; open one if it is on screen.
         if (!await UiDriver.OpenCardRewardAsync(this)) return false;
         Log.Line($"#{choiceStep.Record.Index}: opened the card reward on screen for this choice.");
+        return true;
+    }
+
+    /// <summary>
+    /// A reward claimed in a rest site or a shop comes from the rest option or purchase that follows it on the tape:
+    /// Tiny Mailbox's two potion rewards are offered while HEAL runs, and the rest option is written when it finishes
+    /// (07_10_2026_1P floor 47 and 05_10_2026_1P floor 28, Spirebird v0.111.0 tapes); Cauldron's five potion rewards
+    /// are offered while its purchase runs, and the purchase is written when the rewards are done (28_09_2026_1P floor
+    /// 36). Starts that option or purchase first, unless a rewards screen is already up.
+    /// </summary>
+    private async Task StartSourceForClaimAsync(ReplayStep claimStep)
+    {
+        if (UiDriver.IsRewardsScreenUp) return;
+        bool restSite = UiDriver.IsInRestSite, shop = !restSite && UiDriver.IsInShop;
+        if (!restSite && !shop) return;
+        for (int i = Cursor + 1; i < Script.Steps.Count; i++)
+        {
+            var s = Script.Steps[i];
+            if (Script.IsTeammates(s.Record)) continue;
+            if (s.Record is BoundaryRecord) return;
+            bool started;
+            if (restSite && s.Record is AuxRecord { AuxType: AuxRecord.RestOption } aux)
+            {
+                if (_preExecuted.Contains(s.Record.Index)) return;
+                started = await UiDriver.ChooseRestOptionAsync(this, s, aux.DataText ?? "", quiet: true);
+            }
+            else if (shop && s.Record is ShopBuyRecord buy)
+            {
+                // A purchase the game makes itself (Expected) is not the replay's to start.
+                if (_preExecuted.Contains(s.Record.Index) || s.Role != StepRole.Input) return;
+                started = await UiDriver.BuyAsync(this, s, buy, quiet: true);
+            }
+            else continue;
+            if (started)
+            {
+                _preExecuted.Add(s.Record.Index);
+                Log.Line($"#{s.Record.Index}: started early because claim #{claimStep.Record.Index} comes from it.");
+            }
+            return;
+        }
+    }
+
+    /// <summary>
+    /// An empty deck choice whose next shop purchase, before the room is left, is not a card removal: the player opened
+    /// the removal service and cancelled it.
+    /// </summary>
+    private bool IsCancelledShopRemoval(ReplayStep choiceStep)
+    {
+        if (!_choices.TryGetValue(choiceStep.Record.Index, out var decoded) || decoded.Result is not { } recorded) return false;
+        if (recorded.type != PlayerChoiceType.DeckCard || recorded.deckCards is { Count: > 0 }) return false;
+        for (int i = Cursor + 1; i < Script.Steps.Count; i++)
+        {
+            var record = Script.Steps[i].Record;
+            if (Script.IsTeammates(record)) continue;
+            if (record is ShopBuyRecord buy) return buy.EntryKind != ShopEntryKind.CardRemoval;
+            if (record is BoundaryRecord { Type: BoundaryType.RoomExit } || record is ChoiceRecord) return true;
+        }
         return true;
     }
 
@@ -1292,7 +1367,7 @@ internal sealed class ReplayController
             CoopView.OpenRecordingPlayersChest(this, step, host, record.Owner);
         if (action is NetPickRelicAction pick)
         {
-            pick.roundIndex = TapeDecoder.TreasureRound();
+            pick = GameBuild.WithTreasureRound(pick, TapeDecoder.TreasureRound);
             action = pick;
         }
         string who = PlayerLabel(record.Owner);

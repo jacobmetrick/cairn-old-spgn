@@ -18,11 +18,17 @@ internal static class ReplayHistory
     [HarmonyPrefix]
     public static void Prefix(RunManager __instance)
     {
-        if (!__instance.HasRunEnded) ReplayController.Active?.ObserveRunEnd();
+        if (!GameBuild.HasRunEnded) ReplayController.Active?.ObserveRunEnd();
     }
 
     [HarmonyPostfix]
     public static void Postfix(RunManager __instance, bool isVictory)
+    {
+        GameBuild.NoteRunEnded();
+        PostfixCore(__instance, isVictory);
+    }
+
+    private static void PostfixCore(RunManager __instance, bool isVictory)
     {
         try
         {

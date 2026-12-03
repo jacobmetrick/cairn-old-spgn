@@ -87,9 +87,17 @@ internal static class ReplayInputGuard
     [HarmonyPrefix]
     public static bool BeforeEndTurn() => !Refuse("end the turn");
 
+#if STS2_V0111
+    // v0.111: the map screen queues the vote itself; the replay queues its own (GameBuild.VoteForMapCoord), so this
+    // path is only the player's.
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen), nameof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.OnMapPointSelectedLocally))]
+    [HarmonyPrefix]
+    public static bool BeforeMapVote() => !Refuse("vote on the map");
+#else
     [HarmonyPatch(typeof(MapSelectionSynchronizer), nameof(MapSelectionSynchronizer.OnLocalPlayerVotedFor))]
     [HarmonyPrefix]
     public static bool BeforeMapVote() => !Refuse("vote on the map", replayUsesThisPath: true);
+#endif
 
     [HarmonyPatch(typeof(TreasureRoomRelicSynchronizer), nameof(TreasureRoomRelicSynchronizer.PickRelicLocally))]
     [HarmonyPrefix]
@@ -132,6 +140,18 @@ internal static class ReplayInputGuard
         return false;
     }
 
+#if STS2_V0111
+    // v0.111: a shop slot's click buys through MerchantEntry.OnTryPurchaseWrapper, which the replay (GameBuild.PurchaseLocal)
+    // and Lord's Parasol call too; the slot's own handler is only the player's.
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.Shops.NMerchantSlot), "OnSelected")]
+    [HarmonyPrefix]
+    public static bool BeforePurchase(ref Task __result)
+    {
+        if (!Refuse("buy something")) return true;
+        __result = Task.CompletedTask;
+        return false;
+    }
+#else
     [HarmonyPatch(typeof(MerchantSynchronizer), nameof(MerchantSynchronizer.PurchaseLocalEntry))]
     [HarmonyPrefix]
     public static bool BeforePurchase(MerchantEntry entry, ref Task<bool> __result)
@@ -140,6 +160,7 @@ internal static class ReplayInputGuard
         __result = Task.FromResult(false);
         return false;
     }
+#endif
 
     [HarmonyPatch(typeof(NTreasureRoom), "OnChestButtonReleased")]
     [HarmonyPrefix]

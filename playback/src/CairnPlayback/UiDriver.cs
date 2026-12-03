@@ -74,7 +74,7 @@ internal static class UiDriver
         // enchant was lost; BHZSEBQ0SHYG and J342LPTVTCR2 floor 7, a rest site's Smith upgrade; UKZK8EKNGQ67 floor 6, a
         // co-op chest relic's max HP). The old 15 s wait for the map had covered that. The room shows a usable proceed
         // once it is done; the replay waits for it without clicking it (that would cast a second vote).
-        if (RunManager.Instance.DebugOnlyGetState()?.GameMode == MegaCrit.Sts2.Core.Runs.GameMode.Blitz)
+        if (GameBuild.IsBlitz(RunManager.Instance.DebugOnlyGetState()))
         {
             bool Done() => RoomSettled() && (FindAll<NProceedButton>(RunNode).Any(Usable)
                 || FindAll<NEventOptionButton>(RunNode).Any(b => Usable(b) && b.Option.IsProceed && !b.Option.IsLocked));
@@ -116,7 +116,7 @@ internal static class UiDriver
                     // done (a co-op treasure room's after the relic is picked, 743C77T9VBXN floor 9).
                     proceeded = true;
                     c.Log.Line($"Leaving the room: no usable proceed (screen {MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext.ActiveScreenContext.Instance.GetCurrentScreen()?.GetType().Name ?? "none"}), opening the map.");
-                    RunManager.Instance.Proceed();
+                    GameBuild.OpenMap();
                 }
             }
             await c.SleepAsync(0.4);
@@ -224,6 +224,13 @@ internal static class UiDriver
     // ---------------------------------------------------------------- rewards
 
     private static NRewardsScreen? RewardsScreen => FindAll<NRewardsScreen>(RunNode).FirstOrDefault(s => s.IsVisibleInTree());
+
+    public static bool IsRewardsScreenUp => RewardsScreen != null;
+
+    public static bool IsInRestSite => FindAll<NRestSiteRoom>(RunNode).Count > 0;
+
+    /// <summary>True in a shop, the Fake Merchant event's included.</summary>
+    public static bool IsInShop => TryInventory() != null;
 
     public static Task<bool> ClaimRewardAsync(ReplayController c, ReplayStep step, RewardClaimRecord claim) =>
         ClaimRewardAsync(c, step, claim.Type, claim.Model);
@@ -489,6 +496,18 @@ internal static class UiDriver
 
     // ---------------------------------------------------------------- shop
 
+    /// <summary>
+    /// Opens the shop's card removal service, as its button does, for a removal the recording opened and cancelled
+    /// (the empty deck choice that follows cancels it). False when not in a shop or the service is used up.
+    /// </summary>
+    public static async Task<bool> OpenCardRemovalAsync(ReplayController c, ReplayStep step)
+    {
+        if (TryInventory()?.CardRemovalEntry is not { IsStocked: true } removal) return false;
+        if (!await WaitForPurchaseSlotAsync(c, step)) return false;
+        _ = TaskHelper.RunSafely(GameBuild.PurchaseLocal(removal));
+        return true;
+    }
+
     public static async Task<bool> BuyAsync(ReplayController c, ReplayStep step, ShopBuyRecord buy, bool quiet = false)
     {
         // A card removal asks for a choice, and so does a relic whose pickup picks cards (Gnarled Hammer, Punch Dagger:
@@ -511,7 +530,7 @@ internal static class UiDriver
             c.Diverge(step, "shop", $"{buy.Model} costs {entry.Cost}, recorded {price}", pause: false);
         if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{buy.Index} step {step.Number}: buy {buy.EntryKind} {buy.Model}");
-        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        _ = TaskHelper.RunSafely(GameBuild.PurchaseLocal(entry));
         return true;
     }
 
@@ -570,21 +589,21 @@ internal static class UiDriver
     {
         c.SetWaiting($"Waiting for the Blitz merchant ({entryType})");
         MerchantInventory? inventory = null;
-        if (!await c.WaitUntilAsync(() => (inventory = TryInventory()) is { IsBlitzShop: true }, 15))
+        if (!await c.WaitUntilAsync(() => GameBuild.IsBlitzShop(inventory = TryInventory()), 15))
         {
             c.Diverge(step, "shop", inventory == null ? "the game is not in a shop" : "the shop is not a Blitz merchant");
             return false;
         }
         if (!await c.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10)) { c.Diverge(step, "shop", "the game stayed busy"); return false; }
-        var entry = inventory!.BlitzEntries.FirstOrDefault(e => e.IsStocked && e.GetType().Name == entryType);
+        var entry = GameBuild.BlitzEntries(inventory!).FirstOrDefault(e => e.IsStocked && e.GetType().Name == entryType);
         if (entry == null)
         {
-            c.Diverge(step, "shop", $"no available {entryType} (offered: {string.Join(", ", inventory.BlitzEntries.Select(e => e.GetType().Name + (e.IsStocked ? "" : " (used)")))})");
+            c.Diverge(step, "shop", $"no available {entryType} (offered: {string.Join(", ", GameBuild.BlitzEntries(inventory!).Select(e => e.GetType().Name + (e.IsStocked ? "" : " (used)")))})");
             return false;
         }
         if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{step.Record.Index} step {step.Number}: Blitz merchant {entryType}");
-        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        _ = TaskHelper.RunSafely(GameBuild.PurchaseLocal(entry));
         return true;
     }
 
@@ -616,7 +635,7 @@ internal static class UiDriver
         var entry = matches[0];
         if (!await WaitForPurchaseSlotAsync(c, step)) return false;
         c.Log.Line($"#{step.Record.Index} step {step.Number}: buy {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} (matched by price)");
-        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        _ = TaskHelper.RunSafely(GameBuild.PurchaseLocal(entry));
         return true;
     }
 
@@ -647,32 +666,30 @@ internal static class UiDriver
             "card" => inv.CardEntries.ToList(),
             "relic" => inv.RelicEntries,
             "potion" => inv.PotionEntries,
-            "blitz" => inv.BlitzEntries,
+            "blitz" => GameBuild.BlitzEntries(inv),
             "removal_service" => inv.CardRemovalEntry is { } r ? new MerchantEntry[] { r } : Array.Empty<MerchantEntry>(),
-            _ => inv.AllEntries,
+            _ => inv.AllEntries.ToList(),
         };
         string how = "by entry id";
-        var entry = entryId is { } id ? inv.AllEntries.FirstOrDefault(e => e.Id == id && Fits(e)) : null;
+        var entry = entryId is { } id ? inv.AllEntries.FirstOrDefault(e => GameBuild.EntryId(e) == id && Fits(e)) : null;
         if (entry == null && slot is { } sl && sl >= 0 && sl < ofKind.Count && Fits(ofKind[sl])) { entry = ofKind[sl]; how = "by slot"; }
         if (entry == null && (model != null || entryClass != null)) { entry = ofKind.FirstOrDefault(Fits); how = "by model"; }
         if (entry == null)
         {
-            string offered = string.Join(", ", inv.AllEntries.Where(e => e.IsStocked).Select(e => $"{e.Id}:{ModelOf(e) ?? e.GetType().Name} {e.Cost}"));
+            string offered = string.Join(", ", inv.AllEntries.Where(e => e.IsStocked).Select(e => $"{GameBuild.EntryId(e)}:{ModelOf(e) ?? e.GetType().Name} {e.Cost}"));
             c.Diverge(step, "shop", $"{what} (entry {entryId}) is not for sale (stocked: {offered}); buy it by hand and press Skip");
             return false;
         }
         if (how != "by entry id")
-            c.Diverge(step, "shop", $"entry {entryId} is not {what}; buying entry {entry.Id} {how}", pause: false);
+            c.Diverge(step, "shop", $"entry {entryId} is not {what}; buying entry {GameBuild.EntryId(entry)} {how}", pause: false);
         if (price is { } p && entry.Cost != p)
             c.Diverge(step, "shop", $"{ModelOf(entry) ?? entry.GetType().Name} costs {entry.Cost}, recorded {p}", pause: false);
         if (!await WaitForPurchaseSlotAsync(c, step)) return false;
-        c.Log.Line($"#{step.Record.Index} step {step.Number}: buy entry {entry.Id} {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} ({how})");
-        _ = TaskHelper.RunSafely(RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry));
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: buy entry {GameBuild.EntryId(entry)} {ModelOf(entry) ?? entry.GetType().Name} for {entry.Cost} ({how})");
+        _ = TaskHelper.RunSafely(GameBuild.PurchaseLocal(entry));
         return true;
     }
 
-    private static readonly FieldInfo? PurchaseInFlight =
-        typeof(MerchantInventory).GetField("_purchaseInFlight", BindingFlags.Instance | BindingFlags.NonPublic);
 
     /// <summary>
     /// Waits until the shop has finished the previous purchase. The game refuses a purchase while another is in flight
@@ -682,7 +699,7 @@ internal static class UiDriver
     /// </summary>
     private static async Task<bool> WaitForPurchaseSlotAsync(ReplayController c, ReplayStep step)
     {
-        bool Busy() => TryInventory() is { } inv && PurchaseInFlight?.GetValue(inv) is true;
+        bool Busy() => TryInventory() is { } inv && GameBuild.PurchaseInFlight(inv);
         if (!Busy()) return true;
         if (await c.WaitUntilAsync(() => !Busy(), 30)) return true;
         c.Diverge(step, "shop", "the previous purchase never finished");
@@ -691,11 +708,12 @@ internal static class UiDriver
 
     /// <summary>No shop purchase of the local player in flight and no game action running.</summary>
     private static bool RoomSettled() =>
-        !(TryInventory() is { } inv && PurchaseInFlight?.GetValue(inv) is true) && !RunManager.Instance.ActionExecutor.IsRunning;
+        !(TryInventory() is { } inv && GameBuild.PurchaseInFlight(inv)) && !RunManager.Instance.ActionExecutor.IsRunning;
 
     private static MerchantInventory? TryInventory()
     {
-        try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? RunManager.Instance.MerchantSynchronizer.GetLocalInventory() : null; }
+        // A merchant room, or the Fake Merchant event (18E0P229R2SD floor 42), whose shop is in an event room.
+        try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? GameBuild.LocalInventory() : GameBuild.FakeMerchantInventory(); }
         catch { return null; }
     }
 

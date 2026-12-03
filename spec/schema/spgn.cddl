@@ -31,6 +31,7 @@ spgn-header = {
   ? 107 => bool,                ; Autoslay
   ? 120 => player-unlocks,      ; cairn: each player's own unlocks
   ? 121 => branch-source,       ; cairn: the replayed tape a branched tape starts with
+  ? 132 => console-use,         ; cairn (E14): dev console use over the whole tape
   * int => any
 }
 
@@ -82,7 +83,7 @@ spgn-body = [* record]
 
 record = preamble / action / choice / boundary / session / aux / fault / checksum
        / reward-claim / shop-buy / rest-option / net-id-table / play-resolved
-       / net-message / unknown-record
+       / net-message / console-command / unknown-record
 
 anchor = uint
 net-id = uint .size 8           ; player net ID (1 in single player)
@@ -108,6 +109,7 @@ preamble = {
   ? 14 => true,                 ; first-run profile
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks
   ? 21 => branch-source,        ; cairn: as header key 121
+  ? 32 => console-state,        ; cairn (E14): console setting and debug flag at the start
   record-timing,                ; cairn (E12)
   * int => any
 }
@@ -181,6 +183,7 @@ session = {
   3 => run-rng,
   4 => player-rng,
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
+  ? 32 => console-state,        ; cairn (E14): console setting and debug flag of the resumed run
   record-timing,                ; cairn (E12)
   * int => any
 }
@@ -315,5 +318,37 @@ record-timing = (
 game-speed = {
   1 => tstr,                    ; fast-mode setting by name: "Normal", "Fast", "Instant"
   2 => uint,                    ; engine time scale in thousandths (1000 = normal)
+  * int => any
+}
+
+; ------------------------------------------------------------------ cairn: dev console commands (E14)
+
+; cairn: kind 15, only when header key 6 names cairn-recorder (0.4.0 and later). From any other producer, kind 15 is
+; an unknown-record. Written when the game runs the command, before its effects. See spec/extensions/cairn.md E14.
+console-command = {
+  0 => 15, 1 => anchor,
+  2 => tstr,                    ; command name as typed (the game matches it case-insensitively)
+  ? 3 => [+ tstr],              ; arguments, blanks removed; absent when none
+  ? 4 => net-id,                ; issuing player
+  ? 5 => uint,                  ; game action ID of the ConsoleCmdGameAction that ran it (co-op)
+  ? 6 => bool,                  ; the command's IsNetworked: true = it changes the run
+  ? 7 => bool,                  ; the command's DebugOnly
+  record-timing,                ; cairn (E12)
+  * int => any
+}
+
+; Preamble and session key 32. Either key is absent when the recorder could not read it.
+console-state = {
+  ? 1 => bool,                  ; SettingsSave.FullConsole
+  ? 2 => bool,                  ; the run's ExtraFields.UsedDebugCommand (kept in the run save)
+  * int => any
+}
+
+; Header key 132.
+console-use = {
+  ? 1 => bool,                  ; full console at the start (preamble key 32.1)
+  2 => bool,                    ; debug flag: preamble or any session key 32.2, or a recorded command with key 7 true
+  3 => uint,                    ; kind-15 records
+  4 => uint,                    ; of them, with key 6 true
   * int => any
 }

@@ -33,6 +33,7 @@ public static class Vectors
         Write(dir, "unknown-extensions", UnknownExtensions());
         Write(dir, "cairn-custom-branch", CairnCustomBranch());
         Write(dir, "cairn-timing", CairnTiming());
+        Write(dir, "cairn-console", CairnConsole());
         var bad = CoreMinimal();
         bad[^1] ^= 0xFF;
         Write(dir, "bad-crc", bad);
@@ -313,5 +314,42 @@ public static class Vectors
             Timed(Boundary(4, 7, true, 1, "CombatRoom", p, State(80, 99, relics: true)), (23, 12000)),
         };
         return Container(Header("cairn-recorder", "0.3.0", 1, 2, 1, 2, custom: false), recs);
+    }
+
+    /// <summary>
+    /// Dev console commands (E14), single player: the full-console setting and the run's debug flag in preamble key
+    /// 32; a run-changing command (gold, the only input among them), a command that only touches the profile (unlock),
+    /// a harmless one (log) and a typo; the gold shows at the room exit; header key 132 sums it up.
+    /// </summary>
+    static byte[] CairnConsole()
+    {
+        long[] p = { P1 };
+        CMap Console(long anchor, string cmd, string[] args, bool? networked, bool? debugOnly)
+        {
+            var m = Rec(15, anchor);
+            m.Add(2, cmd);
+            if (args.Length > 0) m.Add(3, args);
+            m.Add(4, P1);
+            if (networked is { } n) m.Add(6, n);
+            if (debugOnly is { } d) m.Add(7, d);
+            return m;
+        }
+        var preamble = Preamble("cairn-recorder", "0.4.0", 1, false);
+        preamble.Add(32, new CMap { { 1, false }, { 2, false } });
+        var recs = new List<CMap>
+        {
+            preamble,
+            new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } },
+            Boundary(2, 0, true, 0, "", p, State(80, 99)),
+            Boundary(3, 1, true, 1, "EventRoom", p, State(80, 99)),
+            Console(4, "gold", new[] { "99" }, true, true),
+            Console(5, "unlock", new[] { "all" }, false, true),
+            Console(6, "log", new[] { "Generic", "Debug" }, false, false),
+            Console(7, "gld", new[] { "5" }, null, null),
+            Boundary(8, 2, false, 1, "EventRoom", p, State(80, 198)),
+        };
+        var header = Header("cairn-recorder", "0.4.0", 1, 2, 1, 1, custom: false);
+        header.Add(132, new CMap { { 1, false }, { 2, true }, { 3, 4 }, { 4, 1 } });
+        return Container(header, recs);
     }
 }

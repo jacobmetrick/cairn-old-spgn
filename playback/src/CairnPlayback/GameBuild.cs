@@ -57,10 +57,26 @@ internal static class GameBuild
     public static MerchantInventory? LocalInventory()
     {
 #if STS2_V0111
-        return CurrentMerchantRoom()?.GetLocalInventory();
+        return CurrentMerchantRoom()?.GetLocalInventory() ?? FakeMerchantInventory();
 #else
+        // The Fake Merchant event registers its inventory here too (MerchantSynchronizer.SetMerchantInventory).
         return RunManager.Instance.MerchantSynchronizer.GetLocalInventory();
 #endif
+    }
+
+    /// <summary>
+    /// The Fake Merchant event's shop (an event room, not a merchant room), or null elsewhere. Both builds keep it on
+    /// the event model (<c>FakeMerchant.Inventory</c>).
+    /// </summary>
+    public static MerchantInventory? FakeMerchantInventory()
+    {
+        try
+        {
+            return RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.EventRoom room
+                && room.LocalMutableEvent is MegaCrit.Sts2.Core.Models.Events.FakeMerchant fake
+                ? fake.Inventory : null;
+        }
+        catch { return null; }
     }
 
     /// <summary>A player's shop inventory, or null outside a shop.</summary>

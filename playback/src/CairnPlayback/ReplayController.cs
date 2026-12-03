@@ -866,8 +866,18 @@ internal sealed class ReplayController
         Changed?.Invoke();
         switch (action)
         {
-            case NetVoteForMapCoordAction:
+            case NetVoteForMapCoordAction vote:
                 await UiDriver.AdvanceToMapAsync(this);
+                // The map generation count restarts when a run is loaded, so votes recorded after a resume carry a
+                // lower count than the replay's, which plays through without reloading; the game drops a vote whose
+                // count is lower than its own (18E0P229R2SD, 5PG07TU25SEA: Spirebird v0.111.0 tapes of 3 and 2
+                // sessions). The vote is for the recorded coordinate on the live map.
+                if (vote.destination is { } dest && dest.mapGenerationCount != RunManager.Instance.MapSelectionSynchronizer.MapGenerationCount)
+                {
+                    dest.mapGenerationCount = RunManager.Instance.MapSelectionSynchronizer.MapGenerationCount;
+                    vote.destination = dest;
+                    action = vote;
+                }
                 break;
             case NetPickRelicAction pick:
                 await UiDriver.OpenTreasureChestAsync(this);

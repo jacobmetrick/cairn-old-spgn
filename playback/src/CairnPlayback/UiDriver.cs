@@ -708,7 +708,8 @@ internal static class UiDriver
 
     private static MerchantInventory? TryInventory()
     {
-        try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? GameBuild.LocalInventory() : null; }
+        // A merchant room, or the Fake Merchant event (18E0P229R2SD floor 42), whose shop is in an event room.
+        try { return FindAll<NMerchantRoom>(RunNode).Count > 0 ? GameBuild.LocalInventory() : GameBuild.FakeMerchantInventory(); }
         catch { return null; }
     }
 

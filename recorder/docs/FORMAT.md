@@ -4,7 +4,12 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/CairnRecorder.Tests`, 92 passing, built against v0.114.0; the v0.111.0 build was not rebuilt for 0.2.0)
+## Confirmed by tests (`tests/CairnRecorder.Tests`, 101 passing, built against v0.114.0; the v0.111.0 build compiles for 0.3.0)
+- Decision timing (record keys 22–28, "Decision timing" below): deltas, segment starts, think time leaving out paused
+  and unfocused time, the input lag of a queued input, the game speed at segment starts and changes, and times read
+  back through the reader (`src/Spgn/TapeTiming.cs`) across resumes, untimed records, in-progress and branched
+  tapes; the reader ignores the keys on other producers' tapes and `spgn-diff` treats them as expected
+  (`TimingTests`, with a simulated clock).
 - Modifier settings (run params key 8, below) round-trip through preamble, header and the reader, are left out when no
   modifier has any, and map the game's `SavedProperties` groups (`ModifierPropsTests`). The reader library in
   `src/Spgn` was re-synced from Cairn Playback 0.9.15, which reads key 8.
@@ -90,6 +95,8 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 | 10 | RestOption | Yes, with deck indices and success. **Extension: key 5** = the player's net ID. | `RestSiteSynchronizer.AfterPlayerOptionChosen`, `CardPileCmd.RemoveFromDeck` |
 | 12 | PlayResolved | Yes, after an auto-played card resolves. | `CardCmd.AutoPlay` |
 
+**Every record** (all kinds above, from 0.3.0) also carries the decision-timing keys 22–28 ("Decision timing" below).
+
 Other Harmony hooks: `EventSynchronizer.ChooseLocalOption` (event option), `CardSelectCmd.FromChooseACardScreen`
 (card select), `RewardSynchronizer.SyncLocalObtained/SkippedRelic/Potion` (reward aux), `RunManager.CleanUp` (close for resume).
 The hooks on private methods (`CallHandlersOfType`, `SelectRewardForPlayer`) are skipped with a log line, not a
@@ -145,7 +152,7 @@ as teammate ShopBuy records already were; a replayer that drives one player must
 
 ## Header
 
-Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.2.1"`.
+Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.3.0"`. The 0.2.2 package still wrote `"0.2.1"` here.
 Tapes written before the rename (up to commit c617d78, including the three co-op test tapes) say `["spgn-recorder", "0.1.0"]`;
 both names mean this recorder. Spirebird writes `["spirebird-recorder", <version>]`. The numbers this recorder adds
 (record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys, per-player unlocks) are its own
@@ -207,6 +214,37 @@ character whose cards it adds (`CharacterModel`; the game throws without it), an
 run-history file had it. Confirmed from the v0.114.0 game code: `CharacterCards` is the only modifier with a saved
 property. Specified as spgn-spec E10; tested (`ModifierPropsTests`), not yet recorded in a played custom run.
 
+## Decision timing (extension, spgn-spec E12)
+
+From 0.3.0 every record says when it was written, and the local player's decisions say how long the game had waited
+for them. The format, the reasoning and how readers handle segments are in spgn-spec `spec/extensions/cairn.md`, E12.
+What the recorder does:
+
+| Key | Written | From |
+|---|---|---|
+| 22 think | Local Action records the player asked for, local Choice records, local RewardClaim (gold, relic, potion, special card, skips), local ShopBuy, local aux `event_option`, `rest_option`, `crystal_sphere_click` | Active ms from the last ready moment to the input |
+| 23 delta | Every record, 0 included | Ms since the previous record (`Stopwatch`) |
+| 24 segment start | The preamble of a new run, the session record of a resume (the preamble of a resume without a journal), and the first record after a hand-off | Unix ms |
+| 25 paused | When > 0 | `RunManager.IsPaused` setter (pause menu) |
+| 26 unfocused | When > 0, not while paused | The root window's `FocusEntered`/`FocusExited` (`FocusWatch`) |
+| 27 lag | When > 0 | Action: from `ActionQueueSynchronizer.RequestEnqueue` (local) or `ActionQueueSet.ActionEnqueued` (others); ShopBuy: from the purchase start |
+| 28 speed | Segment start and after a change | `SaveManager.Instance.PrefsSave.FastMode` by name, `Engine.TimeScale` × 1000 |
+
+**Ready moments** (where think time starts): every boundary; `ActionExecutor.AfterActionExecuted` for an action of
+the local player or of no player; `ActionQueueSet.PauseActionForPlayerChoice` for the local player; `NOverlayStack.Push`
+and `Remove`; `NMapScreen.Open` unless opened from the top bar; and each local input. All these members exist in
+v0.111.0 and v0.114.0 (checked in each decompile); both builds compile.
+
+**Why:** reproducing a playthrough faithfully includes how long the player took over each decision; Spirebird's
+format has only start and resume times in seconds. Spire Codex journals have `ms` per row, which was the only
+source until now.
+
+**Size** (measured, spgn-spec E12): +6.7 to +8.1 KB on real 155–163 KB tapes (4.2–5.2 %), re-encoded with the gaps
+of the same runs' Spire Codex journals.
+
+Not yet seen in a played run. Inferred, not confirmed: that the root window's focus signals follow the operating
+system's focus; that `PauseActionForPlayerChoice` covers every in-combat choice prompt.
+
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.
 - The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.
@@ -215,6 +253,7 @@ property. Specified as spgn-spec E10; tested (`ModifierPropsTests`), not yet rec
 - Runs that do not save are not recorded unless `record_unsaved_runs` is on. A Cairn Playback replay is never recorded, whatever that setting says; a run it hands over is recorded as a branched tape (below).
 - Combat-state dumps are off by default.
 - In-progress tapes (result 3, integrity key 9.8), which Spirebird does not write.
+- Decision timing (keys 22–28 on every record, below), which Spirebird does not write.
 - The co-op extensions ("Co-op" above): kind 13, owner keys on RewardClaim (9), ShopBuy (8) and RestOption (5),
   boundary key 12, Action key 6, aux keys 8–10 and `action_resumed`, teammates' reward claims, and the buyer as
   owner of `shop_purchase`. Readers that do not know them ignore unknown kinds and keys. Single-player tapes differ

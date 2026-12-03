@@ -777,7 +777,7 @@ internal sealed class RecordingSession
 
     private ulong RewardOwner(Reward reward) => OwnerOf(reward) ?? GameFacts.LocalOwner(_state);
 
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
     // v0.111's MerchantEntry has no public Player property; the field is the same.
     private static readonly FieldInfo? MerchantEntryPlayer = typeof(MerchantEntry).GetField("_player", BindingFlags.Instance | BindingFlags.NonPublic);
 #endif
@@ -786,7 +786,7 @@ internal sealed class RecordingSession
     {
         try
         {
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
             if (MerchantEntryPlayer?.GetValue(entry) is Player p) return p.NetId;
 #else
             if (entry.Player is { } p) return p.NetId;
@@ -950,7 +950,7 @@ internal sealed class RecordingSession
         indices.Clear();
     });
 
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
     // v0.111's RelicsAwarded has no second argument.
     private void OnRelicsAwarded(List<RelicPickingResult> results) => Guarded("treasure relic", () =>
 #else
@@ -1057,7 +1057,7 @@ internal sealed class RecordingSession
                 // Written once the deck pick arrives as a choice.
                 _pendingDeckRewards[owner] = removal;
                 break;
-#if !STS2_V0111
+#if STS2_0113_OR_LATER
             case CardUpgradeReward upgrade:
                 // v0.113: also completes with a deck pick.
                 _pendingDeckRewards[owner] = upgrade;
@@ -1085,7 +1085,7 @@ internal sealed class RecordingSession
             PotionReward => RewardType.Potion,
             SpecialCardReward => RewardType.SpecialCard,
             CardRemovalReward => RewardType.RemoveCard,
-#if !STS2_V0111
+#if STS2_0113_OR_LATER
             CardUpgradeReward => TapeRecords.CardUpgradeRewardType,
 #endif
             CardReward => RewardType.Card,
@@ -1095,7 +1095,7 @@ internal sealed class RecordingSession
     });
 
     private static RewardType DeckRewardType(Reward reward) =>
-#if !STS2_V0111
+#if STS2_0113_OR_LATER
         reward is CardUpgradeReward ? TapeRecords.CardUpgradeRewardType :
 #endif
         RewardType.RemoveCard;
@@ -1107,7 +1107,7 @@ internal sealed class RecordingSession
         ulong owner = EntryOwner(entry);
         if (inventory == null && _state.CurrentRoom is MerchantRoom room)
         {
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
             try { inventory = room.Inventories.FirstOrDefault(i => i.Player?.NetId == owner) ?? room.GetLocalInventory(); }
 #else
             try

@@ -315,11 +315,13 @@ before the rename stay in `spgn-recorder\tapes`.
 - **Launch:** journals untouched for `stale_journal_days` are finalized as abandoned and incomplete.
 
 ## Game versions
-The mod builds for two game versions from the same source (`build.ps1 -GameTarget v0113|v0111`; v0111 defines
-`STS2_V0111`). Both builds hook the same events; where v0.111 names a member differently, the v0.111 equivalent is used.
+The mod builds for two game versions from the same source (`build.ps1 -GameTarget v0113|v0111`; the targets and their
+flags come from `GameVersions.props`, see the README's "Game versions"). The v0113 build defines `STS2_0111_OR_LATER`
+and `STS2_0113_OR_LATER`; the v0111 build only `STS2_0111_OR_LATER`. Both builds hook the same events; where v0.111
+names a member differently, the v0.111 equivalent is used (under `#if !STS2_0113_OR_LATER`).
 The v0111 target must be built against a v0.111 game copy (`-GamePath`): built against the default Steam install
 (v0.114) it fails with CS0117 on v0.111-only members such as `OnTryPurchaseWrapper`. `build.ps1` reads the game's
-`release_info.json` and stops when its version does not match `-GameTarget`.
+`release_info.json` and stops unless `-GameTarget` is the newest listed build at or below that version.
 Confirmed from a decompile of each version's `sts2.dll`; not yet exercised in either game.
 
 The `v0113` target compiles against the installed game, which is now v0.114.0. v0.114.0 needs no target of its

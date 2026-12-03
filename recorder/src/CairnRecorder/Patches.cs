@@ -6,7 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
-#if !STS2_V0111
+#if STS2_0113_OR_LATER
 using MegaCrit.Sts2.Core.Entities.Save;
 #endif
 using MegaCrit.Sts2.Core.GameActions;
@@ -23,13 +23,14 @@ using MegaCrit.Sts2.Core.Saves;
 namespace CairnRecorder;
 
 // Every hook only observes. Each one catches its own exceptions so the game never sees them.
-// Builds for game v0.111 define STS2_V0111 (build.ps1 -GameTarget v0111); the two builds hook the same events
+// Builds define STS2_MMMM_OR_LATER for every game build up to their target (GameVersions.props): v0.113 code is under
+// STS2_0113_OR_LATER, the v0.111 fallback under its negation. The builds hook the same events
 // through the members each version has.
 
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.OnEnded))]
 internal static class RunEndedPatch
 {
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
     // v0.111: OnEnded returns the ended run itself.
     private static void Postfix(bool isVictory, SerializableRun __result) => End(isVictory, __result);
 #else
@@ -205,7 +206,7 @@ internal static class RewardModelPatches
 [HarmonyPatch(typeof(MerchantEntry))]
 internal static class ShopPatches
 {
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
     // v0.111: purchases start in OnTryPurchaseWrapper; card removal has its own three-argument version (below).
     [HarmonyPrefix, HarmonyPatch(nameof(MerchantEntry.OnTryPurchaseWrapper), typeof(MerchantInventory), typeof(bool))]
 #else
@@ -214,7 +215,7 @@ internal static class ShopPatches
     private static void Attempt(MerchantEntry __instance, MerchantInventory? inventory, bool ignoreCost) =>
         RecordingSession.Current?.RecordShopAttempt(__instance, inventory, ignoreCost);
 
-#if STS2_V0111
+#if !STS2_0113_OR_LATER
     [HarmonyPrefix, HarmonyPatch(typeof(MerchantCardRemovalEntry), nameof(MerchantCardRemovalEntry.OnTryPurchaseWrapper),
         typeof(MerchantInventory), typeof(bool), typeof(bool))]
     private static void RemovalAttempt(MerchantCardRemovalEntry __instance, MerchantInventory? inventory, bool ignoreCost) =>

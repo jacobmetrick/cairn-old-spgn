@@ -90,20 +90,37 @@ public sealed class ModifierPropsInfo
     }
 
     /// <summary>
+    /// Largest CBOR encoding of one property value that is recorded (spgn-spec E10, the same cap as E13's entries).
+    /// Mods keep whole configurations or generated card pools in a modifier's string properties; a larger value is left
+    /// out and its name goes in key 6.
+    /// </summary>
+    public const int MaxPropertyBytes = 4096;
+
+    /// <summary>
     /// Settings from the game's <c>SavedProperties</c> lists (name, value), one argument per list; null lists are
-    /// empty. <paramref name="omitted"/> names the card and card-array properties, which are not recorded. Null when
-    /// nothing is left.
+    /// empty. <paramref name="omitted"/> names the card and card-array properties, which are not recorded. String and
+    /// int-array values over <see cref="MaxPropertyBytes"/> are left out and named in <see cref="Omitted"/> too
+    /// (<paramref name="tooLarge"/> is told their name and size). Null when nothing is left.
     /// </summary>
     public static ModifierPropsInfo? FromGroups(
         IEnumerable<(string Name, int Value)>? ints, IEnumerable<(string Name, bool Value)>? bools,
         IEnumerable<(string Name, string? Value)>? strings, IEnumerable<(string Name, int[]? Value)>? intArrays,
-        IEnumerable<(string Name, string? Value)>? modelIds, IEnumerable<string>? omitted)
+        IEnumerable<(string Name, string? Value)>? modelIds, IEnumerable<string>? omitted,
+        Action<string, int>? tooLarge = null)
     {
         var info = new ModifierPropsInfo();
+        bool Fits(string name, object value)
+        {
+            int size = CborEncoder.Encode(value).Length;
+            if (size <= MaxPropertyBytes) return true;
+            info.Omitted.Add(name);
+            tooLarge?.Invoke(name, size);
+            return false;
+        }
         foreach (var (n, v) in ints ?? []) info.Ints[n] = v;
         foreach (var (n, v) in bools ?? []) info.Bools[n] = v;
-        foreach (var (n, v) in strings ?? []) if (v != null) info.Strings[n] = v;
-        foreach (var (n, v) in intArrays ?? []) if (v != null) info.IntArrays[n] = v.ToList();
+        foreach (var (n, v) in strings ?? []) if (v != null && Fits(n, v)) info.Strings[n] = v;
+        foreach (var (n, v) in intArrays ?? []) if (v != null && Fits(n, v)) info.IntArrays[n] = v.ToList();
         foreach (var (n, v) in modelIds ?? []) if (v != null) info.ModelIds[n] = v;
         info.Omitted.AddRange(omitted ?? []);
         return info.IsEmpty ? null : info;

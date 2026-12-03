@@ -123,7 +123,9 @@ internal static class GameFacts
                 saved.strings?.Select(p => (p.name, (string?)p.value)),
                 saved.intArrays?.Select(p => (p.name, (int[]?)p.value)),
                 saved.modelIds?.Select(p => (p.name, (string?)p.value?.ToString())),
-                (saved.cards?.Select(p => p.name) ?? []).Concat(saved.cardArrays?.Select(p => p.name) ?? []));
+                (saved.cards?.Select(p => p.name) ?? []).Concat(saved.cardArrays?.Select(p => p.name) ?? []),
+                (name, size) => ModEntry.Log($"Modifier {modifier.Id}: setting {name} is {size} bytes, over the " +
+                                             $"{ModifierPropsInfo.MaxPropertyBytes}-byte cap; left out (named in run params key 8 key 6)."));
         }
         catch (Exception ex)
         {

@@ -218,6 +218,7 @@ public sealed class CodexJournal
         SlotUnlocks = SlotUnlocks,
         Mods = Mods,
         Result = result ?? Result,
+        Damage = RecordingDamage.Of(this),
         Multiplayer = PlayerCount > 1,
         PlayerCount = PlayerCount,
     };

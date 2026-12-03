@@ -8,7 +8,13 @@ namespace CairnPlayback;
 /// <summary>One difference between the recording and the replayed game.</summary>
 internal sealed record Divergence(int RecordIndex, int Step, string Where, string What)
 {
-    public override string ToString() => $"record #{RecordIndex} (step {Step}) {Where}: {What}";
+    /// <summary>Set when the recording reports its own damage (<see cref="Spgn.RecordingDamage.DivergenceNote"/>).</summary>
+    public string? Flag { get; init; }
+
+    /// <summary>The divergence without <see cref="Flag"/>.</summary>
+    public string Message => $"record #{RecordIndex} (step {Step}) {Where}: {What}";
+
+    public override string ToString() => Flag == null ? Message : $"{Message} [{Flag}]";
 }
 
 /// <summary>One player's state inside a <see cref="StateSnapshot"/>.</summary>

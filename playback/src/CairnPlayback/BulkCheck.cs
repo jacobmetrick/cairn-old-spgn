@@ -11,6 +11,7 @@ namespace CairnPlayback;
 /// recorded as stuck instead of waiting for a click. One line per tape goes to
 /// <c>cairn-playback/checks/check-TIME.txt</c> in the game's user folder (and the game's log), then the game quits.
 /// Tapes are copied into the mod's folder first, as from the tape list; originals are only read.
+/// The last column of each line is the recording's own damage report (<see cref="Spgn.RecordingDamage"/>), or "-".
 /// <para>A start file (<c>NAME.cairnstart.json</c>, <see cref="Spgn.StartPoint"/>) in a checked folder replays its tape
 /// from the save it holds, at the record it names, to the end: how a hand-off from a simulator is tested.</para>
 /// </summary>
@@ -22,7 +23,9 @@ internal static class BulkCheck
     private static string _currentLabel = "";
     private static string? _output;
     private static ulong _started;
-    private static int _total, _clean;
+    private static int _total, _clean, _flagged;
+    /// <summary>The current recording's own damage report (<see cref="Spgn.RecordingDamage.Summary"/>), or "-".</summary>
+    private static string _currentDamage = "-";
 
     /// <summary>True while a check run is going on.</summary>
     public static bool Running => _queue != null;
@@ -61,7 +64,7 @@ internal static class BulkCheck
             Directory.CreateDirectory(dir);
             _output = Path.Combine(dir, $"check-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             Write($"Cairn Playback check of {tapes.Select(t => t.Path).Distinct().Count()} recording(s), {tapes.Count} replay(s) (co-op tapes from every player's seat) from {paths}; fast-forward, every check on.");
-            Write("result\tsteps\tseconds\trecording\tfirst divergence or reason");
+            Write("result\tsteps\tseconds\trecording\tfirst divergence or reason\trecording damage");
         }
         // Start from a fresh frame: the main menu is still being built.
         Callable.From(() => { TaskHelper.RunSafely(NextAsync()); }).CallDeferred();
@@ -84,7 +87,7 @@ internal static class BulkCheck
                     var (tapePath, start) = Spgn.StartPoint.Load(file);
                     started = (tapePath, null, $"{Path.GetFileName(tapePath)} from record #{start.Record} ({Path.GetFileName(file)})", start);
                 }
-                catch (Exception ex) { Write($"refused	-	-	{Path.GetFileName(file)}	{ex.Message}"); }
+                catch (Exception ex) { Write($"refused	-	-	{Path.GetFileName(file)}	{ex.Message}	-"); }
                 if (started is { } s) yield return s;
                 continue;
             }
@@ -112,7 +115,7 @@ internal static class BulkCheck
                     yield return f;
             }
             else if (File.Exists(path)) yield return path;
-            else Write($"missing\t-\t-\t{path}\tno such file or folder");
+            else Write($"missing\t-\t-\t{path}\tno such file or folder\t-");
         }
     }
 
@@ -121,21 +124,30 @@ internal static class BulkCheck
         if (_queue == null) return;
         if (_queue.Count == 0)
         {
-            Write($"Done: {_clean} of {_total} with no divergence, in {(Time.GetTicksMsec() - _started) / 1000.0:0.0} s.");
+            Write($"Done: {_clean} of {_total} with no divergence, in {(Time.GetTicksMsec() - _started) / 1000.0:0.0} s."
+                + (_flagged > 0 ? $" {_flagged} replay(s) of recordings that report their own damage." : ""));
             _queue = null;
             ((SceneTree)Engine.GetMainLoop()).Quit();
             return;
         }
         var (tape, slot, label, start) = _queue.Dequeue();
         _currentLabel = label;
+        _currentDamage = "-";
         try
         {
             string copy = TapeBrowser.CopyTape(tape);
+            // Read before the replay starts, so a recording that is refused still says it was damaged.
+            var (journal, loaded) = Spgn.Recording.Load(copy);
+            if (Spgn.RecordingDamage.Of(journal, loaded) is { } damage)
+            {
+                _currentDamage = damage.Summary;
+                _flagged++;
+            }
             await ReplayController.StartAsync(copy, viewSlot: slot, check: true, start: start);
         }
         catch (Exception ex)
         {
-            Write($"refused\t-\t-\t{label}\t{ex.Message}");
+            Write($"refused\t-\t-\t{label}\t{ex.Message}\t{_currentDamage}");
             // A start that failed after the run was created leaves it set, and every later start would fail with
             // "State is already set": go back to the main menu, which starts the next tape.
             if (MegaCrit.Sts2.Core.Runs.RunManager.Instance.DebugOnlyGetState() != null)
@@ -155,7 +167,7 @@ internal static class BulkCheck
         if (c.Finished && c.Divergences.Count == 0) _clean++;
         string detail = c.Divergences.Count > 0 ? c.Divergences[0].ToString() : c.Finished ? "" : c.Status;
         if (c.HandedOffInCheck) detail = ("handed off; " + detail).TrimEnd(' ', ';');
-        Write($"{result}\t{c.CurrentDecision}/{c.Script.DecisionCount}\t{c.ElapsedSeconds:0.0}\t{_currentLabel}\t{detail}");
+        Write($"{result}\t{c.CurrentDecision}/{c.Script.DecisionCount}\t{c.ElapsedSeconds:0.0}\t{_currentLabel}\t{detail}\t{_currentDamage}");
         if (c.HandedOffInCheck)
         {
             // Keep the handed-off run alive while a recorder writes its branch, then go on as usual.

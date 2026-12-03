@@ -85,12 +85,21 @@ public class AncientSaveTests
 /// <summary>A tape with the header of a committed test vector and a body of hand-written records.</summary>
 internal static class SyntheticTape
 {
-    public static SpgnTape Build(params Dictionary<object, object?>[] records)
+    public static SpgnTape Build(params Dictionary<object, object?>[] records) => Build(null, records);
+
+    /// <param name="editHeader">Changes the vector's header before the tape is written.</param>
+    public static SpgnTape Build(Action<Dictionary<object, object?>>? editHeader, params Dictionary<object, object?>[] records)
     {
         var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Vectors", "cairn-console.spgn"));
         int headerLength = (int)BitConverter.ToUInt32(bytes, 6);
         var body = Cbor.Encode(records.Cast<object?>().ToList());
-        var output = new List<byte>(bytes.AsSpan(0, 10 + headerLength).ToArray()) { (byte)'V' };
+        var header = (Dictionary<object, object?>)new CborReader(bytes, 10).Read()!;
+        editHeader?.Invoke(header);
+        var encoded = Cbor.Encode(header);
+        var output = new List<byte>(bytes.AsSpan(0, 6).ToArray());
+        output.AddRange(BitConverter.GetBytes((uint)encoded.Length));
+        output.AddRange(encoded);
+        output.Add((byte)'V');
         output.AddRange(BitConverter.GetBytes((uint)body.Length));
         output.AddRange(body);
         output.AddRange(BitConverter.GetBytes(Crc32C.Compute(output.ToArray())));

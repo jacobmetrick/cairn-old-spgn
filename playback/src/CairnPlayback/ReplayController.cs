@@ -128,6 +128,11 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        if (script.Source.Damage is { } damaged)
+        {
+            controller.Log.Line($"Warning: {damaged.Summary}.");
+            foreach (var f in damaged.Faults.Take(20)) controller.Log.Line($"  recorder fault at {damaged.Describe(f)}: {f.Message}");
+        }
         // Cairn E14: say up front that the run used the dev console; each command is logged at its step.
         if (script.Tape is { } recorded && ConsoleUse.FromHeader(recorded.Header) is { Used: true } console)
             controller.Log.Line($"Note: this run used the dev console: {console.Commands} command(s), {console.RunChanging} of them change the run and are replayed" +
@@ -1562,11 +1567,24 @@ internal sealed class ReplayController
 
     internal void Diverge(ReplayStep step, string where, string what, bool pause = true)
     {
-        var d = new Divergence(step.Record.Index, step.Number, where, what);
+        var damage = Source.Damage;
+        var d = new Divergence(step.Record.Index, step.Number, where, what) { Flag = damage?.DivergenceNote(DamagePosition(step.Record)) };
         Divergences.Add(d);
         Log.Divergence(d, Divergences.Count == 1);
-        if (pause) Waiting = $"Stuck: {what}. Do it by hand and press Skip, or press Step to retry.";
+        if (pause) Waiting = $"Stuck: {what}. Do it by hand and press Skip, or press Step to retry."
+            + (damage == null ? "" : " The recording reports its own damage.");
         Changed?.Invoke();
+    }
+
+    /// <summary>Where a record is, as <see cref="RecordingFault.Position"/> counts; null when its journal row is unknown.</summary>
+    private int? DamagePosition(TapeRecord record)
+    {
+        if (Source.Damage is not { IsJournal: true }) return record.Index;
+        if (record is Spgn.Codex.CodexRecord codex) return codex.Line.Number;
+        // A translated co-op journal: not every record was made from a line of its own, so take the last one before it.
+        for (int i = record.Index; i >= 0; i--)
+            if (Tape?.JournalLines?.TryGetValue(i, out var line) == true) return line.Number;
+        return null;
     }
 
     internal void SetWaiting(string text)

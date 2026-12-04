@@ -16,6 +16,8 @@
     <ProjectReference Include="../../src/Spgn/Spgn.csproj" />
     <ProjectReference Include="../../src/SpgnWriter/SpgnWriter.csproj" />
     <ProjectReference Include="../../tools/spgn-diff/spgn-diff.csproj" />
+    <!-- E13's save walker uses only the game's save types, so it is tested outside the game. -->
+    <Compile Include="../../src/CairnRecorder/ModSaveWalker.cs" Link="ModSaveWalker.cs" />
     <!-- Only the game's net serializer is used, to check payload compatibility outside the game. -->
     <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath></Reference>
     <Reference Include="GodotSharp"><HintPath>$(GameDataPath)/GodotSharp.dll</HintPath></Reference>

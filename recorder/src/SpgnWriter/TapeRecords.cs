@@ -367,7 +367,7 @@ public static class TapeRecords
     public static CMap Boundary(long anchor, BoundaryType type, IReadOnlyDictionary<int, long>? runRng,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>>? playerRng, int totalFloor, int actIndex, string room,
         string? data = null, CMap? state = null, string? eventId = null, IReadOnlyList<string>? restOptions = null,
-        IReadOnlyDictionary<ulong, CMap>? playerStates = null)
+        IReadOnlyDictionary<ulong, CMap>? playerStates = null, uint? modStateDigest = null)
     {
         var map = Start(RecordKind.Boundary, anchor);
         map.Add(2, (int)type);
@@ -382,7 +382,8 @@ public static class TapeRecords
         if (restOptions != null) map.Add(11, restOptions.ToList());
         // Key 12, an extension: a state anchor per player, keyed by net ID (multiplayer runs only).
         if (playerStates is { Count: > 0 }) map.Add(12, PlayerMap(playerStates));
-        return map;
+        // Key 30, an extension (spgn-spec E13): the mod state digest, on room entries after a save with mod state.
+        return map.AddIf(30, modStateDigest);
     }
 
     /// <summary>The state anchor (boundary key 9). Relic IDs are included only at the run end.</summary>

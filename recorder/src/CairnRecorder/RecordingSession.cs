@@ -52,6 +52,21 @@ internal sealed class RecordingSession
     private List<ModBuildInfo> _inventoryAtStart = new();
     private List<UnattributedPatches> _unattributedAtStart = new();
 
+    // E13 mod state, read from the game's run save as it was written. Null when the recorder config turns it off.
+    private readonly ModStateCapture? _modState = ModStateCapture.Create();
+    // True once the run-start ModState (occasion 1) is settled: written, or not wanted (a resume or a branch).
+    private bool _modStateStarted;
+    // E10's modifier settings from the preamble: a run-start entry equal to them is left out.
+    private List<ModifierPropsInfo?> _e10ModifierProps = new();
+    // The mod state of the last save, and whether the game saved since the last room entry.
+    private ModStateSnapshot? _lastModState;
+    private bool _savedSinceRoom;
+    // The resumed save's mod state, written as occasion 2 after the reload's room-entry boundary.
+    private ModStateSnapshot? _pendingResumeModState;
+    // The digest of the mod state the last ModState record holds, for change records (occasion 3).
+    private uint? _recordedModStateDigest;
+    private Action? _onSaved;
+
     private ActionExecutor? _executor;
     private PlayerChoiceSynchronizer? _choices;
     private RestSiteSynchronizer? _restSite;
@@ -219,6 +234,8 @@ internal sealed class RecordingSession
             _anchor = prefix.LastAnchor,
             _inventoryAtStart = fallback.ModInventory,
             _unattributedAtStart = fallback.UnattributedPatches,
+            // The copied records keep their ModState records; nothing is written at the hand-off (E13 section 4).
+            _modStateStarted = true,
         };
         // The copied records keep their own times; the player's play is a new clock segment from the hand-off.
         session._clock.StartSegment();
@@ -290,6 +307,7 @@ internal sealed class RecordingSession
         {
             var preamble = GameFacts.Preamble(state, resumed);
             (session._inventoryAtStart, session._unattributedAtStart) = (preamble.ModInventory, preamble.UnattributedPatches);
+            session._e10ModifierProps = preamble.RunParams.ModifierProps;
             session.Emit(TapeRecords.Preamble(preamble));
             session.Emit(TapeRecords.NetIdTable(session.NextAnchor(), GameFacts.NetIdTableText()));
             if (startedIncomplete)
@@ -307,6 +325,8 @@ internal sealed class RecordingSession
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }
         session.WriteBoundary(BoundaryType.RunStart, includeRng: true);
+        // A resumed run's mod state is the loaded save's (occasion 2), not a run start's.
+        if (resumed) session.ReadResumedModState();
         session.Subscribe();
         ModEntry.Log($"Recording {(resumed ? (startedIncomplete ? "resumed run without a journal (tape will be incomplete)" : "resumed run") : "new run")}: {Path.GetFileName(path)}");
         return session;
@@ -377,6 +397,11 @@ internal sealed class RecordingSession
         rm.RoomEntered += OnRoomEntered;
         rm.RoomExited += OnRoomExited;
         rm.ActEntered += OnActEntered;
+        if (_modState != null)
+        {
+            _onSaved ??= OnSaved;
+            MegaCrit.Sts2.Core.Saves.SaveManager.Instance.Saved += _onSaved;
+        }
         var cm = CombatManager.Instance;
         cm.CombatSetUp += OnCombatSetUp;
         cm.CombatEnded += OnCombatEnded;
@@ -417,6 +442,7 @@ internal sealed class RecordingSession
             rm.RoomEntered -= OnRoomEntered;
             rm.RoomExited -= OnRoomExited;
             rm.ActEntered -= OnActEntered;
+            if (_onSaved != null) MegaCrit.Sts2.Core.Saves.SaveManager.Instance.Saved -= _onSaved;
             var cm = CombatManager.Instance;
             cm.CombatSetUp -= OnCombatSetUp;
             cm.CombatEnded -= OnCombatEnded;
@@ -670,7 +696,7 @@ internal sealed class RecordingSession
         }
     }
 
-    private void WriteBoundary(BoundaryType type, bool includeRng, string? data = null) => Guarded($"boundary {type}", () =>
+    private void WriteBoundary(BoundaryType type, bool includeRng, string? data = null, uint? modStateDigest = null) => Guarded($"boundary {type}", () =>
     {
         var player = type == BoundaryType.TurnStart ? null : GameFacts.AnchorPlayer(_state);
         bool roomEnter = type == BoundaryType.RoomEnter;
@@ -683,7 +709,8 @@ internal sealed class RecordingSession
             player == null ? null : GameFacts.StateAnchor(player, includeRelics: runEnd),
             roomEnter ? GameFacts.CurrentEventId(_state) : null,
             roomEnter ? GameFacts.CurrentRestOptions(_state) : null,
-            player == null ? null : GameFacts.PlayerStates(_state, includeRelics: runEnd)));
+            player == null ? null : GameFacts.PlayerStates(_state, includeRelics: runEnd),
+            roomEnter ? modStateDigest : null));
         if (type is BoundaryType.RoomEnter or BoundaryType.RoomExit) ResetRoomContext();
         // A boundary changes what the player can do next (a turn, a room, rewards): the game waits on them from here.
         _clock.MarkReady();
@@ -812,7 +839,99 @@ internal sealed class RecordingSession
 
     // ------------------------------------------------------------------ game events
 
-    private void OnRoomEntered() => WriteBoundary(BoundaryType.RoomEnter, includeRng: true);
+    private void OnRoomEntered()
+    {
+        // The game saves on the way into a room (RunManager.EnterMapPointInternal), so the last save is this room's
+        // entry save. A reload enters its room without saving: the resumed save stands in for it.
+        uint? digest = _savedSinceRoom && !_modStateOff ? _lastModState?.Digest : null;
+        _savedSinceRoom = false;
+        WriteBoundary(BoundaryType.RoomEnter, includeRng: true, modStateDigest: digest);
+        ModStateGuarded("mod state at room entry", () =>
+        {
+            if (_pendingResumeModState is { } resumed)
+            {
+                _pendingResumeModState = null;
+                WriteModState(ModStateRecord.OccasionResume, resumed);
+            }
+            else if (RecorderConfig.Current.ModStateChanges && _modStateStarted && digest != null && digest != _recordedModStateDigest)
+            {
+                WriteModState(ModStateRecord.OccasionChanged, _lastModState!);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ mod state (spgn-spec E13)
+
+    // Set when reading mod state failed: the rest of the session goes on without it.
+    private bool _modStateOff;
+
+    /// <summary>Like <see cref="Guarded"/>, but a failure only stops mod state, with a Fault record saying so.</summary>
+    private void ModStateGuarded(string what, Action body)
+    {
+        if (_modState == null || _modStateOff || _disarmed || _ended) return;
+        try
+        {
+            body();
+        }
+        catch (Exception ex)
+        {
+            _modStateOff = true;
+            ModEntry.LogError($"Recorder fault in {what}; mod state is not recorded for the rest of this session (the rest is). {ex}");
+            Emit(TapeRecords.Fault(NextAnchor(), $"{what}: {ex.GetType().Name}: {ex.Message}; mod state not recorded from here"));
+        }
+    }
+
+    /// <summary>
+    /// <c>SaveManager.Saved</c>: the game wrote the run save. Its mod state is kept for the next room entry's digest,
+    /// and the first save of a new run that has any is written as the run-start ModState (occasion 1).
+    /// </summary>
+    private void OnSaved() => ModStateGuarded("mod state after a save", () =>
+    {
+        if (_modState!.ReadSave() is not { } snapshot) return;
+        _lastModState = snapshot;
+        _savedSinceRoom = true;
+        if (_modStateStarted || snapshot.IsEmpty) return;
+        _modStateStarted = true;
+        WriteModState(ModStateRecord.OccasionRunStart, snapshot);
+    });
+
+    /// <summary>The resumed save's mod state, read when the session starts; written after the reload's room entry.</summary>
+    private void ReadResumedModState()
+    {
+        _modStateStarted = true;
+        ModStateGuarded("mod state of the resumed save", () =>
+        {
+            if (_modState!.ReadSave() is not { } snapshot) return;
+            _lastModState = snapshot;
+            _savedSinceRoom = true;
+            if (!snapshot.IsEmpty) _pendingResumeModState = snapshot;
+        });
+    }
+
+    private void WriteModState(int occasion, ModStateSnapshot snapshot)
+    {
+        var entries = snapshot.Entries;
+        if (occasion == ModStateRecord.OccasionRunStart)
+        {
+            // A modifier whose mod-owned props equal what E10 wrote in the preamble is not stored twice.
+            entries = entries.Where(e => !(TryModifierIndex(e.Pointer, out int i) && i < _e10ModifierProps.Count
+                                           && ModStateRecord.SameAsE10(e, _e10ModifierProps[i]))).ToList();
+        }
+        var omitted = new List<string>(snapshot.Omitted);
+        _recordedModStateDigest = snapshot.Digest;
+        if (ModStateRecord.Build(_anchor + 1, occasion, entries, omitted) is not { } record) return;
+        NextAnchor();
+        foreach (string left in omitted) ModEntry.Log($"Mod state: {left}; left out.");
+        Emit(record);
+    }
+
+    /// <summary>The index of a top-level modifier pointer, <c>/modifiers/&lt;i&gt;</c>.</summary>
+    private static bool TryModifierIndex(string pointer, out int index)
+    {
+        index = -1;
+        const string prefix = "/modifiers/";
+        return pointer.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(pointer.AsSpan(prefix.Length), out index);
+    }
 
     private void OnRoomExited() => WriteBoundary(BoundaryType.RoomExit, includeRng: false);
 

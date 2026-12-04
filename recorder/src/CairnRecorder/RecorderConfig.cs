@@ -83,6 +83,21 @@ internal sealed class RecorderConfig
     /// </summary>
     [JsonPropertyName("write_in_progress_tapes")] public bool WriteInProgressTapes { get; set; } = true;
 
+    /// <summary>
+    /// Record the mod-owned parts of the run save (spgn-spec E13: ModState records and the room-entry digest). Never
+    /// reads config files; names that look like secrets and strings holding local folders are left out.
+    /// </summary>
+    [JsonPropertyName("mod_state")] public bool ModState { get; set; } = true;
+
+    /// <summary>Mod IDs whose mod state is not recorded.</summary>
+    [JsonPropertyName("mod_state_exclude")] public List<string>? ModStateExclude { get; set; } = new();
+
+    /// <summary>
+    /// Also write the whole mod state at each room entry where it changed (ModState occasion 3). For debugging mods
+    /// and replayers; the digest on each room entry already says where it changed.
+    /// </summary>
+    [JsonPropertyName("mod_state_changes")] public bool ModStateChanges { get; set; }
+
     public static void Load()
     {
         FormerFolder.CopyOnce();

@@ -36,12 +36,22 @@ internal static class ModChoiceReplay
         c.SetWaiting($"Waiting for {shortName}");
         var deadline = Time.GetTicksMsec() + (ulong)(TimeoutSeconds * 1000);
         string? lastError = null;
+        bool leftForMap = false;
         while (true)
         {
-            double left = Math.Max(0, (deadline - (double)Time.GetTicksMsec()) / 1000);
-            // A screen may be pushed and cancelled at once (ARAM: Mayhem's first rune screen of a run): take one whose
-            // task is still pending a frame later.
-            var found = await WaitForScreenAsync(c, record, left);
+            // A mod may open its screen only once the player heads for the map: ARAM: Mayhem's first rune screen of a
+            // run waits until the map is open with travel enabled after Neow [source]. The pick is recorded before the
+            // map vote, so if the screen has not come within a second and the next input is that vote, leave the room
+            // for the map as the vote would (it stops as soon as a mod's screen waits).
+            var found = await WaitForScreenAsync(c, record, leftForMap ? Left(deadline) : Math.Min(1, Left(deadline)));
+            if (found == null && !leftForMap && NextInputIsMapVote(c))
+            {
+                leftForMap = true;
+                c.Log.Line($"{where}: {shortName} is not up yet; leaving the room for the map, where the mod opens it.");
+                await UiDriver.AdvanceToMapAsync(c, () => Find(record) != null);
+                continue;
+            }
+            if (found == null && !leftForMap && Left(deadline) > 0) continue;
             if (found is not { } f)
             {
                 c.Diverge(step, "mod screen", lastError ?? $"the tape has a pick on {shortName} ({record.Result}) but no such screen waits for one");
@@ -94,6 +104,21 @@ internal static class ModChoiceReplay
             if (s.Record is BoundaryRecord || s.Role is StepRole.Input or StepRole.Expected) return null;
         }
         return null;
+    }
+
+    private static double Left(ulong deadline) => Math.Max(0, (deadline - (double)Time.GetTicksMsec()) / 1000);
+
+    /// <summary>True when the next input after this record is the local player's map vote.</summary>
+    private static bool NextInputIsMapVote(ReplayController c)
+    {
+        var steps = c.Script.Steps;
+        for (int i = c.Cursor + 1; i < steps.Count; i++)
+        {
+            var s = steps[i];
+            if (s.Role is not (StepRole.Input or StepRole.Choice)) continue;
+            return s.Record is ActionRecord { TypeName: "NetVoteForMapCoordAction" };
+        }
+        return false;
     }
 
     private readonly record struct Found(object Screen, FieldInfo Field, object Tcs, Type ResultType);
@@ -158,11 +183,17 @@ internal static class ModChoiceReplay
                         missing.Add(id);
                         try { model = ModelDb.GetByIdOrNull<AbstractModel>(ModelId.Deserialize(id)); }
                         catch { /* reported below */ }
+                        // The screen offers its own copies (ARAM: Mayhem's runes are mutable, and the mod throws on a
+                        // canonical one): give a copy of the same kind.
+                        if (model is { IsCanonical: true } && OffersMutable(screen, element)) model = model.MutableClone();
                     }
                     if (model == null) return (null, $"the recorded model {id} does not exist in this build", null);
                     items.Add(model);
                 }
-                if (missing.Count > 0) offTape = $"the screen does not offer {string.Join(", ", missing)}; the recorded pick is applied anyway";
+                // A pick the first options lack is expected after a reroll inside the screen: a reroll draws from a
+                // seeded stream, so the record's RNG keys show it. Without that it is a divergence.
+                if (missing.Count > 0 && record.RunRng.Count == 0 && record.PlayerRng.Count == 0)
+                    offTape = $"the screen does not offer {string.Join(", ", missing)}; the recorded pick is applied anyway";
                 break;
             case ModChoiceValueType.DeckCards:
                 var deck = owner?.Deck?.Cards;
@@ -229,9 +260,17 @@ internal static class ModChoiceReplay
         return Convert.ChangeType(value, target);
     }
 
+    /// <summary>True when the screen holds mutable models of the element type in a list member.</summary>
+    private static bool OffersMutable(object screen, Type element) =>
+        ListedModels(screen, element).Any(m => m.IsMutable);
+
     /// <summary>The model with this ID that the screen holds in a list member of matching element type, if any.</summary>
-    private static object? Offered(object screen, Type element, string id)
+    private static AbstractModel? Offered(object screen, Type element, string id) =>
+        ListedModels(screen, element).FirstOrDefault(m => m.Id.ToString() == id);
+
+    private static IEnumerable<AbstractModel> ListedModels(object screen, Type element)
     {
+        var found = new List<AbstractModel>();
         for (var t = screen.GetType(); t != null && t != typeof(object); t = t.BaseType)
         {
             var values = t.GetFields(Members).Select(f => (Func<object?>)(() => f.GetValue(screen)))
@@ -246,12 +285,12 @@ internal static class ModChoiceReplay
                 try
                 {
                     foreach (var item in list)
-                        if (item is AbstractModel m && element.IsInstanceOfType(m) && m.Id.ToString() == id) return m;
+                        if (item is AbstractModel m && element.IsInstanceOfType(m)) found.Add(m);
                 }
                 catch { /* a list that changed while read */ }
             }
         }
-        return null;
+        return found;
     }
 
     // ---------------------------------------------------------------- RNG

@@ -1,8 +1,10 @@
 # Design: mod state in Cairn tapes (proposed E13)
 
 Status: **partly built.** Cairn Recorder writes part A (inventory) and part B (ModState kind 14 with save-entries,
-boundary key 30), described in [`../spec/extensions/cairn.md`](../spec/extensions/cairn.md) E13. Parts C and D and
-everything in Cairn Playback are design only. The numbers are settled: see [Numbers](#numbers).
+boundary key 30), described in [`../spec/extensions/cairn.md`](../spec/extensions/cairn.md) E13. Cairn Playback 0.9.21
+reads part B: it refuses a tape whose mod state names a missing mod, puts back saved properties with
+`SavedProperties.Fill` (the fallback of 7.1 step 4, not the full resume-path reload) and checks the room-entry digest
+(7.2). Parts C and D, and the rest of Playback's part (7.1 steps 1–3), are design only. The numbers are settled: see [Numbers](#numbers).
 
 Game code read: v0.114.0 (`a7b9a9c0`), `sts2.dll` decompiled with ILSpy. BaseLib v3.4.9 (Workshop 3737335127),
 decompiled the same way. Ultimate Custom Run at `6ffd22b` (1.99.0). Sources of the Workshop's most-subscribed content

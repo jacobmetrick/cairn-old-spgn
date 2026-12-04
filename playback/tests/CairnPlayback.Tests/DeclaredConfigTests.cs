@@ -26,6 +26,16 @@ public class DeclaredConfigTests
     }
 
     [Fact]
+    public void AppliedLineNamesThePlayersOwnValueNotAnEarlierRecords()
+    {
+        // 4B4ZBNTFM1FB: the player has All; run start applied DownfallOnly; a later resume record applies All.
+        Assert.Equal("DownfallOnly applied for the replay (the player has All; put back when the replay stops)",
+            DeclaredConfigReplay.AppliedLine("DownfallOnly", "DownfallOnly", "All", "All"));
+        Assert.Equal("All applied for the replay (the player's own value as well)",
+            DeclaredConfigReplay.AppliedLine("All", "All", "All", "All"));
+    }
+
+    [Fact]
     public void ExcludedModsAreToldFromOtherLeftOutEntries()
     {
         var left = new[]

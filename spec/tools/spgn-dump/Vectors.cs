@@ -34,6 +34,7 @@ public static class Vectors
         Write(dir, "cairn-custom-branch", CairnCustomBranch());
         Write(dir, "cairn-timing", CairnTiming());
         Write(dir, "cairn-console", CairnConsole());
+        Write(dir, "cairn-mod-netmessage", CairnModNetMessage());
         var bad = CoreMinimal();
         bad[^1] ^= 0xFF;
         Write(dir, "bad-crc", bad);
@@ -350,6 +351,43 @@ public static class Vectors
         };
         var header = Header("cairn-recorder", "0.4.0", 1, 2, 1, 1, custom: false);
         header.Add(132, new CMap { { 1, false }, { 2, true }, { 3, 4 }, { 4, 1 } });
+        return Container(header, recs);
+    }
+
+    /// <summary>
+    /// A mod's own network messages (E1 keys 7 and 8), two players, recorded on player 1's machine: one the game
+    /// handled before the run started (key 8), a game message (no key 7), one from a loaded mod and one whose type no
+    /// loaded mod owned (key 7 = ""). Header and preamble key 4 list the mod.
+    /// </summary>
+    static byte[] CairnModNetMessage()
+    {
+        long[] p = { P1, P2 };
+        CMap Both(int g) => new() { { P1, State(80, g) }, { P2, State(70, g) } };
+        CMap Message(long anchor, string type, byte[] payload, int id, string? mod = null, bool beforeRun = false)
+        {
+            var m = Rec(13, anchor);
+            m.Add(2, P2); m.Add(3, type); m.Add(4, payload); m.Add(5, id);
+            if (mod != null) m.Add(7, mod);
+            if (beforeRun) m.Add(8, true);
+            return m;
+        }
+        var mods = new[] { new[] { "cairn-recorder", "0.4.2" }, new[] { "ExampleMod", "1.0.0" } };
+        var preamble = Preamble("cairn-recorder", "0.4.2", 2, false);
+        preamble[preamble.FindIndex(kv => kv.Key == 4)] = new(4, mods);
+        var recs = new List<CMap>
+        {
+            preamble,
+            new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } },
+            Boundary(2, 0, true, 0, "", p, State(80, 99), perPlayer: Both(99)),
+            Message(3, "ExampleConfigMessage", new byte[] { 0x02, 0x00, 0x01 }, 120, "ExampleMod", beforeRun: true),
+            Boundary(4, 1, true, 1, "EventRoom", p, State(80, 99), perPlayer: Both(99)),
+            Message(5, "OptionIndexChosenMessage", new byte[] { 0x21, 0x00 }, 60),
+            Message(6, "ExampleConfigMessage", new byte[] { 0x02, 0x00, 0x02 }, 120, "ExampleMod"),
+            Message(7, "OrphanMessage", new byte[] { 0x07 }, 121, ""),
+            Boundary(8, 2, false, 1, "EventRoom", p, State(80, 99), perPlayer: Both(99)),
+        };
+        var header = Header("cairn-recorder", "0.4.2", 2, 2, 1, 1, custom: false);
+        header[header.FindIndex(kv => kv.Key == 3)] = new(3, mods);
         return Container(header, recs);
     }
 }

@@ -277,6 +277,8 @@ net-message = {
   4 => bstr,                    ; PacketWriter payload, no message-bus header
   5 => uint,                    ; message type ID (build-specific)
   ? 6 => true,                  ; held until the local player reached the location
+  ? 7 => tstr,                  ; cairn (E1): owning mod's manifest ID, mod-declared types only ("" = no loaded mod)
+  ? 8 => true,                  ; cairn (E1): handled before the run started (released inside RunManager.Launch)
   record-timing,                ; cairn (E12)
   * int => any
 }

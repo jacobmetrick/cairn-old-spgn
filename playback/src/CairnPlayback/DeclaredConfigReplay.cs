@@ -104,9 +104,17 @@ internal static class DeclaredConfigReplay
             property.SetValue(null, recorded);
             if (earlier != null) AppliedValues[AppliedValues.IndexOf(earlier)] = earlier with { ReplayValue = recorded };
             else AppliedValues.Add(new Applied(value.Mod, value.Entry, property, current, recorded));
-            return $"{text} applied for the replay (the player has {converter.ConvertToInvariantString(current)}; put back when the replay stops)";
+            // After an earlier record, `current` is that record's value; the player's own is the one kept back then.
+            object? player = earlier != null ? earlier.PlayerValue : current;
+            return AppliedLine(text, recorded, player, converter.ConvertToInvariantString(player));
         }
     }
+
+    /// <summary>The log line for a value the replay set, naming the player's own value (not an earlier record's).</summary>
+    internal static string AppliedLine(string text, object? recorded, object? player, string? playerText) =>
+        Equals(player, recorded)
+            ? $"{text} applied for the replay (the player's own value as well)"
+            : $"{text} applied for the replay (the player has {playerText}; put back when the replay stops)";
 
     /// <summary>Compares a recorded file value with the file the mod reads now. Nothing is written.</summary>
     private static string CompareFile(DeclaredValue value, Mod mod)

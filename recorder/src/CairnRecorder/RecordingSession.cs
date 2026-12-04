@@ -306,8 +306,8 @@ internal sealed class RecordingSession
         if (!resumed || startedIncomplete)
         {
             var preamble = GameFacts.Preamble(state, resumed);
-            (session._inventoryAtStart, session._unattributedAtStart) = (preamble.ModInventory, preamble.UnattributedPatches);
             session._e10ModifierProps = preamble.RunParams.ModifierProps;
+            (session._inventoryAtStart, session._unattributedAtStart) = (preamble.ModInventory, preamble.UnattributedPatches);
             session.Emit(TapeRecords.Preamble(preamble));
             session.Emit(TapeRecords.NetIdTable(session.NextAnchor(), GameFacts.NetIdTableText()));
             if (startedIncomplete)
@@ -316,6 +316,8 @@ internal sealed class RecordingSession
         else
         {
             (session._inventoryAtStart, session._unattributedAtStart) = GameFacts.ModInventory();
+            // E10's values for the ModState skip on a resume (the resumed save restores the same settings).
+            session._e10ModifierProps = state.Modifiers.Select(GameFacts.ModifierProps).ToList();
             // Session key 30 (E13): the resumed game's mods, only when they differ from the preamble's.
             var recorded = PreambleInventory(path);
             var changed = recorded != null && ModBuildInfo.SameInventory(recorded, session._inventoryAtStart) ? null : session._inventoryAtStart;
@@ -911,9 +913,9 @@ internal sealed class RecordingSession
     private void WriteModState(int occasion, ModStateSnapshot snapshot)
     {
         var entries = snapshot.Entries;
-        if (occasion == ModStateRecord.OccasionRunStart)
+        if (occasion is ModStateRecord.OccasionRunStart or ModStateRecord.OccasionResume)
         {
-            // A modifier whose mod-owned props equal what E10 wrote in the preamble is not stored twice.
+            // A modifier whose mod-owned props equal E10's (the preamble's run params key 8) is not stored twice.
             entries = entries.Where(e => !(TryModifierIndex(e.Pointer, out int i) && i < _e10ModifierProps.Count
                                            && ModStateRecord.SameAsE10(e, _e10ModifierProps[i]))).ToList();
         }

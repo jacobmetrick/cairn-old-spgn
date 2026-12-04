@@ -124,15 +124,17 @@ internal static class GameFacts
     }
 
     /// <summary>
-    /// A modifier's saved settings (its <c>[SavedProperty]</c> members), as the game writes them into the run save and
-    /// run history (<c>SavedProperties.From</c>); null when it has none or they cannot be read. In v0.114.0 only the
+    /// A modifier's saved settings as the game writes them into the run save and run history
+    /// (<c>ModifierModel.ToSerializable().Props</c>, spgn-spec E10): its <c>[SavedProperty]</c> members, plus anything a mod
+    /// adds there (Ultimate Custom Run adds its slider values to the game's own modifiers in a postfix on
+    /// <c>ToSerializable</c>); null when it has none or they cannot be read. In v0.114.0 only the
     /// custom-run "character cards" modifier has one: the character whose cards it adds.
     /// </summary>
     public static ModifierPropsInfo? ModifierProps(ModifierModel modifier)
     {
         try
         {
-            if (SavedProperties.From(modifier) is not { } saved) return null;
+            if (modifier.ToSerializable().Props is not { } saved) return null;
             // Card properties are a whole SerializableCard; not recorded (spgn-spec E10), only named.
             return ModifierPropsInfo.FromGroups(
                 saved.ints?.Select(p => (p.name, p.value)),

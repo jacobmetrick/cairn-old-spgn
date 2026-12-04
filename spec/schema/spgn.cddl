@@ -31,8 +31,6 @@ spgn-header = {
   ? 107 => bool,                ; Autoslay
   ? 120 => player-unlocks,      ; cairn: each player's own unlocks
   ? 121 => branch-source,       ; cairn: the replayed tape a branched tape starts with
-  ? 130 => mod-inventory,       ; cairn E13: each loaded mod's build, preamble key 4 order
-  ? 131 => unattributed-patches, ; cairn E13: Harmony patches no loaded mod owns
   ? 132 => console-use,         ; cairn (E14): dev console use over the whole tape
   * int => any
 }
@@ -85,7 +83,7 @@ spgn-body = [* record]
 
 record = preamble / action / choice / boundary / session / aux / fault / checksum
        / reward-claim / shop-buy / rest-option / net-id-table / play-resolved
-       / net-message / mod-state / console-command / unknown-record
+       / net-message / mod-state / console-command / mod-choice / unknown-record
 
 anchor = uint
 net-id = uint .size 8           ; player net ID (1 in single player)
@@ -113,8 +111,8 @@ preamble = {
   ? 21 => branch-source,        ; cairn: as header key 121
   ? 32 => console-state,        ; cairn (E14): console setting and debug flag at the start
   record-timing,                ; cairn (E12)
-  ? 30 => mod-inventory,        ; cairn E13: as header key 130
-  ? 31 => unattributed-patches, ; cairn E13: as header key 131
+  ? 30 => mod-inventory,        ; cairn E13 part A: each loaded mod's build, preamble key 4 order
+  ? 31 => unattributed-patches, ; cairn E13 part A: Harmony patches no loaded mod owns
   * int => any
 }
 
@@ -362,6 +360,30 @@ save-entry = {
   1 => tstr,                    ; JSON Pointer (RFC 6901) into the run save; "" for the run
   ? 2 => tstr,                  ; owning mod's manifest ID (a mod-added model)
   3 => { * tstr => any },       ; the mod-owned members, JSON as CBOR (RFC 8949 section 6.2)
+  * int => any
+}
+
+; cairn: kind 16, only when header key 6 names cairn-recorder. From any other producer, kind 16 is an
+; unknown-record. The result of a mod's own screen that no Choice record covers. See spec/extensions/cairn.md
+; E13 part E (specified, not yet written by any recorder).
+mod-choice = {
+  0 => 16, 1 => anchor,
+  2 => net-id,                  ; owner
+  5 => tstr,                    ; screen's full type name
+  ? 6 => tstr,                  ; TaskCompletionSource field, only when the screen has more than one
+  ? 8 => mod-choice-result,     ; only when completed
+  ? 9 => run-rng,               ; run streams that moved while the screen was open
+  ? 10 => 1 / 2 / 3 / uint,     ; outcome when not completed: cancelled / faulted / no task found
+  ? 11 => player-rng,           ; player streams that moved while the screen was open
+  ? 4 => tstr,                  ; debug option only: call site, Namespace.Type.Method
+  record-timing,                ; cairn (E12)
+  * int => any
+}
+
+mod-choice-result = {
+  1 => 0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / 99 / uint,   ; value type
+  ? 2 => any,                   ; the value (cairn.md E13 part E)
+  ? 3 => tstr,                  ; type 99: the result's ToString()
   * int => any
 }
 

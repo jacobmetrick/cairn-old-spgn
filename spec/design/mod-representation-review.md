@@ -1,6 +1,19 @@
 # How SPGN and Cairn represent mods: a review
 
-Status: review, 2026-12-04. Nothing in the spec or code has changed. This note recommends changes; the user decides.
+Status: review, 2026-12-04. Decisions taken the same day are listed first. The rest of the note is the original
+review.
+
+## Decisions (2026-12-04)
+
+| Topic | Decision | Done |
+|---|---|---|
+| ModChoice (F3, C1) | Kind 16 becomes E13 part E, with the trimmed keys: 1, 2, 5, 6 (optional), 8, 9 and 11 (RNG in core 8.2 shape, run and player apart), 10 (omitted when completed); key 4 only as a debug option. It is not written when a Choice (kind 2) covers the screen. E15 is no longer a separate extension. | `cairn.md` E13 part E, `schema/spgn.cddl` `mod-choice`, core §5.2. No recorder writes it yet. |
+| E14 | Console commands stay their own extension; they are unrelated to mods. | `cairn.md` E14 intro corrected |
+| Header keys 130 and 131 (F4) | Dropped, with no fingerprint in their place. The other Cairn header keys keep their numbers (120, 121, 132 mirror preamble keys 20, 21, 32, and every key from 24 to 255 costs the same 2 bytes in CBOR). | Spec and CDDL; Cairn Recorder main b0291de (0.4.1 and earlier tapes still have the copies) |
+| E10 and ModState (F6) | Nothing to remove: the overlap is in values, and the spec already says ModState skips the E10 duplicate. | — |
+
+Not decided yet: occasion 3 holding only changes instead of key 33 (F1, F2), waiting on the mid-room save measurements;
+the debug patch map key (F5).
 
 Sources: `spec/core.md`, `spec/extensions/cairn.md`, `schema/spgn.cddl`, `design/mod-declared-data.md` (E13 design, §10 prototypes), `design/HANDOFF-e13.md`, `design/HANDOFF-e13-stage5.md`, `design/mod-screen-choices.md`, `design/HANDOFF-e15.md`, `design/workshop-top-25.md`, `cairn-playback/docs/UNSUPPORTED-MODS.md`, `cairn-playback/src/CairnPlayback/ScreenAnswer.cs`, `ModStateReplay.cs`, `RunSetup.cs`. Recorder `main` at 22911ab (0.4.1), Playback `main` at b37277d (0.9.25).
 

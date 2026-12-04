@@ -48,7 +48,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
 | E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
-| E13 | kind **14**, preamble keys **30**, **31**, header keys **130**, **131**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, header, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
+| E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
@@ -493,15 +493,25 @@ for both; the times have been tested only with a simulated clock and on re-encod
 
 ---
 
-## E13. Mod builds and mod state: record kind 14, preamble keys 30, 31, header keys 130, 131, session and boundary key 30
+## E13. Mods: record kinds 14 and 16, preamble keys 30, 31, session and boundary key 30
 
 E13 is "mod builds and mod state" ([`../../design/mod-declared-data.md`](../../design/mod-declared-data.md)). Part A,
 the inventory, and part B, the mod-owned parts of the run save (record kind **14**, ModState, and boundary key
 **30**, its digest), are built and described here. Parts C and D (declared config, ModState key 4, and the code
-contract, key 5) are not built; their keys are reserved. Numbers were checked against E12 (keys 22–28, no record kind)
-and E14 (kind 15, key 32, header key 132), which use none of them.
+contract, key 5) are not built; their keys are reserved. Part E, picks on a mod's own screens (record kind **16**,
+ModChoice), is specified below but not yet written by any recorder; it was first designed as a separate experiment,
+E15 ([`../../design/mod-screen-choices.md`](../../design/mod-screen-choices.md)), and belongs here because it covers
+the same question: what mods did that the game's own records miss. Numbers were checked against E12 (keys 22–28, no
+record kind) and E14 (kind 15, key 32, header key 132), which use none of them.
 
-**What.** Preamble key **30** (the header copies it to key **130**): an array in the order of preamble key 4 (the
+**Mod key block.** On every record kind, keys 30–39 belong to E13: preamble and session key 30 is the inventory,
+preamble key 31 the unattributed patches, boundary key 30 the mod-state digest. The header holds no copy of keys 30
+and 31 (header key 3 already lists each mod's ID and version for tools that only read the header); earlier drafts
+named header keys 130 and 131 for copies, which are no longer written.
+
+### Part A: mod builds, preamble keys 30 and 31
+
+**What.** Preamble key **30**: an array in the order of preamble key 4 (the
 loaded mods), entry *i* describing mod *i*. Header key 3 is not used for the order, since producers append metadata
 entries to it (core 4.0.1).
 
@@ -526,7 +536,7 @@ entries to it (core 4.0.1).
 - **UI code** (the second count): methods declared in `MegaCrit.Sts2.Core.Nodes`, `MegaCrit.Sts2.Core.Audio`,
   `MegaCrit.Sts2.Core.Animation`, `MegaCrit.Sts2.Core.Bindings.MegaSpine`, `MegaCrit.Sts2.Core.Localization`,
   `MegaCrit.Nodes`, `Godot` or their sub-namespaces, or in a namespace containing "vfx" (any case). A heuristic.
-- **Preamble key 31** (header key **131**): patches whose patch method belongs to no loaded mod, grouped by Harmony
+- **Preamble key 31:** patches whose patch method belongs to no loaded mod, grouped by Harmony
   owner ID and sorted by it: `[[owner, methods, outside UI, digest], …]`. Absent when there are none.
 - **Session key 30:** the resumed game's inventory, only when it differs from the preamble's (a mod updated, added or
   removed between sessions). **E11 key 21 key 7:** the live game's inventory on a branched tape, only when it differs
@@ -622,10 +632,65 @@ replayer find the first room where mod state went wrong at 5–6 bytes a room, w
 
 **Without it.** A reader skips kind 14 and ignores boundary key 30; a replay starts each mod from its defaults.
 
+### Part E: record kind 16, ModChoice (specified, not yet written)
+
+**What.** The result of a screen a mod shows itself, when the pick never reaches the game's
+`PlayerChoiceSynchronizer` and so never becomes a Choice record (kind 2): ARAM: Mayhem's rune picks in single player,
+Auto-Anthonyology's Card Tinkering. Kind 16 is Cairn's only on tapes whose header key 6 names cairn-recorder; from any
+other producer it is an unknown kind.
+
+| Key | Type | Content |
+|---|---|---|
+| 1 | uint | Anchor. |
+| 2 | net ID | Owner: the player who made the pick. |
+| 5 | text | Full type name of the screen. |
+| 6 | text | *opt* Name of the screen's `TaskCompletionSource` field that was completed. Present only when the screen has more than one such field. |
+| 8 | map | *opt* Result, below. Absent unless the outcome is "completed". |
+| 9 | run-rng | *opt* Run RNG counters after the pick (core 8.2 shape), only the streams that moved while the screen was open. |
+| 10 | uint | *opt* Outcome: absent = completed, 1 = cancelled, 2 = faulted, 3 = no task found. |
+| 11 | player-rng | *opt* Player RNG counters after the pick (core 8.2 shape), only the streams that moved. |
+
+Records also carry E12's keys 22–28. Keys 3, 4 and 7 are not used: the mod is the screen type's assembly (matched to
+the inventory), the call site is diagnostic only, and the order of picks is the order of the records. A recorder MAY
+write the call site (`Namespace.Type.Method` of the first mod frame) as key 4 when a debug option asks for it.
+
+**Result (key 8)**, a map. Key 1 is the value type; key 2 the value:
+
+| Value type | Meaning | Key 2 |
+|---|---|---|
+| 0 | none or empty list | absent |
+| 1 | models by ID (relics, potions, powers, canonical cards) | array of ModelId text |
+| 2 | deck cards | array of indexes into the owner's deck, in its order before the pick |
+| 3 | combat cards | array of `[pile type, index]` |
+| 4 | int | int |
+| 5 | bool | bool |
+| 6 | text | text |
+| 7 | list of int | array of int |
+| 99 | unsupported | the result type's full name; key 3: its `ToString()` |
+
+A `CardModel` in a result is looked up in the owner's deck, then the combat piles; a card in neither is canonical (value
+type 1).
+
+- **When.** When the screen's task completes, from a postfix on `NOverlayStack.Push` that watches every
+  `TaskCompletionSource<>` field of the pushed screen. The screen must belong to a mod: the call site's first mod frame
+  maps to a loaded mod (part A's attribution rule).
+- **Not written when a Choice covers it.** If a Choice record (kind 2) from the same owner is written while the screen
+  is open (the mod syncs the pick itself, as Downfall does, or ARAM: Mayhem in co-op), no ModChoice is written for that
+  screen. A replayer that finds both for one screen uses the Choice.
+- **Replay.** Wait for a screen of the type in key 5 on the overlay stack, then complete its task (the field in key 6,
+  or its only one) with the result. **[prototype]** (`design/mod-screen-choices.md` §7): completing ARAM: Mayhem's
+  rune screen this way makes the mod apply the pick and close the screen.
+
+**Why.** The pick is an input: a replay cannot continue past the screen without it. A Choice record's payload is the
+game's own network encoding, which nothing on a mod's screen produces, and an Aux record's slots are untyped
+information, not input.
+
+**Without it.** A reader skips kind 16; a replay of such a run stops at the first mod screen whose pick it does not
+have.
+
 ## E14. Dev console commands: record kind 15, preamble and session key 32, header key 132
 
-E13 is the number of the mod-declared data proposal (branch `claude/cranky-bartik-d03783`, `design/mod-declared-data.md`),
-which asks for kind 14 and keys 30, 31, 130 and 131. E14 uses none of them.
+E14 is unrelated to mods and uses none of E13's numbers (kinds 14 and 16, keys 30–39).
 
 **What.** Each command the game's dev console runs becomes one record, written before the command's effects, so a
 replayer can run it at the same point. The preamble and each session record say whether the full console was on and

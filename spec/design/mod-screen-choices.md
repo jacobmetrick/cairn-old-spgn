@@ -237,6 +237,13 @@ No choice hook can see this, but the state can be recorded. Hook `SaveManager.Sa
 
 ## 5. On the tape: ModChoice, kind 16 (proposed E15)
 
+> **Superseded 2026-12-04.** Kind 16 is now specified as E13 part E in
+> [`spec/extensions/cairn.md`](../spec/extensions/cairn.md), with fewer keys than below. Keys 3 (mod) and 7 (ordinal)
+> are dropped. Key 4 (call site) is a debug option only. Key 6 is written only when the screen has more than one task.
+> Key 10 is omitted when the screen completed. RNG uses core's shape: run streams in key 9, player streams in key 11.
+> No kind 16 is written when a Choice record covers the screen. See
+> [`mod-representation-review.md`](mod-representation-review.md).
+
 There are two ways to store it.
 
 - **An Aux record** (`type: "mod_choice"`). Aux types are free strings, and its keys are slots of fixed meaning (data,

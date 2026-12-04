@@ -4,6 +4,10 @@ This is for the session that builds E15 in Cairn Recorder and Cairn Playback. Re
 [`mod-screen-choices.md`](mod-screen-choices.md), which is cited as §n below. E15 is a proposal: no tape carries it
 yet, and its numbers are not yet in [`../spec/extensions/cairn.md`](../spec/extensions/cairn.md).
 
+> **Update 2026-12-04.** Kind 16 is now specified as E13 part E in `cairn.md`, with trimmed keys, and that spec text
+> takes precedence over the record tables below. Kind 14 key 33 is on hold: replacing it with occasion 3 is waiting on
+> measurements of mid-room saves. See [`mod-representation-review.md`](mod-representation-review.md), "Decisions".
+
 ## The problem in one paragraph
 
 Cairn Recorder records inputs where the game passes them through its synchronizers. In single player, some mods open a

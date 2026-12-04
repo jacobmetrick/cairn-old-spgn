@@ -1,6 +1,6 @@
 # A mod's own co-op network messages (gap G1)
 
-Status: **investigated and built** (2026-12-04): Cairn Recorder 0.4.2, Cairn Playback 0.9.28, tests and a test vector; not yet seen in a played run. Answers `mod-representation-review.md` gap G1 and
+Status: **investigated and built** (2026-12-04): Cairn Recorder 0.4.2, Cairn Playback 0.9.28, tests and a test vector; seen in a played co-op run with Downfall the same day ([`e1-mod-net-messages-results.md`](e1-mod-net-messages-results.md)). Answers `mod-representation-review.md` gap G1 and
 `mod-declared-data.md` §10 question 5: can a co-op tape record the network messages a mod defines itself, through
 E1 (record kind 13)? **Yes, but not through E1's existing patch.** E1 now has a second source, described in
 `spec/extensions/cairn.md` E1, keys 7 and 8.
@@ -95,4 +95,4 @@ teammate input. A mod message therefore replays with no new code once the record
   decision. Not part of G1.
 - **A mod using its own transport** (RitsuLib's sidecar) bypasses the bus and is not recorded. Bytes a mod appends in
   the bus's own serialization (RitsuLib's tails) are not in key 4, which is the message's own `Serialize` output.
-- **Not yet seen in a game:** a tape with key 7 or key 8. Needs a co-op run with Downfall on both machines.
+- **Seen in a game** (2026-12-04): key 7 on both seats' tapes and key 8 on the host's, replayed clean from both seats; see [`e1-mod-net-messages-results.md`](e1-mod-net-messages-results.md).

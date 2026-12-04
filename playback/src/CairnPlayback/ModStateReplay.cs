@@ -262,8 +262,22 @@ internal sealed class ModStateReplay
     private static JsonTypeInfo<SavedProperties> SavedPropertiesInfo() =>
         (JsonTypeInfo<SavedProperties>)JsonSerializationUtility.Options.GetTypeInfo(typeof(SavedProperties));
 
-    private static JsonObject? LiveProps(AbstractModel model) =>
-        SavedProperties.From(model) is { } p ? JsonNode.Parse(JsonSerializer.Serialize(p, SavedPropertiesInfo())) as JsonObject : null;
+    /// <summary>
+    /// A live model's props as the save writes them (its <c>ToSerializable().Props</c>), so values a mod adds there in a
+    /// postfix count, as they do in the recorded save.
+    /// </summary>
+    private static JsonObject? LiveProps(AbstractModel model)
+    {
+        var props = model switch
+        {
+            ModifierModel m => m.ToSerializable().Props,
+            RelicModel r => r.ToSerializable().Props,
+            CardModel c => c.ToSerializable().Props,
+            EnchantmentModel e => e.ToSerializable().Props,
+            _ => SavedProperties.From(model),
+        };
+        return props is { } p ? JsonNode.Parse(JsonSerializer.Serialize(p, SavedPropertiesInfo())) as JsonObject : null;
+    }
 
     /// <summary>
     /// The live model a save pointer names: <c>/modifiers/i</c>, <c>/players/p/relics/i</c>, <c>/players/p/deck/i</c>

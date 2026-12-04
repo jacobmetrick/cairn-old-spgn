@@ -73,11 +73,10 @@ internal static class RunSetup
             var model = ModelDb.GetByIdOrNull<ModifierModel>(ModelId.Deserialize(id));
             if (model == null)
                 throw new NotSupportedException($"This game has no modifier {id}. Modded modifiers need their mod loaded at the recorded version.");
-            var mutable = (ModifierModel)model.ToMutable();
             // The k-th modifier with this ID: a custom run can hold one modifier more than once with different settings.
             int occurrence = source.Modifiers.Take(i).Count(m => m == id);
             var recorded = i < source.ModifierProps.Count ? source.ModifierProps[i] : null;
-            ApplyModifierProps(mutable, id, recorded, occurrence, history, source.Label, notes);
+            var mutable = ModifierWithProps(model, id, recorded, occurrence, history, source.Label, notes);
             modifiers.Add(mutable);
         }
         var recordedMods = source.Mods.Where(m => !m.IsRunMetadata && !RecordingOnlyMods.Contains(m.Id)).ToList();
@@ -229,12 +228,15 @@ internal static class RunSetup
     /// A modifier's saved settings: a custom run's "character cards" modifier names the character whose cards it adds
     /// (confirmed on 25_11_2026_1P: <c>CharacterModel</c> = Regent). Taken from the recording when it has them (Cairn
     /// Recorder 0.2.0 tapes, run params key 8; Spire Codex <c>modifier_props</c>), else from the game's run-history file
-    /// (<c>modifiers[].props</c>, the same shape). Applied with the game's own <c>SavedProperties.Fill</c>, as the game
-    /// does when it loads a save. A modifier that needs a setting neither source gives stops the replay with the reason.
+    /// (<c>modifiers[].props</c>, the same shape). Applied the way the game
+    /// does when it loads a save: through <c>ModifierModel.FromSerializable</c>, so a mod that reads its own values there
+    /// (Ultimate Custom Run's slider values on the game's modifiers) gets them back too. A modifier that needs a setting
+    /// neither source gives stops the replay with the reason.
     /// </summary>
-    private static void ApplyModifierProps(ModifierModel modifier, string id, TapeModifierProps? recorded, int occurrence,
+    private static ModifierModel ModifierWithProps(ModifierModel canonical, string id, TapeModifierProps? recorded, int occurrence,
         (string Name, JsonElement Root)? history, string label, List<string> notes)
     {
+        ModifierModel? modifier = null;
         var props = recorded;
         string from = $"from the {label}";
         if (props == null && history is { } h && HistoryProps(h.Root, id, occurrence) is { } fromHistory)
@@ -244,11 +246,12 @@ internal static class RunSetup
         }
         if (props != null)
         {
-            ToSavedProperties(props).Fill(modifier);
+            modifier = ModifierModel.FromSerializable(new MegaCrit.Sts2.Core.Saves.Runs.SerializableModifier { Id = canonical.Id, Props = ToSavedProperties(props) });
             notes.Add($"Modifier {id}: {props.Describe()}, {from}.");
             if (props.Omitted.Count > 0)
                 notes.Add($"Modifier {id}: the recording left out {string.Join(", ", props.Omitted)}; those settings are the game's defaults.");
         }
+        modifier ??= (ModifierModel)canonical.ToMutable();
         if (modifier is MegaCrit.Sts2.Core.Models.Modifiers.CharacterCards cards)
         {
             try { _ = cards.CharacterModel; }
@@ -258,6 +261,7 @@ internal static class RunSetup
                     "(Cairn Recorder writes it from 0.2.0). The game's run-history file for this seed has it; replay on the computer that played the run.");
             }
         }
+        return modifier;
     }
 
     /// <summary>The <paramref name="occurrence"/>-th <c>props</c> of modifier <paramref name="id"/> in a run-history file.</summary>

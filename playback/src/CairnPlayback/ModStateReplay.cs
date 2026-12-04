@@ -96,12 +96,14 @@ internal sealed class ModStateReplay
     {
         if (boundary.Producer != TapeProducer.Ours) return null;
         var save = ordinal >= 0 && ordinal < _roomEntrySaves.Count ? _roomEntrySaves[ordinal] : null;
-        if (save == null) return null;
+        if (save == null) { _notCompared++; return null; }
         List<SaveEntry> live;
         try { live = Entries(JsonSerializationUtility.ToJson(save)); }
-        catch (Exception ex) { return $"mod state could not be read from the replay's run: {ex.Message}"; }
+        catch (Exception ex) { _differing++; return $"mod state could not be read from the replay's run: {ex.Message}"; }
         uint? replayed = ModStateDigest.Compute(live), recorded = RecordedDigest(boundary);
+        _compared++;
         if (replayed == recorded) return null;
+        _differing++;
         string what = recorded == null
             ? $"the replay has mod state ({string.Join(", ", live.Select(e => e.Pointer))}), the recording had none"
             : replayed == null
@@ -110,6 +112,21 @@ internal sealed class ModStateReplay
         if (_lastRecorded is { } last && FirstDifference(last.Entries, live) is { } diff)
             what += $"; against ModState #{last.Record.Index}: {diff}";
         return what;
+    }
+
+    private int _compared, _differing, _notCompared;
+    private bool _summaryLogged;
+
+    /// <summary>
+    /// One line for the replay log, the first time it is asked for (null after that): how many room-entry digests were
+    /// compared. A room entry with no save to compare is counted, since it is skipped without a divergence.
+    /// </summary>
+    public string? Summary()
+    {
+        if (_summaryLogged) return null;
+        _summaryLogged = true;
+        return $"Mod state digests: {_compared} of {Digests} recorded compared, {_differing} differ"
+               + (_notCompared > 0 ? $", {_notCompared} not compared (the replay's game did not save on the way in)" : "");
     }
 
     private static uint? RecordedDigest(BoundaryRecord b) =>

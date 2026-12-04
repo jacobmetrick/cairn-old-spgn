@@ -108,7 +108,8 @@ boundaries (key 30). The replay:
   it with copies of the recorder's walker and rules (`ModSaveWalker.cs`, `ModStateCore.cs`: keep them in sync with
   Cairn Recorder). A difference is a divergence, with the first differing entry and saved-property names when a
   ModState record came before it. Not compared: a recorder `mod_state_exclude` list (the tape does not say which mods
-  it named) and data mods inject at write time.
+  it named) and data mods inject at write time. Since 0.9.22 the replay log ends with how many digests were compared;
+  a room entry the replay did not save on the way into is counted as not compared.
 
 **Unsupported mods:** some mods take the player's choices on screens of their own and leave nothing on the tape, so
 their runs do not replay. [docs/UNSUPPORTED-MODS.md](docs/UNSUPPORTED-MODS.md) lists them with the reason (ARAM:

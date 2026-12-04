@@ -421,6 +421,7 @@ internal sealed class ReplayController
         CombatManager.Instance.TurnStarted -= OnTurnStarted;
         if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
         if (_checksums is { HasRecords: true } checks) { checks.Detach(); Log.Line(checks.Summary()); }
+        if (ModState?.Summary() is { } modStateSummary) Log.Line(modStateSummary);
         _checksums = null;
         _executor = null;
     }
@@ -675,6 +676,7 @@ internal sealed class ReplayController
                 Status = "End of an in-progress tape with no room entry yet. " + Status;
             Waiting = null;
             if (_checksums is { HasRecords: true } checks) Log.Line(checks.Summary());
+            if (ModState?.Summary() is { } modStateSummary) Log.Line(modStateSummary);
             foreach (string line in _timings.Report()) Log.Line(line);
             _checksums?.Detach();
             _checksums = null;

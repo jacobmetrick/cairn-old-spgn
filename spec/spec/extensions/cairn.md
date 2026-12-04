@@ -605,8 +605,11 @@ written only when key 3 or key 6 is non-empty. Records also carry E12's keys 22â
 
 **Seen so far.** On a run save written by v0.114.0 with ARAM: Mayhem 0.10.3 (test environment), the walker finds
 exactly one entry, the mod's modifier `/modifiers/1`, and nothing in the game's own data: a 2,852-byte record with
-nothing left out. **[tests]** Not yet recorded in a running game: the save hook and occasions 1â€“3 have run only in
-tests. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
+nothing left out. **[tests]** In a running game (2026-12-03, two played runs in that environment, one with a save and
+quit and Continue, tape `BC4CTTQ7JP0D`): occasion 1 at the run's first save with mod state, in the Neow room;
+occasion 2 right after the reload's room entry, equal to the walker's output on the save the game loaded; boundary key
+30 on every later room entry, equal to that save's digest; no faults. The modifier was `/modifiers/0` in these runs.
+Occasion 3 has run only in tests. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
 
 **Why.** A mod that survives save and quit has already put its state in the run save, so recording the mod-owned parts
 of that save needs no work from the mod and no registry of IDs. Reading the file the game wrote, not serializing the
@@ -770,3 +773,18 @@ E14 is read on Cairn Playback branch `claude/console-commands` (0.9.18): kind 15
 key 6 true and no key 5 is an input, run through `DevConsole.ProcessNetCommand` for the player in key 4; every other
 kind-15 record is logged at its step and not run; the replay log opens with a note when header key 132 shows console
 use.
+
+E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on Cairn tapes.
+- **Refusal:** a tape whose ModState names a mod the game has not loaded is refused.
+- **Applying a record:** each record is applied at its place. An entry's `props` are put back with the game's
+  `SavedProperties.Fill` on the live model its pointer names (`/modifiers/i`, `/players/p/relics/i`,
+  `/players/p/deck/i` and its `/enchantment`), unless the model already holds the recorded values. Other members are
+  logged as not applied.
+- **Digest check:** at each room entry, the replay (which runs with saving off) computes the digest from the run's
+  `ToSave()` at the game's last save point and compares it with key 30; a difference is a divergence.
+- **Not compared:** a recorder's `mod_state_exclude` list, which the tape does not name.
+- **Not tried, the full resume-path restore:** reloading the run from its own patched save (design 7.1 step 4).
+- **In the game** (ARAM: Mayhem tape `BC4CTTQ7JP0D`, headless): the run-start record found the modifier already as
+  recorded. The replay stops at floor 1, because ARAM's act-1 rune choice happens in the mod's own screen and leaves no
+  record. So the digest has been compared only in tests: Playback's digest of the resumed save equals the recorded
+  key 30.

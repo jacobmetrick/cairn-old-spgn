@@ -259,7 +259,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.4.1";
+    public const string Version = "0.4.2";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -442,8 +442,12 @@ public static class TapeRecords
     /// handlers. <paramref name="payload"/> is the message's own <c>PacketWriter</c> serialization (without the
     /// message bus header); <paramref name="typeId"/> is the recording build's message type ID.
     /// <paramref name="deferred"/> is true when the game had held the message until the player reached its location.
+    /// <paramref name="mod"/> (key 7) is the owning mod's manifest ID for a type a mod declares (<c>""</c> when no
+    /// loaded mod owns it), null for the game's own; <paramref name="beforeRun"/> (key 8) is true when the game handed
+    /// the message to its handlers before the run started.
     /// </summary>
-    public static CMap NetMessage(long anchor, ulong sender, string typeName, byte[] payload, int typeId, bool deferred)
+    public static CMap NetMessage(long anchor, ulong sender, string typeName, byte[] payload, int typeId, bool deferred,
+        string? mod = null, bool beforeRun = false)
     {
         var map = Start(RecordKind.NetMessage, anchor);
         map.Add(2, sender);
@@ -451,6 +455,8 @@ public static class TapeRecords
         map.Add(4, payload);
         map.Add(5, typeId);
         if (deferred) map.Add(6, true);
+        if (mod != null) map.Add(7, mod);
+        if (beforeRun) map.Add(8, true);
         return map;
     }
 

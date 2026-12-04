@@ -503,6 +503,8 @@ public sealed class NetMessageRecord : TapeRecord
         Payload = raw.Bytes(4) ?? Array.Empty<byte>();
         TypeId = raw.Int(5) ?? -1;
         Deferred = raw.Bool(6) ?? false;
+        Mod = raw.String(7);
+        BeforeRun = raw.Bool(8) ?? false;
     }
 
     /// <summary>The net ID of the player the message came from.</summary>
@@ -514,6 +516,15 @@ public sealed class NetMessageRecord : TapeRecord
     public int TypeId { get; }
     /// <summary>True when the game held the message until the local player reached the message's location.</summary>
     public bool Deferred { get; }
+    /// <summary>
+    /// Cairn E1 key 7: the manifest ID of the mod that declares the message type (<c>""</c> when no loaded mod owned
+    /// it); null for the game's own messages.
+    /// </summary>
+    public string? Mod { get; }
+    /// <summary>Cairn E1 key 8: the game handed the message to its handlers before the run started.</summary>
+    public bool BeforeRun { get; }
 
-    public override string Describe() => $"NetMessage {TypeName} ({Payload.Length} bytes)" + (Deferred ? " deferred" : "");
+    public override string Describe() => $"NetMessage {TypeName} ({Payload.Length} bytes)"
+        + (Mod != null ? $" from mod {(Mod.Length > 0 ? Mod : "(unknown)")}" : "")
+        + (Deferred ? " deferred" : "") + (BeforeRun ? " before the run" : "");
 }

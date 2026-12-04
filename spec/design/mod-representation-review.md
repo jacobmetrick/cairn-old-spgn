@@ -35,7 +35,7 @@ The recommended shape is mostly a tidy-up:
 - An occasion value instead of key 33.
 - A kind 16 that holds only what replay needs.
 - Change records that hold only what changed.
-- A fingerprint in the header instead of a copy.
+- No copies of the mod-build keys in the header.
 
 Most of the size saving is in kind 16 and in change records. The header saving is small.
 
@@ -113,13 +113,12 @@ Kind 16 is too large and sometimes redundant:
 
 **F4. Header 130 and 131 copy the preamble.** About 550 B for 6 mods. Playback reads neither copy. The header is the summary for tools that list tapes without reading the body. Such tools need "which mod set and builds", not every hash.
 
-- Recommendation: header key 130 becomes an 8 B fingerprint, the first 8 bytes of a SHA-256 over the final preamble or session keys 4, 30 and 31. Drop header 131.
+- Recommendation (revised 2026-12-04): drop header keys 130 and 131, and add no fingerprint. Header key 3 already lists mod IDs and versions for tools that list tapes. An 8 B fingerprint, to group tapes made with identical builds, could be added later if a tool ever needs one.
 - The saving is small, about 0.3% of a 150 KB tape. Its main value is one copy instead of two.
-- If the user prefers a header that stands on its own, keep the copies. Nothing else depends on this decision.
 
 **F5. The patch map has no proper home.** It describes builds, not state. Recommendation: a debug-only preamble key 33, `record_patch_map`, never on by default. That frees kind 14 key 7 for F2.
 
-**F6. E10 and ModState overlap, and the overlap is acceptable.** E10 holds run-setup input, which a vanilla custom run needs too. Kind 14 holds what mods saved. The only overlap is props a mod adds on modifiers present at start, and the Recorder already removes it (`SameAsE10`). Recommendation: make that rule normative in the spec: "a kind 14 entry never repeats a value present in run params key 8". Today it exists only in code.
+**F6. E10 and ModState overlap, and the overlap is acceptable.** E10 holds run-setup input, which a vanilla custom run needs too. Kind 14 holds what mods saved. The only overlap is props a mod adds on modifiers present at start, and the Recorder already removes it (`SameAsE10`). The spec already states the rule: `cairn.md` E13 part B says ModState skips the E10 duplicate. Nothing should be removed from either section, because the overlap is in values, not in fields. (Corrected 2026-12-04: the first version of this note said the rule existed only in code.)
 
 **F7. Placing the digest on the boundary is right.** The room-enter boundary is where the tape already keeps its checks: RNG and state anchors. A digest on kind 14 would need a record at every room. Keep it as it is.
 
@@ -151,7 +150,7 @@ The checklist should also say: "route single-player picks through `PlayerChoiceS
 **C1. E13 and E15 should be one extension.** Both answer "what did mods do that the game's own records miss". They share the inventory: E15 attributes picks to mods through E13 part A. E15's mid-room state is a kind 14 occasion. Recommendation:
 
 - One Cairn section, "Mods (E13)", in five parts: A builds, B state, C declared config, D code contract, E screen choices (kind 16).
-- E15 stays a name for the experiment, not a separate spec section.
+- E15 stays a name for the experiment, not a separate spec section. E14 (console commands, kind 15) has nothing to do with mods and stays separate.
 - E-numbers record when work was done, while spec sections should be organized by subject.
 
 **C2. Key 30 means different things in different records**: the inventory on the preamble and session, the digest on the boundary. Keys are per kind, so this is legal. Recommendation: say in the spec that keys 30–39 are the mod block on every kind:
@@ -205,11 +204,11 @@ Renumbering the existing records is optional. For the new kind 16, follow whiche
 | Item | Today | Target |
 |---|---|---|
 | Spec home | E13 section plus a separate E15 proposal | One "Mods" section, parts A–E. The key 30–39 mod block is documented. |
-| Builds | Preamble keys 30 and 31; header keys 130 and 131 copy them | Preamble keys 30 and 31 unchanged. Header key 130 becomes an 8 B fingerprint. Header key 131 is dropped. |
+| Builds | Preamble keys 30 and 31; header keys 130 and 131 copy them | Preamble keys 30 and 31 unchanged. Header keys 130 and 131 are dropped. |
 | Patch map | Design: kind 14 key 7 | Preamble key 33, debug only |
 | ModState occasions | 1 first, 2 resume, 3 changed (full state, debug), plus the proposed key 33 | 1 first and 2 resume, both complete. 3 holds only changed entries, plus key 7 for removed pointers. Key 33 is dropped. When records are written is Recorder policy. |
 | ModState key 6 | Private, local-path and too-large values | Also lists excluded mods (`mod_state_exclude`) |
-| E10 and ModState | `SameAsE10` in code | The same rule, made normative in the spec |
+| E10 and ModState | `SameAsE10`, in code and in the spec | Unchanged |
 | Digest | Boundary key 30 | Unchanged |
 | Kind 16 | 10 keys plus timing; written next to kind 2 | Keys 1, 2, 5, 6?, 8, 9? (core RNG shape) and 10 (omitted when completed). Not written when kind 2 covers the pick. Call site only as a debug option. |
 | Kind numbers | 13–16 | Unchanged; stated as producer-scoped |
@@ -217,7 +216,7 @@ Renumbering the existing records is optional. For the new kind 16, follow whiche
 Size: roughly neutral to smaller.
 
 - Savings:
-  - about 0.5 KB per tape from the header;
+  - about 0.5 KB per tape from dropping the header copies;
   - about 80–100 B per mod-screen pick;
   - a few KB per mid-room change record (deltas instead of full state).
 - Additions: a few bytes for excluded mods.
@@ -236,19 +235,16 @@ Size: roughly neutral to smaller.
    - Occasion 3 means changed entries only.
    - Kind 14 key 7 lists removed pointers.
    - Key 6 gains reason `excluded`.
-   - Add the normative rule that kind 14 never repeats E10.
    - State that a co-op client writes no ModState.
 3. `cairn.md` E13 part A:
-   - Header key 130 becomes an 8 B fingerprint.
-   - Drop header key 131.
+   - Drop header keys 130 and 131.
    - Preamble key 33 is the debug patch map.
 4. `core.md` §5.2: list Cairn kinds 13–16 as producer-scoped.
 5. `schema/spgn.cddl`:
    - kind 16 (trimmed);
    - kind 14 key 7 (removed pointers); no key 33;
    - preamble key 33 (debug patch map);
-   - header key 130 as an 8-byte bstr;
-   - drop header key 131;
+   - drop header keys 130 and 131;
    - one producer rule for kinds 13–16.
 6. Design docs:
    - Fix the stale sections in `mod-declared-data.md`.
@@ -258,7 +254,7 @@ Size: roughly neutral to smaller.
 
 ### Recorder (cairn-recorder)
 
-1. Header: write the fingerprint instead of copying keys 30 and 31 (`TapeBuilder.cs:78-80`).
+1. Header: stop copying keys 30 and 31 (`TapeBuilder.cs:78-80`).
 2. Kind 14:
    - Occasion 3 writes only changed entries (diff against the state built up from earlier records) and the removed pointers.
    - The new default policy writes occasion 3 at mid-room saves that change the digest. This needs the `SaveManager.SaveRun` hook E15 part B planned.
@@ -271,7 +267,6 @@ Size: roughly neutral to smaller.
 1. Compare preamble key 30 with the loaded builds, as in design §7 (G3).
 2. Kind 14: rebuild state by applying occasion 3 changes on top of the earlier records; report `excluded` mods as not recorded on purpose.
 3. Kind 16 reader feeding `ScreenAnswer.CompleteAsync`. Kind 2 wins when both are present.
-4. Header fingerprint: read it where tools list tapes (if any do).
 
 ### Open, needs investigation first
 

@@ -54,6 +54,11 @@ records the replay as a new tape; the tape list warns about this.
   it does not close itself. Recorded cards are found in the deck or combat piles; a recorded index needs the offered
   cards in order, which Playback reads only from the game's own screens (a mod showing the game's choose-a-card or
   card-grid screen directly, as Downfall's Snecko does). Seen in a running game on Downfall's Guardian gem screen.
+  Completing a screen (`ScreenAnswer.CompleteAsync`) is kept apart from where the answer comes from, so the proposed
+  E15 ModChoice record (spgn-spec `design/mod-screen-choices.md`) can reuse it.
+- **A mod screen with no recorded choice** (0.9.24) stops the replay before the next input, with a divergence naming the
+  screen. Moving on would close the overlay, and the mod would cancel its own task and carry on without the pick.
+  ARAM: Mayhem's single-player rune screen is the case seen (its tapes stop at step 2).
 - **Events, rest sites, rewards and treasure** are clicked with the game's own buttons (`ForceClick`). **Shop
   purchases** go through `MerchantSynchronizer`.
 - **Boundaries** (room, act, combat and turn) are snapshotted inside the same game events Spirebird records from and

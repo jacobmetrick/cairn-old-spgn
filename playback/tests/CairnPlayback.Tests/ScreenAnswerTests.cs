@@ -35,13 +35,13 @@ public class ScreenAnswerTests
     public void FindsThePublicCompletionOfAModsScreen()
     {
         var screen = new OwnScreen();
-        Assert.Same(screen.CompletionSource, ScreenAnswer.PendingCompletion(screen));
+        Assert.Same(screen.CompletionSource, ScreenAnswer.Pending<IEnumerable<CardModel>>(screen));
     }
 
     [Fact]
     public void FindsACompletionDeclaredOnABaseType()
     {
-        Assert.NotNull(ScreenAnswer.PendingCompletion(new DerivedGrid()));
+        Assert.NotNull(ScreenAnswer.Pending<IEnumerable<CardModel>>(new DerivedGrid()));
     }
 
     [Fact]
@@ -49,13 +49,13 @@ public class ScreenAnswerTests
     {
         var screen = new OwnScreen();
         screen.CompletionSource.SetResult(Array.Empty<CardModel>());
-        Assert.Null(ScreenAnswer.PendingCompletion(screen));
+        Assert.Null(ScreenAnswer.Pending<IEnumerable<CardModel>>(screen));
     }
 
     [Fact]
     public void DoesNotGuessBetweenTwoPendingCompletions()
     {
-        Assert.Null(ScreenAnswer.PendingCompletion(new TwoCompletions()));
+        Assert.Null(ScreenAnswer.Pending<IEnumerable<CardModel>>(new TwoCompletions()));
     }
 
     [Fact]
@@ -63,13 +63,35 @@ public class ScreenAnswerTests
     {
         var screen = new TwoCompletions();
         screen.First.SetResult(Array.Empty<CardModel>());
-        Assert.NotNull(ScreenAnswer.PendingCompletion(screen));
+        Assert.NotNull(ScreenAnswer.Pending<IEnumerable<CardModel>>(screen));
     }
 
     [Fact]
     public void IgnoresCompletionsOfOtherResultTypes()
     {
-        Assert.Null(ScreenAnswer.PendingCompletion(new OtherResult()));
+        Assert.Null(ScreenAnswer.Pending<IEnumerable<CardModel>>(new OtherResult()));
+    }
+
+    [Fact]
+    public void FindsAPendingCompletionOfItsOwnResultType()
+    {
+        Assert.NotNull(ScreenAnswer.Pending<int?>(new OtherResult()));
+    }
+
+    [Fact]
+    public void ASingleResultScreenStillCountsAsWaiting()
+    {
+        // ARAM: Mayhem's rune screen waits on a TaskCompletionSource<RelicModel?>: no card answer fits it, but the replay
+        // must still not move past it.
+        Assert.Equal(new[] { "_completionSource" }, ScreenAnswer.PendingTasks(new OtherResult()));
+    }
+
+    [Fact]
+    public void AScreenWithEveryTaskDoneIsNotWaiting()
+    {
+        var screen = new OwnScreen();
+        screen.CompletionSource.SetResult(Array.Empty<CardModel>());
+        Assert.Empty(ScreenAnswer.PendingTasks(screen));
     }
 
     [Fact]

@@ -761,12 +761,29 @@ internal sealed class ReplayController
                 return await ChoiceAsync(step);
             case StepRole.Input:
                 if (_preExecuted.Contains(step.Record.Index)) return await ConfirmPreExecutedAsync(step);
+                if (!await NoScreenWaitingAsync(step)) return false;
                 if (step.Record is NetMessageRecord own)
                     return await CoopView.PerformLocalMessageAsync(this, step, own, _messages.GetValueOrDefault(own.Index));
                 return await InputAsync(step);
             default:
                 return true;
         }
+    }
+
+    /// <summary>
+    /// False, with a divergence, when a screen Playback does not answer by its own code waits on the top of the overlays
+    /// for a result the tape has no choice for. Performing the next input would close it, and the mod would cancel its
+    /// own task and carry on without the recorded pick (ARAM: Mayhem's single-player rune screen). A screen that is
+    /// closing gets two seconds.
+    /// </summary>
+    private async Task<bool> NoScreenWaitingAsync(ReplayStep step)
+    {
+        if (ScreenAnswer.FindWaiting() == null) return true;
+        await WaitUntilAsync(() => ScreenAnswer.FindWaiting() == null, 2);
+        if (ScreenAnswer.FindWaiting() is not { } screen) return true;
+        Diverge(step, "mod screen", $"{screen.GetType().Name} is waiting for a choice the tape does not have "
+            + $"({string.Join(", ", ScreenAnswer.PendingTasks(screen))}); the replay stops here rather than close it");
+        return false;
     }
 
     // ---------------------------------------------------------------- boundaries
@@ -974,6 +991,9 @@ internal sealed class ReplayController
             Diverge(step, record.TypeName, "the game stayed busy");
             return false;
         }
+        // A mod screen can open while the input was being prepared (ARAM: Mayhem's rune screen comes up after Neow,
+        // while the map vote waits for the map), so look again right before the action is issued.
+        if (!await NoScreenWaitingAsync(step)) return false;
         Log.Line($"#{record.Index} step {step.Number}: {action}");
         Issue(gameAction);
         if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;

@@ -93,6 +93,8 @@ internal static class UiDriver
         {
             if (NMapScreen.Instance?.IsOpen == true) return;
             if (done?.Invoke() == true) return;
+            // A mod's selection screen waits for a pick: the map will not come, and the caller must not move on past it.
+            if (ScreenAnswer.FindWaiting() != null) return;
             var top = NOverlayStack.Instance?.Peek();
             if (top is NRewardsScreen rewards)
             {

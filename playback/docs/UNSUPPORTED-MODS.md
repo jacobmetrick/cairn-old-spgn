@@ -1,7 +1,8 @@
 # Mods Cairn does not support
 
 Runs played with these mods do not replay faithfully. Cairn Playback still loads such a tape and reports where the replay
-diverges. This list is kept by hand. A mod that is not on it may still fail: it only means nobody has found a problem
+diverges. Since 0.9.24 a replay that reaches a mod's selection screen with no recorded choice stops there, naming the
+screen (ARAM: Mayhem: "HextechRuneSelectionScreen is waiting for a choice the tape does not have"). This list is kept by hand. A mod that is not on it may still fail: it only means nobody has found a problem
 yet. The Workshop's 25 most-subscribed mods are surveyed in spgn-spec `design/workshop-top-25.md`.
 
 | Mod | Workshop ID | Checked | Affected runs | Why |

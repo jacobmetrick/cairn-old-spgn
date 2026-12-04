@@ -1127,7 +1127,7 @@ internal sealed class ReplayController
         // The choice may belong to an input recorded after it: a card reward taken from the rewards screen, a rest
         // site Smith, a shop card removal. Start that input now so the game asks.
         bool Asking() => _broker.HasPending || UiDriver.FindPendingCardReward() != null || UiDriver.FindPendingRelicSelection() != null
-            || UiDriver.FindPendingBundleSelection() != null;
+            || UiDriver.FindPendingBundleSelection() != null || ScreenAnswer.FindPending() != null;
         // The input's screen may not be up yet (Brain Leech's card reward appears after its damage), so keep trying until
         // the game asks or one input has been started, within the same 10 seconds.
         var deadline = Time.GetTicksMsec() + 10000;
@@ -1162,10 +1162,17 @@ internal sealed class ReplayController
             what = "bundle choice";
             error = UiDriver.ResolveBundleSelection(bundles, recorded);
         }
-        else
+        else if (UiDriver.FindPendingRelicSelection() is { } relics)
         {
             what = "relic choice";
-            error = UiDriver.ResolveRelicSelection(UiDriver.FindPendingRelicSelection()!, recorded);
+            error = UiDriver.ResolveRelicSelection(relics, recorded);
+        }
+        else
+        {
+            // A card screen a mod showed itself, without asking the card selector (Downfall's gem screen).
+            var screen = ScreenAnswer.FindPending()!;
+            what = $"{screen.GetType().Name}, shown without asking the card selector";
+            error = Me is { } me ? await ScreenAnswer.AnswerAsync(this, screen, me, recorded) : "no local player";
         }
         Log.Line($"#{step.Record.Index} step {step.Number}: choice {Summarize(recorded)} for {what}" + (error != null ? $" FAILED: {error}" : ""));
         if (error != null)
@@ -1200,11 +1207,14 @@ internal sealed class ReplayController
             // A teammate's records are theirs: their choices come with their own messages.
             if (Script.IsTeammates(s.Record)) continue;
             // A rest option the player opened and cancelled (a Smith closed without upgrading) has only its kind-10
-            // record, no aux rest_option. Open it so the game asks; the empty choice then cancels it.
+            // record, no aux rest_option. Open it so the game asks; the empty choice then cancels it. A mod's rest option
+            // can also have only its kind-10 record with a real choice (Downfall's gem option).
             if (s.Record is RestOptionRecord opened
                 && await UiDriver.ChooseRestOptionAsync(this, s, opened.Option, quiet: true))
             {
-                Log.Line($"#{s.Record.Index}: opened rest option {opened.Option} for choice #{choiceStep.Record.Index} (cancelled in the recording).");
+                bool cancelled = _choices.TryGetValue(choiceStep.Record.Index, out var choice) && choice.Ok && IsEmpty(choice.Result!.Value);
+                Log.Line($"#{s.Record.Index}: opened rest option {opened.Option} for choice #{choiceStep.Record.Index}"
+                         + (cancelled ? " (cancelled in the recording)." : "."));
                 return true;
             }
             if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Choice or StepRole.Discarded) continue;
@@ -1317,6 +1327,11 @@ internal sealed class ReplayController
     /// An empty deck choice whose next shop purchase, before the room is left, is not a card removal: the player opened
     /// the removal service and cancelled it.
     /// </summary>
+    /// <summary>A choice with nothing chosen: how a cancelled selection is recorded.</summary>
+    private static bool IsEmpty(NetPlayerChoiceResult r) =>
+        r.indexes is not { Count: > 0 } && r.deckCards is not { Count: > 0 } && r.combatCards is not { Count: > 0 }
+        && r.mutableCards is not { Count: > 0 } && r.canonicalCards is not { Count: > 0 } && r.playerId == null;
+
     private bool IsCancelledShopRemoval(ReplayStep choiceStep)
     {
         if (!_choices.TryGetValue(choiceStep.Record.Index, out var decoded) || decoded.Result is not { } recorded) return false;

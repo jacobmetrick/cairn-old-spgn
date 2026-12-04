@@ -48,6 +48,12 @@ records the replay as a new tape; the tape list warns about this.
   tape's own content-ID table, and enqueued with `ActionQueueSynchronizer.RequestEnqueue`, the path the UI uses.
 - **Card choices** are answered through an automated selector on the game's `CardSelectorStack`, the hook the
   game's AutoSlay bot uses. **Card rewards** answer the reward screen with the recorded index.
+- **Card screens a mod shows itself** (0.9.23), without asking that selector, are answered when the mod recorded the
+  pick through `PlayerChoiceSynchronizer`: Playback sets the result of the screen's one pending
+  `TaskCompletionSource<IEnumerable<CardModel>>`, the pattern of the game's own card screens, and closes the screen if
+  it does not close itself. Recorded cards are found in the deck or combat piles; a recorded index needs the offered
+  cards in order, which Playback reads only from the game's own screens (a mod showing the game's choose-a-card or
+  card-grid screen directly, as Downfall's Snecko does). Seen in a running game on Downfall's Guardian gem screen.
 - **Events, rest sites, rewards and treasure** are clicked with the game's own buttons (`ForceClick`). **Shop
   purchases** go through `MerchantSynchronizer`.
 - **Boundaries** (room, act, combat and turn) are snapshotted inside the same game events Spirebird records from and
@@ -103,6 +109,10 @@ boundaries (key 30). The replay:
   (`/modifiers/i`, `/players/p/relics/i`, `/players/p/deck/i`, `…/enchantment`), with the game's `SavedProperties.Fill`.
   A model already as recorded is left alone, since setters can do more than set a value. Other members (BaseLib
   `save_dict_*`, RitsuLib's `_ritsulib`) are logged as not applied: only a reload through the resume path reaches them.
+  So are entries outside the live models, such as cards copied into the map point history, which the replay writes
+  itself. Since 0.9.23 these are listed in one line per record, by member, with no wait and no divergence; the digest
+  still compares them. On a Downfall tape with a resume, BaseLib's card data came out as recorded without being put
+  back.
 - **Checks the digest** at each room entry. The replay runs with saving off, so at each point where the game would save
   (`RunSaveManager.SaveRun`), the run's own `ToSave()` stands in for the file; the room entry's digest is computed from
   it with copies of the recorder's walker and rules (`ModSaveWalker.cs`, `ModStateCore.cs`: keep them in sync with

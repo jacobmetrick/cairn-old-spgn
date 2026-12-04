@@ -37,7 +37,8 @@ view is single-player only and has no sync at all. The edited state is a saved p
 
 - **The mod's author** sends single-player choices through `PlayerChoiceSynchronizer`, as its co-op path already does.
   Downfall does this for its own screens (the Guardian's gems, Snecko's pool pick). That makes the choices appear on
-  tapes with no Cairn code. Whether Playback then answers the mod's screen is not tested.
+  tapes with no Cairn code, and since Cairn Playback 0.9.23 a screen built like the game's card screens is answered
+  from them (README, "How it replays"). Seen on Downfall's gem screen; Snecko's pool pick is not tested.
 - **A Cairn adapter per mod**: the recorder hooks the mod's screen, and Playback drives it. For ARAM: Mayhem this is
   sketched (hooks on the screen's reroll and choose methods, a new Aux record) but not planned.
 

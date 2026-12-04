@@ -200,8 +200,19 @@ internal sealed class ModStateReplay
         };
         controller.Log.Line($"#{record.Record.Index} step {step.Number}: mod state ({occasion}), {record.Entries.Count} entr{(record.Entries.Count == 1 ? "y" : "ies")}"
             + (record.Left.Count > 0 ? $"; the recording left out {string.Join("; ", record.Left)}" : ""));
+        // Entries a replay cannot put back are listed once, by member: ones with no saved properties (BaseLib's
+        // save_dict_* on every card), and ones outside the run's live models (cards copied into the map point history,
+        // which the replay writes itself). The room-entry digest still compares them.
+        var notApplied = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in record.Entries)
         {
+            if (entry.Members["props"] is not JsonObject || !IsLivePointer(entry.Pointer))
+            {
+                string where = IsLivePointer(entry.Pointer) ? "" : " outside the live run";
+                foreach (var member in entry.Members.Select(kv => kv.Key))
+                    notApplied[member + where] = notApplied.GetValueOrDefault(member + where) + 1;
+                continue;
+            }
             // A mod may add its model a little after the game's own save (ARAM: Mayhem adds its modifier after
             // NGame.StartRun completes), so wait for it.
             AbstractModel? model = null;
@@ -211,9 +222,8 @@ internal sealed class ModStateReplay
                 controller.Diverge(step, "mod state", $"{entry.Pointer} is not in the replay's run; its recorded state is not applied", pause: false);
                 continue;
             }
-            var others = entry.Members.Select(kv => kv.Key).Where(k => k != "props").ToList();
-            if (others.Count > 0)
-                controller.Log.Line($"  {entry.Pointer}: {string.Join(", ", others)} not applied (only saved properties can be put back during a replay)");
+            foreach (var member in entry.Members.Select(kv => kv.Key).Where(k => k != "props"))
+                notApplied[member] = notApplied.GetValueOrDefault(member) + 1;
             if (entry.Members["props"] is not JsonObject props) continue;
             try
             {
@@ -239,8 +249,15 @@ internal sealed class ModStateReplay
                 controller.Diverge(step, "mod state", $"{entry.Pointer} ({model.Id}): could not apply the recorded saved properties: {ex.Message}", pause: false);
             }
         }
+        if (notApplied.Count > 0)
+            controller.Log.Line($"  not applied (only saved properties of the run's live models can be put back during a replay): "
+                                + string.Join(", ", notApplied.Select(kv => $"{kv.Key} x{kv.Value}")));
         return true;
     }
+
+    /// <summary>Whether a save pointer has the shape of a live model <see cref="Resolve"/> can find.</summary>
+    internal static bool IsLivePointer(string pointer) =>
+        System.Text.RegularExpressions.Regex.IsMatch(pointer, @"^/(modifiers/\d+|players/\d+/(relics/\d+|deck/\d+(/enchantment)?))$");
 
     private static JsonTypeInfo<SavedProperties> SavedPropertiesInfo() =>
         (JsonTypeInfo<SavedProperties>)JsonSerializationUtility.Options.GetTypeInfo(typeof(SavedProperties));

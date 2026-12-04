@@ -702,6 +702,14 @@ ends and before the game quits, ahead of BaseLib's quit-time config save (`NGame
 replayed values never reach the player's file. A file value is compared with the live file and reported, never
 written.
 
+**Seen in the game** (2026-12-04, v0.114.0, Downfall 0.1.28 with `"spgn": {"config": ["PrismaticOption"]}` added to
+its manifest in the test environment, Recorder 0.4.2, Playback 0.9.27): a played run (tape `R0JWRL121DGQ`, to floor 5,
+then save and quit) has key 4 `{"Downfall": {"PrismaticOption": "DownfallOnly"}}` in its occasion 1 record, next to
+part B's entries. Replayed headless in a second environment whose config says `All`: the value was applied before
+the run, the check was clean (33/33 steps, 5 of 5 digests equal), the player's `All` was put back at the end of the
+tape, and the config file still said `All` afterwards. Not yet seen: the quit-time ordering against BaseLib's save
+(here the value was already put back when the tape ended), a resume record with key 4, and file entries.
+
 **Without it.** A reader skips key 4; a replay uses the player's own config, and a run that depended on a declared
 value may diverge.
 

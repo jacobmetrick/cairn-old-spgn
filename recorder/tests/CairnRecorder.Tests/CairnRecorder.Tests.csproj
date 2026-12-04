@@ -20,6 +20,8 @@
     <Compile Include="../../src/CairnRecorder/ModSaveWalker.cs" Link="ModSaveWalker.cs" />
     <!-- E1 keys 7 and 8 decide from the game's own NetMessageBus, which works outside the game. -->
     <Compile Include="../../src/CairnRecorder/ModNetMessages.cs" Link="ModNetMessages.cs" />
+    <!-- The recorder's built-in mod declarations, checked as shipped. -->
+    <EmbeddedResource Include="../../src/CairnRecorder/ModDeclarations.json" LogicalName="ModDeclarations.json" />
     <!-- Only the game's net serializer is used, to check payload compatibility outside the game. -->
     <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath></Reference>
     <Reference Include="GodotSharp"><HintPath>$(GameDataPath)/GodotSharp.dll</HintPath></Reference>

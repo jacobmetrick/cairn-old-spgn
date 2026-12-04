@@ -1,5 +1,8 @@
 # Handoff: implementing E13 (mod builds and mod state)
 
+> **Stages 1–4 are done (2026-12-04).** For the current state, the rules and what is next, read
+> [`HANDOFF-e13-stage5.md`](HANDOFF-e13-stage5.md) first. This note keeps the original plan and the stage results.
+
 For the session that starts building E13 in Cairn Recorder and Cairn Playback. Read this first, then the design:
 [`mod-declared-data.md`](mod-declared-data.md) (sections cited as §n below). The survey of the Workshop's top 25 mods is
 in [`workshop-top-25.md`](workshop-top-25.md).

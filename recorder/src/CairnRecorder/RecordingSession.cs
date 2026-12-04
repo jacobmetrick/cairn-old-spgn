@@ -508,6 +508,7 @@ internal sealed partial class RecordingSession
             CloseUnresumable();
             return;
         }
+        Guarded("mod choice", FlushModChoices);
         _ended = true;
         Unsubscribe();
         if (Current == this) Current = null;
@@ -530,6 +531,7 @@ internal sealed partial class RecordingSession
     /// </summary>
     private void CloseUnresumable()
     {
+        Guarded("mod choice", FlushModChoices);
         _ended = true;
         Unsubscribe();
         if (Current == this) Current = null;
@@ -675,6 +677,8 @@ internal sealed partial class RecordingSession
     /// <param name="inputAtMs">For other records, the clock time of the request the record stands for (lag only).</param>
     private void Emit(CMap record, TapeClock.Input? input = null, long? inputAtMs = null)
     {
+        // A pick on a mod's screen waits for a Choice that would cover it; any other record comes after it.
+        FlushModChoices();
         ReadSpeed();
         _clock.Stamp(record, input, inputAtMs);
         AttachSideData(record);
@@ -1075,6 +1079,7 @@ internal sealed partial class RecordingSession
 
     private void OnPlayerChoiceReceived(Player player, uint choiceId, NetPlayerChoiceResult result) => Guarded("choice", () =>
     {
+        CoverModScreens(player.NetId);
         Emit(TapeRecords.Choice(NextAnchor(), choiceId, player.NetId, Serialize(result), (int)result.type,
             GameFacts.CurrentEventPage(_state)), LocalInput(player.NetId));
         ObserveChoice(player.NetId, result);

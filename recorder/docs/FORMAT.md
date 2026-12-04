@@ -387,6 +387,35 @@ and the difference together take 2.4 ms on a 54 KB ARAM: Mayhem save and 3.1–5
 (`ModStateChangeTests.CostOfReadingTheSaveAfterEverySave`, a desktop CPU, outside the game): about 75–180 ms per run of
 about 31 saves, spread over the run.
 
+## Picks on a mod's own screens (extension, spgn-spec E13 part E, 0.4.5)
+
+For a mod that opens its own screen and applies the result itself, so the pick never reaches
+`PlayerChoiceSynchronizer` (ARAM: Mayhem's rune picks in single player).
+
+**Source.** The postfix on `NOverlayStack.Push` walks the stack. The first frame whose type a loaded mod owns (not the
+game, Harmony, MonoMod, a Cairn mod or the runtime; async state machines count as their outer type) makes the screen
+a mod's, whether the screen type is the mod's or the game's. A push with `CardSelectCmd` or `PlayerChoiceSynchronizer`
+on the stack is skipped: a Choice record covers it. Every `TaskCompletionSource<>` field of the screen (its type and
+base types) gets a continuation that runs synchronously when the task finishes, before the mod's own code applies the
+pick, so the deck and the RNG counters are still as they were at the pick.
+
+**Record kind 16, ModChoice.** Key 2 the local player, key 5 the screen's full type name, key 6 the field only when the
+screen has more than one task, key 8 the result `{1: value type, 2: value}` (absent unless completed), key 10 the
+outcome only when not completed (1 cancelled, 2 faulted, 3 no task found), keys 9 and 11 the run and player RNG
+counters after the pick for the streams that moved since the push (absent when none moved), key 4 the call site
+(`Namespace.Type.Method`) only with `mod_choice_call_site: true` (default off). Value types: 0 none or empty, 1 model
+IDs, 2 deck indexes, 3 `[pile type, index]`, 4 int, 5 bool, 6 text, 7 list of int, 99 unsupported (type name and
+`ToString()`, at most 200 characters). A `CardModel` is looked up in the owner's deck, then its combat pile, else
+written by ID. A single model is written as a list of one.
+
+**Choice wins.** The record is held back until the next other record or half a second, whichever comes first. A
+Choice record (kind 2) of the same player written while the screen is open, or while its record is held, drops it, so
+a mod that syncs its pick (Downfall, ARAM: Mayhem in co-op) gets only the Choice. Records still held at save and quit
+are written first.
+
+Tested (`ModChoiceTests`): every value type through a written tape (valid CRC), the trimmed keys, and the replay roles
+(completed: input; cancelled: information).
+
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.
 - The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.

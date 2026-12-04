@@ -18,7 +18,15 @@ the run. It is about the mod's run state and settings. It does not cover the mod
 | Content mod with a gameplay setting read live from config | 1 (Downfall) | one manifest line |
 | Content mod whose source could not be found | 1 (Boninall's Watcher) | unknown |
 
-So **23 of 25** should work out of the box, **1** needs one manifest line, and **1** could not be checked.
+So for run state and settings, **23 of 25** should work out of the box, **1** needs one manifest line, and **1** could
+not be checked.
+
+**Correction (2026-12-03): player input.** The survey checked where each mod keeps its state, not whether the player's
+choices reach a tape. A recorded ARAM: Mayhem run showed that some do not: the mod takes single-player choices on a
+screen of its own and sends them through the game's `PlayerChoiceSynchronizer` only in co-op. Auto-Anthonyology's Card
+Tinkering follows the same pattern. Runs with these mods do not replay, whatever E13 records. Cairn Playback keeps the
+list of unsupported mods, with reasons, in `docs/UNSUPPORTED-MODS.md`. Downfall's own screens send through the
+synchronizer in single player too **[source]**.
 
 ## The list
 
@@ -28,13 +36,13 @@ Subscriber counts are current subscribers, as Steam showed them.
 |---|---|---|---|---|---|
 | 1 | BaseLib | 3737335127 | 1,096,754 | library: content registration, saved fields, extended saves, config | none; its saved data is in the save (part B) |
 | 2 | RitsuLib | 3747602295 | 899,335 | library: content registration, run saved data, settings, Workshop tools; adds no content | none; its `_ritsulib` run data is in the save file (part B, read from the file). `affects_gameplay: false` |
-| 3 | ARAM: Mayhem | 3747501308 | 471,948 | content: 350+ player and 140+ enemy "Hextech" runes, forges, cards; co-op; in-game config | none: config frozen into its modifier's saved props; rune picks through the game's choice sync **[source]** |
+| 3 | ARAM: Mayhem | 3747501308 | 471,948 | content: 350+ player and 140+ enemy "Hextech" runes, forges, cards; co-op; in-game config | none: config frozen into its modifier's saved props; rune picks through the game's choice sync only in co-op **[source]**: **single-player rune picks and rerolls are not recorded, so its runs do not replay** (corrected 2026-12-03) |
 | 4 | Quick Restart 2 | 3737322022 | 325,475 | tool: reload the room from the last save (needs BaseLib) | none; a reload is a resume, recorded as a Session as today **[inferred]** |
 | 5 | MSGK_Regent | 3748603697 | 326,702 | skin: Regent | none |
 | 6 | Regent FX Omnistar | 3747497501 | 314,161 | visual effects for the Regent's cards | none |
 | 7 | JmcModLib | 3747526103 | 324,980 | library: config, reflection, logging | none |
 | 8 | Merchant2CuteII | 3748331824 | 278,619 | skin and voice: merchant | none |
-| 9 | ARAM: Mayhem: Extra Expansion Pack | 3749708876 | 255,705 | content: more runes, enchantments and forges for #3 | none, as #3 **[inferred]** from it plugging into #3's pools |
+| 9 | ARAM: Mayhem: Extra Expansion Pack | 3749708876 | 255,705 | content: more runes, enchantments and forges for #3 | as #3 **[inferred]** from it plugging into #3's pools: its runes are picked on #3's screens, so not supported in single player |
 | 10 | Crimson Blade Valkyrie | 3747952763 | 221,828 | skin and card art: Ironclad | none |
 | 11 | Minty Spire 2 | 3737336234 | 271,292 | UI: quality-of-life displays and reminders; "without changing any system" (needs BaseLib) | none |
 | 12 | 皮皮配置: ModConfig | 3747557003 | 251,243 | library: shared settings screen | none |
@@ -49,7 +57,7 @@ Subscriber counts are current subscribers, as Steam showed them.
 | 21 | The Watcher (lamali) | 3747492505 | (199,649 lifetime) | character: the Watcher (needs BaseLib) | none: no saved properties, no unseeded randomness, no gameplay config **[source]** `WatcherMod` `33814b7` |
 | 22 | Intent Graph | 3747528152 | (192,618 lifetime) | UI: monster intents as a graph | none |
 | 23 | More Ironclad Animations | 3798368044 | (190,217 lifetime) | animations: Ironclad | none |
-| 24 | Auto-Anthonyology | 3786611028 | (190,096 lifetime) | content: every card regenerated per run from the seed; modifiers; settings | none: generated pool and settings are saved props on its modifier, generation seeded from the run seed **[source]**. Its pool snapshot is large (see the design's 1.6) |
+| 24 | Auto-Anthonyology | 3786611028 | (190,096 lifetime) | content: every card regenerated per run from the seed; modifiers; settings | none: generated pool and settings are saved props on its modifier, generation seeded from the run seed **[source]**. Its pool snapshot is large (see the design's 1.6). **Card Tinkering edits are sent through the game's choice sync only in co-op, so single-player runs that use it do not replay** **[source]** `AutoAnthony` `6518a31` (added 2026-12-03) |
 | 25 | Downfall - Classic | 3747508091 | (182,684 lifetime) | characters: 8 Spire 1 bosses as playable characters (needs BaseLib) | **one manifest line**: `"spgn": {"config": ["PrismaticOption"]}`. That setting changes which characters' cards some effects offer and is read from its BaseLib config, not saved. Its other saved state (card props, a BaseLib card save) is covered; its `Rng.Chaotic` and `GD.Rand` uses are sounds, particles and card portraits **[source]** `Downfall` `062b370` |
 
 Items 20–25 show lifetime subscriptions from the API, because the Workshop pages were rate-limited.

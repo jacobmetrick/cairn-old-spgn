@@ -1,7 +1,8 @@
 # Design: mod state in Cairn tapes (proposed E13)
 
-Status: **design, not built.** Nothing here is in Cairn Recorder or Cairn Playback yet. The numbers are proposals and
-depend on E12 (decision timing), which is still being designed: see [Numbers](#numbers).
+Status: **partly built.** Cairn Recorder writes part A (inventory) and part B (ModState kind 14 with save-entries,
+boundary key 30), described in [`../spec/extensions/cairn.md`](../spec/extensions/cairn.md) E13. Parts C and D and
+everything in Cairn Playback are design only. The numbers are settled: see [Numbers](#numbers).
 
 Game code read: v0.114.0 (`a7b9a9c0`), `sts2.dll` decompiled with ILSpy. BaseLib v3.4.9 (Workshop 3737335127),
 decompiled the same way. Ultimate Custom Run at `6ffd22b` (1.99.0). Sources of the Workshop's most-subscribed content
@@ -395,6 +396,12 @@ Estimates for ARAM: Mayhem and Auto-Anthonyology from their sources are in 1.6; 
 **Cap:** a save-entry or code entry whose CBOR is over 4 KB is not written. Key 6 names it with
 `"<pointer or config/code name>: too large (<n> bytes)"`, and the boundary digest still covers it, so Playback can still
 check it. A recorder config `mod_state` (default on) turns parts B–D off; `mod_state_exclude` lists mod IDs to leave out.
+
+**As built (stage 4, recorder):** the part B cap applies to each kept member and to each saved property inside
+`props`, not to a whole save-entry, so a modifier with many saved properties (ARAM: Mayhem's) keeps the ones that fit,
+as E10 does. A record with only key 6 (everything left out) is still written. Measured on one real ARAM: Mayhem 0.10.3
+save (default config, v0.114.0): its modifier is the only entry, 2,852 bytes as a ModState record. See
+`spec/extensions/cairn.md` E13 part B.
 
 ## 6. Privacy
 

@@ -85,7 +85,7 @@ spgn-body = [* record]
 
 record = preamble / action / choice / boundary / session / aux / fault / checksum
        / reward-claim / shop-buy / rest-option / net-id-table / play-resolved
-       / net-message / console-command / unknown-record
+       / net-message / mod-state / console-command / unknown-record
 
 anchor = uint
 net-id = uint .size 8           ; player net ID (1 in single player)
@@ -153,6 +153,7 @@ boundary = {
   ? 10 => tstr,                 ; event ID
   ? 11 => [* tstr],             ; rest-site option IDs
   ? 12 => { * net-id => state-anchor },   ; cairn: every player's state
+  ? 30 => uint32,               ; cairn (E13): mod state digest, room enter only
   record-timing,                ; cairn (E12)
   * int => any
 }
@@ -343,6 +344,26 @@ mod-build = {
 patch-summary = [methods: uint, non-ui: uint, digest: bstr .size 8]
 ; Harmony owner ID, then its patch summary
 unattributed-patches = [+ [owner: tstr, methods: uint, non-ui: uint, digest: bstr .size 8]]
+
+; cairn: kind 14, only when header key 6 names cairn-recorder. From any other producer, kind 14 is an
+; unknown-record. The mod-owned parts of the game's run save. See spec/extensions/cairn.md E13.
+mod-state = {
+  0 => 14, 1 => anchor,
+  2 => 1 / 2 / 3 / uint,        ; occasion: run start / resume / changed at a room entry
+  ? 3 => [+ save-entry],
+  ? 4 => { + tstr => { + tstr => any } },   ; reserved (E13 part C): mod ID -> config name -> value
+  ? 5 => { + tstr => [uint, any] },         ; reserved (E13 part D): mod ID -> [schema version, value]
+  ? 6 => [+ tstr],              ; left out, by location: "<pointer>: private name" / "local path" / "too large (<n> bytes)"
+  record-timing,                ; cairn (E12)
+  * int => any
+}
+
+save-entry = {
+  1 => tstr,                    ; JSON Pointer (RFC 6901) into the run save; "" for the run
+  ? 2 => tstr,                  ; owning mod's manifest ID (a mod-added model)
+  3 => { * tstr => any },       ; the mod-owned members, JSON as CBOR (RFC 8949 section 6.2)
+  * int => any
+}
 
 ; ------------------------------------------------------------------ cairn: dev console commands (E14)
 

@@ -836,6 +836,9 @@ internal sealed class ReplayController
                 return await ExpectedAsync(step);
             case StepRole.Choice:
                 return await ChoiceAsync(step);
+            case StepRole.Input when step.Record is ModChoiceRecord modChoice:
+                // E13 part E: the screen this answers is waiting, so NoScreenWaitingAsync must not run first.
+                return await ModChoiceReplay.AnswerAsync(this, step, modChoice);
             case StepRole.Input:
                 if (_preExecuted.Contains(step.Record.Index)) return await ConfirmPreExecutedAsync(step);
                 if (!await NoScreenWaitingAsync(step)) return false;

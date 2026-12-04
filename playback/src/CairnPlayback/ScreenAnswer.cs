@@ -23,8 +23,8 @@ namespace CairnPlayback;
 /// <para>
 /// Completing a screen (<see cref="CompleteAsync{TResult}"/>) is kept apart from where the answer comes from, so any
 /// source can use it. Today the source is a choice record the mod reported through <c>PlayerChoiceSynchronizer</c>
-/// (<see cref="AnswerAsync"/>). The proposed E15 ModChoice record (spgn-spec <c>design/mod-screen-choices.md</c>) is
-/// meant to be a second one.
+/// (<see cref="AnswerAsync"/>). The second is the ModChoice record, kind 16 (spgn-spec E13 part E), which
+/// <see cref="ModChoiceReplay"/> answers.
 /// </para>
 /// <para>
 /// Recorded cards (deck, combat or mutable cards) are found without the screen. A recorded index needs the offered

@@ -11,6 +11,11 @@ In co-op, one player's tape also records the teammate's decisions, rewards, purc
 docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checked on one recorded v0.114.0 run, from the host's side.
 Dev console commands are recorded too, with a header summary that tells whether a run used the console ("Dev console commands" in docs/FORMAT.md).
 
+**Mod authors:** [docs/MOD-AUTHORS.md](docs/MOD-AUTHORS.md) says what Cairn records about a mod, what (if anything) a mod
+needs to do to replay faithfully, and how to check it. Popular mods that have not yet declared their run-changing
+config get a built-in declaration from `src/CairnRecorder/ModDeclarations.json`, used only while their manifest has no
+`"spgn"` key.
+
 ## Using it
 1. Install (below) and start the game. The game log shows `[Cairn Recorder] Loaded …`.
 2. Play. Each run is journaled to `%APPDATA%\SlayTheSpire2\cairn-recorder\journals` as you go, and turned into a tape in

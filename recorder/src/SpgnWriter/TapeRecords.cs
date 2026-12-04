@@ -259,7 +259,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.4.3";
+    public const string Version = "0.4.4";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).

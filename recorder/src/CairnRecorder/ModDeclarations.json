@@ -1,0 +1,35 @@
+{
+  "about": [
+    "Built-in declarations for popular mods, until their authors add them (docs/MOD-AUTHORS.md).",
+    "Keyed by manifest ID. 'spgn' is exactly the block we ask the author to add to their manifest; the recorder uses it",
+    "only while the mod's own manifest has no 'spgn' key (the manifest always wins). 'asks' lists other changes we would",
+    "like from the author; they are notes, nothing reads them. Remove an entry once the mod ships its own 'spgn' key."
+  ],
+  "mods": {
+    "Downfall": {
+      "name": "Downfall",
+      "checked": "0.1.28",
+      "spgn": { "config": ["PrismaticOption"] },
+      "why": "PrismaticOption (BaseLib config, Sync section) filters which characters' cards Kaleidoscope and Prismatic Gem offer. It is read from the config file at RunManager.Launch and never saved into the run, so without it a replay uses the replayer's own setting.",
+      "asks": [
+        "Add \"spgn\": { \"config\": [\"PrismaticOption\"] } to Downfall.json.",
+        "Better for co-op and resumes as well: copy PrismaticOption into a [SavedProperty] on a modifier when the run starts, as ARAM: Mayhem does with its settings. Then nothing needs declaring."
+      ]
+    },
+    "HextechRunes": {
+      "name": "ARAM: Mayhem",
+      "checked": "0.10.3",
+      "asks": [
+        "In single player, send rune and forge picks through the game's PlayerChoiceSynchronizer (SyncLocalChoice), as the mod already does in co-op. Today a single-player pick on HextechRuneSelectionScreen leaves no record, so a replay stops at the act-1 rune choice."
+      ]
+    },
+    "AutoAnthony": {
+      "name": "Auto-Anthonyology",
+      "checked": "source 6518a31; manifest ID not confirmed",
+      "asks": [
+        "Draw the identity reroll from a seeded generator (the run's or player's Rng) instead of Random.Shared.",
+        "Training Room deck edits change the deck in place outside the game's card commands; route them through CardPileCmd / CardCmd so they are recorded."
+      ]
+    }
+  }
+}

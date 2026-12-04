@@ -45,6 +45,42 @@ public static class DeclaredConfig
     }
 
     /// <summary>
+    /// Whether a manifest has an <c>"spgn"</c> key at all. A manifest that has one speaks for itself, even with an
+    /// empty or missing <c>config</c>: the built-in list is then not used.
+    /// </summary>
+    public static bool HasSpgnKey(string manifestJson, string id)
+    {
+        try
+        {
+            return JsonNode.Parse(manifestJson, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })
+                is JsonObject obj && obj["id"] is JsonValue v && v.GetValueKind() == JsonValueKind.String && v.GetValue<string>() == id
+                && obj.ContainsKey("spgn");
+        }
+        catch (JsonException) { return false; }
+    }
+
+    /// <summary>
+    /// The built-in declarations (the recorder's <c>ModDeclarations.json</c>): for each mod ID, the <c>config</c>
+    /// entries of its <c>spgn</c> block, for mods whose manifest has none yet. Mods without an <c>spgn</c> block (only
+    /// asks for their authors) are left out.
+    /// </summary>
+    public static Dictionary<string, List<string>> FromBuiltIn(string json)
+    {
+        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        if (JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })
+                is not JsonObject root || root["mods"] is not JsonObject mods)
+            return result;
+        foreach (var (id, entry) in mods)
+        {
+            if (entry is not JsonObject mod || mod["spgn"] is not JsonObject spgn) continue;
+            // The same shape as a manifest's block, so it goes through the manifest's own parser.
+            var asManifest = new JsonObject { ["id"] = id, ["spgn"] = spgn.DeepClone() };
+            if (FromManifest(asManifest.ToJsonString(), id) is { } entries) result[id] = entries;
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Parses a file entry, <c>mod:&lt;file&gt;#&lt;pointer&gt;</c> or <c>user:&lt;file&gt;#&lt;pointer&gt;</c>. False for a BaseLib
     /// property name. <paramref name="valid"/> is false for a file entry whose path is refused: empty, rooted, with a
     /// drive letter or a <c>..</c> segment, or with a pointer that does not start with <c>/</c> (an empty pointer is

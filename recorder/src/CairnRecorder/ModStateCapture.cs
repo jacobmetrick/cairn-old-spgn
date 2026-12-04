@@ -117,13 +117,18 @@ internal sealed class ModStateCapture
         return new DeclaredState(config, left);
     }
 
-    /// <summary>The mod's manifest's <c>spgn.config</c>: <c>&lt;id&gt;.json</c> in its folder, else the folder's JSON file with its ID.</summary>
+    /// <summary>
+    /// The mod's declared <c>spgn.config</c>: from its manifest (<c>&lt;id&gt;.json</c> in its folder, else the folder's
+    /// JSON file with its ID), or, when the manifest has no <c>spgn</c> key, from the recorder's built-in list
+    /// (<c>ModDeclarations.json</c>). The manifest always wins.
+    /// </summary>
     private static List<string>? DeclaredEntries(string id, string folder)
     {
         lock (Declarations)
         {
             if (Declarations.TryGetValue(id, out var cached)) return cached;
             List<string>? entries = null;
+            bool hasKey = false;
             try
             {
                 var files = Directory.EnumerateFiles(folder, "*.json", SearchOption.TopDirectoryOnly)
@@ -133,17 +138,41 @@ internal sealed class ModStateCapture
                 foreach (string file in files)
                 {
                     string text = File.ReadAllText(file);
-                    if (!text.Contains("\"spgn\"", StringComparison.Ordinal)) continue;
-                    if (DeclaredConfig.FromManifest(text, id) is { } found) { entries = found; break; }
+                    if (!text.Contains("\"spgn\"", StringComparison.Ordinal) || !DeclaredConfig.HasSpgnKey(text, id)) continue;
+                    hasKey = true;
+                    entries = DeclaredConfig.FromManifest(text, id);
+                    break;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 ModEntry.LogError($"Could not read the manifest of {id} for declared config: {ex.Message}");
             }
+            if (!hasKey && BuiltIn.Value.TryGetValue(id, out var builtIn))
+            {
+                entries = builtIn;
+                ModEntry.Log($"{id} declares no mod config in its manifest; using Cairn Recorder's built-in declaration ({string.Join(", ", builtIn)}).");
+            }
             return Declarations[id] = entries;
         }
     }
+
+    /// <summary>The recorder's built-in declarations for mods whose manifests have no <c>spgn</c> key yet.</summary>
+    private static readonly Lazy<Dictionary<string, List<string>>> BuiltIn = new(() =>
+    {
+        try
+        {
+            using var stream = typeof(ModStateCapture).Assembly.GetManifestResourceStream("CairnRecorder.ModDeclarations.json")
+                               ?? throw new FileNotFoundException("CairnRecorder.ModDeclarations.json is not embedded.");
+            using var reader = new StreamReader(stream);
+            return DeclaredConfig.FromBuiltIn(reader.ReadToEnd());
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            ModEntry.LogError($"Could not read the built-in mod declarations: {ex.Message}");
+            return new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        }
+    });
 
     /// <summary>A model by its save ID, through <c>ModelDb</c>; the owning mod through <c>AssemblyInfo.ModForType</c>.</summary>
     private static SavedModel? LookupModel(string id)

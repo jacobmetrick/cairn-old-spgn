@@ -288,6 +288,9 @@ tape needed that file from the recording computer. **[decompile]**, **[source]**
 **Where the data comes from.** `RunState.Modifiers` at run start and on resume (the resumed save restores the settings
 through `ModifierModel.FromSerializable`). Every machine in a co-op run has the same modifiers with the same settings
 (they travel in the lobby's `SerializableModifier`). **[inferred]** for co-op from the game code.
+It includes what a mod adds to `Props` in a postfix on `ToSerializable` (Ultimate Custom Run 1.99.0 adds its slider
+values to the game's own modifiers that way); Cairn Recorder before 0.4.1 read `SavedProperties.From` and missed
+those. A replayer restores them through `ModifierModel.FromSerializable`, where such a mod reads them back.
 
 **Without it.** Ignored (unknown key, core 9.2). The reader has core 4.1's gap. A reader that knows E10 SHOULD prefer
 key 8 to the run-history file, and MAY fall back to that file for tapes without key 8.
@@ -580,7 +583,8 @@ written only when key 3 or key 6 is non-empty. Records also carry E12's keys 22â
   props belongs to the relic's entry). **[tests]**
 - **Occasion 1:** the first save of a new run that has mod state. Not always the first room's save: ARAM: Mayhem adds
   its modifier after the run's first save. An entry `/modifiers/<i>` whose only member is `props` equal to what E10
-  wrote for that modifier (run params key 8, same encoding) is left out of this record, not stored twice.
+  wrote for that modifier (run params key 8, same encoding) is left out of this record, not stored twice. The same
+  skip applies to occasion 2.
 - **Occasion 2:** on a resume, from the save the game loaded, written right after the reload's room-entry boundary.
 - **Occasion 3:** only with the recorder config `mod_state_changes` (default off): the whole mod state again, after a
   room-entry boundary whose digest differs from the mod state of the last ModState record. Each record stands alone.

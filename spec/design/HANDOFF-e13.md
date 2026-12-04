@@ -96,7 +96,7 @@ occasions 1 and 2 and the digest all match the save.
 and checks the digest at each room entry. Still open:
 - **The full resume-path restore.** It is needed for members other than `props`. Not needed so far: on the Downfall
   run below, BaseLib's `save_dict_*` card data came out as recorded without being put back.
-- **The Ultimate Custom Run "done when" run.** Recorded, does not pass (below).
+- Nothing else for the "done when" runs: both pass (below).
 
 Ultimate Custom Run run (2026-12-04, env `e13-ucr`, check env `e13-ucr-check`, tape `MD875BBXSQTX` in cairn-recorder
 `tapes/e13-ucr/`): Ultimate Custom Run 1.99.0, Ironclad A1, modifiers Handpicked, Rich Loot, Card Swarm, Headstart and
@@ -120,6 +120,15 @@ gameplay). Cairn Playback 0.9.24 stopped at step 4 of 42. Confirmed from the tap
   input) or a per-mod adapter.
 - Not reached: Headstart's relic screen, Neow starter choice, anything after the first event.
 
+Fixed and passed (2026-12-04): E10 now reads `ModifierModel.ToSerializable().Props`, as this spec always said (Cairn
+Recorder 0.4.1; before, `SavedProperties.From`), and the ModState E10 skip covers occasion 2 too. Cairn Playback 0.9.25
+builds modifiers through `ModifierModel.FromSerializable` and compares live props in their save form. A second run
+without Handpicked (tape `3LSQY8J4D56A`, Defect A1; Headstart 5, Flight, Rich Loot 3, Card Swarm 2, Sealed Deck, Neow
+starter choice; a resume included; BaseLib and Spire Codex loaded) has the values in run params key 8 and no ModState
+record, and replays clean, 51/51 steps; room-entry digests 3 of 4 compared (the resumed room is not checked), 0 differ.
+Handpicked is the user's own change to the mod and is left to the mod: it should return its picks as the screen's
+result. Not added to `docs/UNSUPPORTED-MODS.md`.
+
 Done (2026-12-04): the Downfall "done when" run. A Guardian run in a test environment with a save and quit
 (tape `ATG47Z09J41Q`, Downfall 0.1.28, BaseLib 3.4.9): occasion 1 (11 cards) and occasion 2 (38 entries, 24 of them
 cards in the map point history), all BaseLib `save_dict_*`, no `props`. Cairn Playback 0.9.23 replays it clean, 83/83
@@ -140,8 +149,8 @@ Playback `docs/UNSUPPORTED-MODS.md`).
   prototype found; refuse a replay only when the tape uses a missing mod's content (§7.1).
 
 Done when: tested on a run with a BaseLib or RitsuLib content mod (Downfall or the Watcher), a resume included, and on
-an Ultimate Custom Run run (which must produce no ModState: E10 has it all). The Ultimate Custom Run run showed this
-expectation does not hold for values the mod adds in a `ToSerializable` postfix (above).
+an Ultimate Custom Run run (which must produce no ModState: E10 has it all). Both done (2026-12-04); the first Ultimate
+Custom Run run showed E10 missing values a mod adds in a `ToSerializable` postfix, fixed in Cairn Recorder 0.4.1.
 
 ### Stage 5: declared config and the code contract (§3.2, §3.3)
 

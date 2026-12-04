@@ -11,7 +11,7 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Producer version | `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
 | Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
@@ -689,7 +689,12 @@ order, to the value. Duplicate entries count once.
   the recorder and not written.
 - **Excluded mods** (`mod_state_exclude`) have no key 4 entry; they are named in key 6 instead.
 - **No `spgn` key, no change:** a mod without it adds nothing, so a tape of mods none of which declares config is the
-  same as before part C.
+  same as before part C, except for the built-in declarations below.
+- **Built-in declarations:** a recorder MAY carry declarations of its own for mods whose manifest has no `spgn` key, in
+  the same form, so popular mods are covered before their authors add the key. A manifest with an `spgn` key, even an
+  empty one, always wins. The tape does not say where a declaration came from; it holds only the values. Cairn
+  Recorder 0.4.4 carries them in `src/CairnRecorder/ModDeclarations.json` (Downfall: `PrismaticOption`), together with
+  the other changes it asks of each mod's author; its `docs/MOD-AUTHORS.md` is the guide for mod authors.
 
 **Why.** A config value that is read live and never saved into the run (Downfall's `PrismaticOption` filters which
 characters' cards some effects offer) is invisible to part B, and changes the run. Config files hold tokens, names

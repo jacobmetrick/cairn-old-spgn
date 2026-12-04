@@ -4,7 +4,7 @@ Tapes use the `.spgn` container, format 0.2, as described in section 1 of
 `ultimate-custom-run/artifacts/research/spirebird-and-run-stats.md` and in `spgn-replay/docs/FORMAT.md`.
 This recorder was written from those descriptions and from the tapes themselves. It contains none of Spirebird's code.
 
-## Confirmed by tests (`tests/CairnRecorder.Tests`, 101 passing, built against v0.114.0; the v0.111.0 build compiles for 0.3.0)
+## Confirmed by tests (`tests/CairnRecorder.Tests`, 134 passing, built against v0.114.0; the v0.111.0 build compiles for 0.3.0)
 - Decision timing (record keys 22–28, "Decision timing" below): deltas, segment starts, think time leaving out paused
   and unfocused time, the input lag of a queued input, the game speed at segment starts and changes, and times read
   back through the reader (`src/Spgn/TapeTiming.cs`) across resumes, untimed records, in-progress and branched
@@ -88,6 +88,7 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 | 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. **Extension: key 20** = each player's own unlocks as the resumed save holds them (below). | `RunStarted` on a resumed run with a journal |
 | 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). **Extensions:** `hook_action` carries key 8 = `GameAction.Id`, key 9 = `GenericHookGameAction.HookId` (absent for other unrecordable actions) and key 10 = the `GameActionType` name; new type `action_resumed` (key 8 = the resumed action's ID, owner = that action's owner) for each `ActionQueueSet.ActionResumed`, which the game's own `CombatReplayEvent` stream also records. Key 3 of `shop_purchase` is now the buyer (it was always the local player). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked`, `ActionQueueSet.ActionResumed` |
 | 13 | NetMessage | **Extension.** A message from another player, written when the game hands it to its handlers. Key 2 = sender net ID, 3 = message class name, 4 = the message's own `PacketWriter` serialization (no message-bus header), 5 = the build's message type ID (`MessageTypes.ToId`; prefer the name), 6 = `true` when the game had held the message until the local player reached its location (absent otherwise). See "Co-op" below. | `RunLocationTargetedMessageBuffer.CallHandlersOfType` (private), `OnLocationChanged` | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
+| 14 | ModState | **Extension (spgn-spec E13).** The mod-owned parts of the run save, at the first save of a run with mod state and after a resume; with it, **boundary key 30** on room entries = their digest. See "Mod state" below. | `SaveManager.Saved` |
 | 6 | Fault | Yes. A handler exception writes one fault and stops recording for that session; the tape is marked incomplete. Also written when a run resumes without a journal and when a truncated journal tail is cut on resume. | |
 | 7 | Checksum | Checksum values: yes, when the game's `ChecksumTracker` is enabled (`record_checksums`, on by default). Full `NetFullCombatState` dumps: **off by default** (`dump_combat_states`), because they make tapes many times larger. | `ChecksumTracker.ChecksumGenerated` |
 | 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. Key 2 is the game's own `Reward.RewardsSetIndex`, a fixed sort order per reward type (gold 1, potion 2, relic 3, special card 4, card 5, card removal 7; v0.113 adds card upgrade 8). Key 3 is the format's reward type (1 card, 2 gold, 3 potion, 4 relic, 5 card removal, 6 special card), mapped from the reward's class. **Extension: type 7 = card upgrade** (v0.113's `CardUpgradeReward`, v0.113 build only), written once the deck pick arrives, with its deck indices, like card removal; skips are written too. **Extension: key 9** = the reward owner's net ID. In co-op, teammates' claims are written too (see "Co-op"). | `RewardsSetSynchronizer.SelectLocalReward`, `RewardsSetSynchronizer.SelectRewardForPlayer` (teammates), `Reward.OnSkipped` |
@@ -275,6 +276,71 @@ folder (its registered assemblies and any loaded assembly whose file is under th
   tape incomplete.
 
 Tested (`ModInventoryTests`): round trip, tapes with and without mods, session and branch keys, digest rules.
+
+## Mod state (extension, spgn-spec E13 part B)
+
+The mod-owned parts of the game's run save, so a replay can give mods back the state they kept in the run.
+
+**Source.** The run save **as the game wrote it**: on `SaveManager.Saved` (raised by `RunSaveManager.SaveRun` after
+the file is written) the recorder reads `current_run.save` (`current_run_mp.save` when this machine hosts a co-op
+run) back through the game's own save store. A co-op client writes no run save and so records no mod state. Config
+files are never read.
+
+**What is mod-owned.** The save's JSON is walked along the game's own type metadata
+(`JsonSerializationUtility.DefaultResolver`, without the resolvers mods add). Per object it keeps:
+1. every `props` entry of a mod-added model (a card, relic, enchantment or modifier whose type `ModelDb` and
+   `AssemblyInfo.ModForType` place outside `sts2.dll`);
+2. every `props` entry of a game model whose name is not a `[SavedProperty]` member that `sts2.dll` declares on the
+   model's type or its base types;
+3. every JSON member the object's `sts2.dll` type does not declare (`[JsonPropertyName]`, or a public property or field
+   without `[JsonIgnore]`): BaseLib's `save_dict_*`, RitsuLib's `_ritsulib`.
+Saved properties are not walked further (a card inside a mod relic's props is part of that relic's entry).
+
+**Record kind 14, ModState.** Key 2 occasion: 1 run start, 2 resume, 3 changed. Key 3 the save-entries, each
+`{1: JSON Pointer to the object ("" for the run), 2: owning mod ID (rule 1 only), 3: the kept members as CBOR}`;
+JSON becomes CBOR as RFC 8949 section 6.2 says (text-keyed maps in the save's order, integers, 64-bit floats for other
+numbers). Key 6 what was left out, by location only: `"<pointer>: private name"`, `"<pointer>: local path"`,
+`"<pointer>: too large (<n> bytes)"`. Keys 4, 5 and 7 (declared config, code contract, patch map) are not written yet.
+A record is written only when key 3 or key 6 has anything.
+
+- **Occasion 1:** the first save of a new run that has mod state (after the privacy rules and `mod_state_exclude`).
+  ARAM: Mayhem adds its modifier after the run's first save, so this can be a later save than the first room's. A
+  `/modifiers/<i>` entry holding only saved properties equal to what E10 wrote for that modifier (run params key 8) is
+  left out of this record.
+- **Occasion 2:** on a resume, from the save the game loaded (read when the session starts), written right after the
+  reload's room-entry boundary.
+- **Occasion 3:** only with `mod_state_changes: true` (default off): the whole mod state again after a room-entry
+  boundary whose digest differs from the last ModState's.
+- **Branched tapes:** nothing is written at the hand-off; later saves still give digests.
+
+**Boundary key 30**, room entries only: a uint32, CRC-32C of the lines `<pointer>\t<members as compact JSON>`
+(one per entry, the game's relaxed escaping, `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`), sorted by ordinal
+comparison, joined with `\n`, UTF-8. Written when the game saved since the last room entry and the save had mod
+state (the game saves on the way into each room, `RunManager.EnterMapPointInternal`); on the reload's room entry it is
+the resumed save's. The digest covers the entries after the privacy rules and `mod_state_exclude`, before the size cap
+and before the E10 skip, so a replayer computes it from its own save the same way.
+
+**Privacy** (spgn-spec E13 section 6). A member, object key or saved-property name matching, case ignored,
+`token|secret|password|passwd|api_?key|auth|cookie|credential|session_?id|email|steam_?id|user_?name` anywhere in the
+name is dropped; a string containing the user's home, AppData or game user-data folder is dropped. Both are named in
+key 6 by location, never by value.
+
+**Size cap.** Each kept member, and each saved property inside `props`, whose CBOR is over 4,096 bytes is left out and
+named in key 6 (the same cap as E10). The cap is per member and per property rather than per entry, so a modifier
+with many saved properties (ARAM: Mayhem's) keeps the ones that fit.
+
+**Config** (`cairn-recorder/config.json`): `mod_state` (default `true`) turns all of it off; `mod_state_exclude`
+lists mod IDs whose entries are left out (entries without a mod, such as `save_dict_*`, are not affected);
+`mod_state_changes` (default `false`) adds occasion-3 records. A failure while reading mod state writes one Fault record
+(`mod state …; mod state not recorded from here`, which marks the tape incomplete like every fault) and stops mod state
+for the session; the rest of the recording goes on.
+
+Tested (`ModStateTests`): the walker on a save with each kind of mod data (the walker file is compiled into the
+tests), the privacy rules and their key-6 locations, the digest's lines and escaping, the cap, the E10 skip, JSON to
+CBOR, and a tape with a ModState record and a digest parsing with a valid CRC. On a run save from ARAM: Mayhem 0.10.3
+in a test environment (v0.114.0, copied into `tapes/saves/`), the walker finds exactly one entry, the mod's modifier
+(`/modifiers/1`), and nothing in the game's own data; the record is 2,852 bytes with nothing left out. Not yet
+recorded in a running game: the `Saved` hook, the save-store read and occasions 1–3 have run only in tests.
 
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.

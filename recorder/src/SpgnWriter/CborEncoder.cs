@@ -29,8 +29,26 @@ public sealed class CMap : IEnumerable<KeyValuePair<long, object?>>
 }
 
 /// <summary>
+/// An ordered CBOR map with text keys, for JSON objects (spgn-spec E13, RFC 8949 section 6.2). Keys are written in
+/// insertion order, which is the order of the JSON the game wrote.
+/// </summary>
+public sealed class TMap : IEnumerable<KeyValuePair<string, object?>>
+{
+    private readonly List<KeyValuePair<string, object?>> _items = new();
+
+    public int Count => _items.Count;
+
+    public void Add(string key, object? value) => _items.Add(new(key, value));
+
+    public IEnumerator<KeyValuePair<string, object?>> GetEnumerator() => _items.GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+/// <summary>
 /// Minimal definite-length CBOR encoder (RFC 8949) for the value types tapes use: integers, text, byte strings,
-/// booleans, null, arrays and integer-keyed maps. Every head uses the shortest encoding.
+/// booleans, null, 64-bit floats, arrays, integer-keyed maps and text-keyed maps (<see cref="TMap"/>). Every head uses
+/// the shortest encoding.
 /// </summary>
 public sealed class CborEncoder
 {
@@ -58,6 +76,14 @@ public sealed class CborEncoder
             case uint v: WriteInt(v); break;
             case long v: WriteInt(v); break;
             case ulong v: WriteHead(0, v); break;
+            case double d:
+            {
+                // Major type 7, additional 27: an IEEE 754 double, big-endian. Only JSON numbers in mod state (E13).
+                _out.WriteByte(0xFB);
+                ulong bits = (ulong)BitConverter.DoubleToInt64Bits(d);
+                for (int shift = 56; shift >= 0; shift -= 8) _out.WriteByte((byte)(bits >> shift));
+                break;
+            }
             case string s:
             {
                 byte[] bytes = Encoding.UTF8.GetBytes(s);
@@ -78,6 +104,14 @@ public sealed class CborEncoder
                 foreach (var (k, v) in map)
                 {
                     WriteInt(k);
+                    Write(v);
+                }
+                break;
+            case TMap tmap:
+                WriteHead(5, (ulong)tmap.Count);
+                foreach (var (k, v) in tmap)
+                {
+                    Write(k);
                     Write(v);
                 }
                 break;

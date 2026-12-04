@@ -16,6 +16,9 @@ was made for; on any other game build it patches nothing and logs why. v0.113.x 
 checked against v0.113 any more. Per-build differences in *recordings* stay in the reader (for example the v0.113 relic
 pick layout below and the v0.111 game-mode numbering).
 
+**Mod authors:** Cairn Recorder's `docs/MOD-AUTHORS.md` says what a mod needs to do (usually nothing) to record and
+replay faithfully, and how to check it with this mod's unattended check.
+
 ## Using it
 1. Install (below) and start the game.
 2. On the main menu, choose **Replay tape…**. The list shows every tape in each profile's `spirebird/outbox`,

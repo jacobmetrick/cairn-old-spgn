@@ -159,6 +159,7 @@ internal sealed class RecordingSession
             }
             WarnIfSpirebirdLoaded();
             Current = Start(state);
+            Current.WriteHeldBeforeRun();
         }
         catch (Exception ex)
         {
@@ -1355,6 +1356,47 @@ internal sealed class RecordingSession
         if (!IsRecordedMessage(type)) return;
         Emit(TapeRecords.NetMessage(NextAnchor(), senderId, type.Name, Serialize(message), message.ToId(), deferred));
     });
+
+    /// <summary>
+    /// E1 key 7: a teammate's message of a type a mod declares, as the game's message bus hands it to its handlers
+    /// (<see cref="ModNetMessagePatch"/> decides which).
+    /// </summary>
+    public void RecordModNetMessage(INetMessage message, ulong senderId) => Guarded("mod net message", () =>
+    {
+        var type = message.GetType();
+        Emit(TapeRecords.NetMessage(NextAnchor(), senderId, type.Name, Serialize(message), message.ToId(), deferred: false,
+            mod: ModNetMessages.OwnerOf(type)));
+    });
+
+    private sealed record HeldMessage(ulong Sender, string TypeName, byte[] Payload, int TypeId, string Mod);
+    private static readonly List<HeldMessage> HeldBeforeRun = new();
+
+    /// <summary>
+    /// E1 key 8: a mod's message the bus released inside <c>RunManager.Launch</c>, before <c>RunStarted</c> starts the
+    /// recording. Serialized now; the next session writes it right after its start records.
+    /// </summary>
+    public static void HoldBeforeRun(INetMessage message, ulong senderId)
+    {
+        var type = message.GetType();
+        var writer = new PacketWriter();
+        message.Serialize(writer);
+        var payload = writer.Buffer.AsSpan(0, writer.BytePosition).ToArray();
+        lock (HeldBeforeRun) HeldBeforeRun.Add(new HeldMessage(senderId, type.Name, payload, message.ToId(), ModNetMessages.OwnerOf(type)));
+    }
+
+    public static void ClearHeldBeforeRun()
+    {
+        lock (HeldBeforeRun) HeldBeforeRun.Clear();
+    }
+
+    private void WriteHeldBeforeRun()
+    {
+        List<HeldMessage> held;
+        lock (HeldBeforeRun) { held = HeldBeforeRun.ToList(); HeldBeforeRun.Clear(); }
+        foreach (var m in held)
+            Guarded("mod net message", () => Emit(TapeRecords.NetMessage(NextAnchor(), m.Sender, m.TypeName, m.Payload, m.TypeId,
+                deferred: false, mod: m.Mod, beforeRun: true)));
+    }
 
     /// <summary>
     /// A dev console command as the game runs it (E14), before its effects. <paramref name="gameActionId"/> is set when

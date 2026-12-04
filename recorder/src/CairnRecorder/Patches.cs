@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Entities.Save;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -157,6 +158,60 @@ internal static class NetMessagePatch
     private static void Prefix(INetMessage? message, ulong senderId)
     {
         if (message != null) RecordingSession.Current?.RecordNetMessage(message, senderId, ReleasingHeld > 0);
+    }
+}
+
+/// <summary>
+/// E1 keys 7 and 8: every message from another player reaches its handlers through
+/// <c>NetMessageBus.SendMessageToAllHandlers</c>, on the host and on a client. A mod's message type that is not
+/// registered through the run-location buffer (Downfall's <c>PrismaticConfigMessage</c>) passes only here.
+/// </summary>
+[HarmonyPatch(typeof(NetMessageBus), nameof(NetMessageBus.SendMessageToAllHandlers))]
+internal static class ModNetMessagePatch
+{
+    private static bool Prepare()
+    {
+        if (ModNetMessages.Available) return true;
+        ModEntry.LogError("NetMessageBus's handler table not found; mods' own network messages are not recorded.");
+        return false;
+    }
+
+    private static void Prefix(NetMessageBus __instance, INetMessage? message, ulong senderId)
+    {
+        if (message == null || !ModNetMessages.IsModType(message.GetType())) return;
+        try
+        {
+            if (ModNetMessages.Classify(__instance, message) != ModNetMessages.Verdict.Record) return;
+            if (LaunchPatch.Launching > 0) RecordingSession.HoldBeforeRun(message, senderId);
+            else RecordingSession.Current?.RecordModNetMessage(message, senderId);
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not record a mod's network message {message.GetType().Name}: {ex.Message}");
+        }
+    }
+}
+
+/// <summary>
+/// <c>RunManager.Launch</c> releases the messages the lobby buffered while the run loaded, then raises
+/// <c>RunStarted</c>, which starts the recording. Mods' messages released in between are held for the new session
+/// (E1 key 8).
+/// </summary>
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.Launch))]
+internal static class LaunchPatch
+{
+    [ThreadStatic] internal static int Launching;
+
+    private static void Prefix()
+    {
+        Launching++;
+        RecordingSession.ClearHeldBeforeRun();
+    }
+
+    private static void Finalizer()
+    {
+        if (Launching > 0) Launching--;
+        RecordingSession.ClearHeldBeforeRun();
     }
 }
 

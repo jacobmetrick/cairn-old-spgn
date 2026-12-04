@@ -81,6 +81,70 @@ internal sealed class ModStateCapture
         return new ModStateSnapshot(entries, omitted, ModStateDigest.Compute(entries));
     }
 
+    // Each mod's declared config entries, read from its manifest once per game launch (manifests do not change).
+    private static readonly Dictionary<string, List<string>?> Declarations = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The declared config of the loaded mods and the loaded mods <c>mod_state_exclude</c> leaves out (spgn-spec E13
+    /// part C, key 4, and key 6 <c>"&lt;id&gt;: excluded"</c>). Entries that cannot be read are logged, not written.
+    /// </summary>
+    public DeclaredState ReadDeclared()
+    {
+        var left = new List<string>();
+        var declared = new List<(string Mod, IReadOnlyList<string> Entries)>();
+        var folders = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var mod in ModManager.GetLoadedMods())
+        {
+            if (mod.manifest?.id is not { Length: > 0 } id) continue;
+            if (_excluded.Contains(id))
+            {
+                left.Add(DeclaredConfig.Excluded(id));
+                continue;
+            }
+            folders[id] = mod.path;
+            if (DeclaredEntries(id, mod.path) is { } entries) declared.Add((id, entries));
+        }
+        TMap? config = null;
+        if (declared.Count > 0)
+        {
+            string? userData = null;
+            try { userData = Godot.OS.GetUserDataDir(); }
+            catch { /* user: entries are then not found */ }
+            var unread = new List<string>();
+            config = DeclaredConfig.Read(declared, new LiveConfigSource(folders, userData), _privacy, left, unread);
+            foreach (string u in unread) ModEntry.Log($"Mod config not recorded: {u}.");
+        }
+        return new DeclaredState(config, left);
+    }
+
+    /// <summary>The mod's manifest's <c>spgn.config</c>: <c>&lt;id&gt;.json</c> in its folder, else the folder's JSON file with its ID.</summary>
+    private static List<string>? DeclaredEntries(string id, string folder)
+    {
+        lock (Declarations)
+        {
+            if (Declarations.TryGetValue(id, out var cached)) return cached;
+            List<string>? entries = null;
+            try
+            {
+                var files = Directory.EnumerateFiles(folder, "*.json", SearchOption.TopDirectoryOnly)
+                    .Where(f => new FileInfo(f).Length <= 256 * 1024)
+                    .OrderBy(f => string.Equals(Path.GetFileNameWithoutExtension(f), id, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                    .ThenBy(f => f, StringComparer.Ordinal);
+                foreach (string file in files)
+                {
+                    string text = File.ReadAllText(file);
+                    if (!text.Contains("\"spgn\"", StringComparison.Ordinal)) continue;
+                    if (DeclaredConfig.FromManifest(text, id) is { } found) { entries = found; break; }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ModEntry.LogError($"Could not read the manifest of {id} for declared config: {ex.Message}");
+            }
+            return Declarations[id] = entries;
+        }
+    }
+
     /// <summary>A model by its save ID, through <c>ModelDb</c>; the owning mod through <c>AssemblyInfo.ModForType</c>.</summary>
     private static SavedModel? LookupModel(string id)
     {
@@ -104,5 +168,51 @@ internal sealed class ModStateCapture
             }
             return Models[id] = model;
         }
+    }
+}
+
+/// <summary>
+/// Part C at a run start or resume (spgn-spec E13 3.2): the config values the loaded mods declare in their manifests,
+/// and the loaded mods <c>mod_state_exclude</c> leaves out. Written in the run-start and resume ModState records.
+/// </summary>
+internal sealed record DeclaredState(TMap? Config, List<string> Left)
+{
+    public bool IsEmpty => Config == null && Left.Count == 0;
+}
+
+/// <summary>Reads declared config from the live game: BaseLib's <c>ModConfigRegistry</c> and files, by reflection.</summary>
+internal sealed class LiveConfigSource : IDeclaredConfigSource
+{
+    private const long MaxFileBytes = 1 << 20;
+    private readonly Dictionary<string, string> _modFolders;
+    private readonly string? _userData;
+
+    public LiveConfigSource(Dictionary<string, string> modFolders, string? userData)
+    {
+        _modFolders = modFolders;
+        _userData = userData;
+    }
+
+    public string? BaseLibValue(string mod, string name)
+    {
+        var registry = AccessTools.TypeByName("BaseLib.Config.ModConfigRegistry");
+        var get = registry?.GetMethod("Get", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, new[] { typeof(string) });
+        if (get?.Invoke(null, new object?[] { mod }) is not { } config) return null;
+        var property = config.GetType().GetProperty(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        if (property?.GetMethod == null) return null;
+        object? value = property.GetValue(null);
+        return System.ComponentModel.TypeDescriptor.GetConverter(property.PropertyType).ConvertToInvariantString(value);
+    }
+
+    public string? FileText(string mod, bool user, string relativePath)
+    {
+        string? root = user ? _userData : _modFolders.GetValueOrDefault(mod);
+        if (string.IsNullOrEmpty(root)) return null;
+        string full = Path.GetFullPath(Path.Combine(root, relativePath));
+        string rootFull = Path.GetFullPath(root).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return null;
+        var info = new FileInfo(full);
+        if (!info.Exists || info.Length > MaxFileBytes) return null;
+        return File.ReadAllText(full);
     }
 }

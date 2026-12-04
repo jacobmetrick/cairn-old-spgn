@@ -65,6 +65,8 @@ internal sealed class RecordingSession
     private ModStateSnapshot? _pendingResumeModState;
     // The digest of the mod state the last ModState record holds, for change records (occasion 3).
     private uint? _recordedModStateDigest;
+    // Part C and the excluded mods, read when the session starts; written in the run-start and resume records.
+    private DeclaredState? _declared;
     private Action? _onSaved;
 
     private ActionExecutor? _executor;
@@ -328,6 +330,8 @@ internal sealed class RecordingSession
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }
         session.WriteBoundary(BoundaryType.RunStart, includeRng: true);
+        // Part C: the config the mods declare, as it is when this play session starts (mods read it at launch).
+        session.ReadDeclaredState();
         // A resumed run's mod state is the loaded save's (occasion 2), not a run start's.
         if (resumed) session.ReadResumedModState();
         session.Subscribe();
@@ -893,9 +897,17 @@ internal sealed class RecordingSession
         if (_modState!.ReadSave() is not { } snapshot) return;
         _lastModState = snapshot;
         _savedSinceRoom = true;
-        if (_modStateStarted || snapshot.IsEmpty) return;
+        if (_modStateStarted || snapshot.IsEmpty && _declared is not { IsEmpty: false }) return;
         _modStateStarted = true;
         WriteModState(ModStateRecord.OccasionRunStart, snapshot);
+    });
+
+    /// <summary>Part C and the excluded mods (spgn-spec E13 3.2, key 4 and key 6), as this play session starts.</summary>
+    private void ReadDeclaredState() => ModStateGuarded("declared mod config", () =>
+    {
+        _declared = _modState!.ReadDeclared();
+        if (_declared.Config is { } config)
+            ModEntry.Log($"Mod config declared by {string.Join(", ", config.Select(m => m.Key))} is recorded.");
     });
 
     /// <summary>The resumed save's mod state, read when the session starts; written after the reload's room entry.</summary>
@@ -907,22 +919,29 @@ internal sealed class RecordingSession
             if (_modState!.ReadSave() is not { } snapshot) return;
             _lastModState = snapshot;
             _savedSinceRoom = true;
-            if (!snapshot.IsEmpty) _pendingResumeModState = snapshot;
+            if (!snapshot.IsEmpty || _declared is { IsEmpty: false }) _pendingResumeModState = snapshot;
         });
     }
 
     private void WriteModState(int occasion, ModStateSnapshot snapshot)
     {
         var entries = snapshot.Entries;
+        var omitted = new List<string>(snapshot.Omitted);
+        TMap? config = null;
         if (occasion is ModStateRecord.OccasionRunStart or ModStateRecord.OccasionResume)
         {
             // A modifier whose mod-owned props equal E10's (the preamble's run params key 8) is not stored twice.
             entries = entries.Where(e => !(TryModifierIndex(e.Pointer, out int i) && i < _e10ModifierProps.Count
                                            && ModStateRecord.SameAsE10(e, _e10ModifierProps[i]))).ToList();
+            // Declared config and the excluded mods go in the run-start and resume records only.
+            if (_declared is { } declared)
+            {
+                config = declared.Config;
+                omitted.InsertRange(0, declared.Left);
+            }
         }
-        var omitted = new List<string>(snapshot.Omitted);
         _recordedModStateDigest = snapshot.Digest;
-        if (ModStateRecord.Build(_anchor + 1, occasion, entries, omitted) is not { } record) return;
+        if (ModStateRecord.Build(_anchor + 1, occasion, entries, omitted, config) is not { } record) return;
         NextAnchor();
         foreach (string left in omitted) ModEntry.Log($"Mod state: {left}; left out.");
         Emit(record);

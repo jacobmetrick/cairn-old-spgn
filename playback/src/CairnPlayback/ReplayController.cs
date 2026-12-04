@@ -139,7 +139,17 @@ internal sealed class ReplayController
         foreach (var f in modFindings) controller.Log.Line((f.Severity == ModBuildSeverity.Note ? "Note: " : "Warning: ") + f.Text);
         controller.ModState = ModStateReplay.For(script);
         if (controller.ModState is { } modState)
+        {
             controller.Log.Line($"Note: this tape keeps mod state (Cairn E13): {modState.Records} ModState record(s), put back at their place by saved properties, and {modState.Digests} room-entry digest(s), checked against the replay.");
+            if (modState.Excluded.Count > 0)
+                controller.Log.Line($"Note: the recorder left out the state of {string.Join(", ", modState.Excluded)} on purpose (its mod_state_exclude); not recorded, not applied and not in the digests.");
+            if (modState.ConfigValues > 0)
+            {
+                // Before the run starts: mods read their config when the run launches.
+                controller.Log.Line($"Mod config declared by the mods ({modState.ConfigValues} value(s)), applied in memory for the replay:");
+                foreach (string line in modState.ApplyConfigBeforeRun()) controller.Log.Line(line);
+            }
+        }
         if (script.Source.Damage is { } damaged)
         {
             controller.Log.Line($"Warning: {damaged.Summary}.");
@@ -202,6 +212,8 @@ internal sealed class ReplayController
         _selectorScope = null;
         _broker.Clear();
         if (!Finished) foreach (string line in _timings.Report()) Log.Line(line);
+        // Cairn E13 part C: the player's own config values go back once the replay is over.
+        if (DeclaredConfigReplay.Restore() is { } restored) Log.Line(restored);
         Log.Line($"Replay stopped: {reason}");
         Log.Flush();
         if (Active == this) Active = null;
@@ -689,6 +701,8 @@ internal sealed class ReplayController
             Waiting = null;
             if (_checksums is { HasRecords: true } checks) Log.Line(checks.Summary());
             if (ModState?.Summary() is { } modStateSummary) Log.Line(modStateSummary);
+            // Cairn E13 part C: the player's own config values go back at the end of the tape.
+            if (DeclaredConfigReplay.Restore() is { } restored) Log.Line(restored);
             foreach (string line in _timings.Report()) Log.Line(line);
             _checksums?.Detach();
             _checksums = null;

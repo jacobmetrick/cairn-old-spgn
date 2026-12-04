@@ -194,8 +194,8 @@ internal static class ModStateDigest
 }
 
 /// <summary>
-/// A ModState record (Cairn E13 part B, kind 14) as read from a tape. Kind 14 is Cairn's only on tapes whose producer
-/// is cairn-recorder; from any other producer it is an unknown record.
+/// A ModState record (Cairn E13 parts B and C, kind 14) as read from a tape. Kind 14 is Cairn's only on tapes whose
+/// producer is cairn-recorder; from any other producer it is an unknown record.
 /// </summary>
 internal sealed class TapeModState
 {
@@ -204,20 +204,51 @@ internal sealed class TapeModState
     public const int OccasionResume = 2;
     public const int OccasionChanged = 3;
 
-    private TapeModState(TapeRecord record, int occasion, List<SaveEntry> entries, List<string> left)
+    /// <summary>The key 6 entry for a mod the recorder's <c>mod_state_exclude</c> left out: <c>"&lt;id&gt;: excluded"</c>.</summary>
+    private const string ExcludedSuffix = ": excluded";
+
+    private TapeModState(TapeRecord record, int occasion, List<SaveEntry> entries, List<DeclaredValue> config, List<string> left)
     {
         Record = record;
         Occasion = occasion;
         Entries = entries;
+        Config = config;
         Left = left;
+        Excluded = ExcludedIn(left);
+    }
+
+    /// <summary>
+    /// The excluded mods in a key 6 list: entries <c>"&lt;id&gt;: excluded"</c>. Save locations start with <c>/</c> and
+    /// config locations read <c>"&lt;id&gt; config &lt;entry&gt;: …"</c>, so neither is taken for one.
+    /// </summary>
+    internal static List<string> ExcludedIn(IEnumerable<string> left) =>
+        left.Where(l => !l.StartsWith('/') && l.EndsWith(ExcludedSuffix, StringComparison.Ordinal) && !l.Contains(" config "))
+            .Select(l => l[..^ExcludedSuffix.Length]).ToList();
+
+    /// <summary>Key 4 as a list: mod ID → entry → value, in the tape's order. Non-text keys are skipped.</summary>
+    internal static List<DeclaredValue> ConfigIn(object? key4)
+    {
+        var config = new List<DeclaredValue>();
+        if (key4 is Dictionary<object, object?> mods)
+            foreach (var (mod, values) in mods)
+                if (mod is string id && values is Dictionary<object, object?> byName)
+                    foreach (var (name, value) in byName)
+                        if (name is string entry) config.Add(new DeclaredValue(id, entry, value));
+        return config;
     }
 
     public TapeRecord Record { get; }
     public int Occasion { get; }
     public List<SaveEntry> Entries { get; }
 
+    /// <summary>Declared config values (key 4, part C), in the tape's order.</summary>
+    public List<DeclaredValue> Config { get; }
+
     /// <summary>What the recorder left out, by location only (key 6).</summary>
     public List<string> Left { get; }
+
+    /// <summary>Mods whose state the recorder left out on purpose (key 6 <c>"&lt;id&gt;: excluded"</c>).</summary>
+    public List<string> Excluded { get; }
 
     /// <summary>The record as a ModState, or null when it is not one (another kind, or not a Cairn tape).</summary>
     public static TapeModState? From(TapeRecord record)
@@ -231,9 +262,19 @@ internal sealed class TapeModState
             if (map.String(1) is not { } pointer || ModStateJson.FromCbor(map.Get(3)) is not JsonObject members) continue;
             entries.Add(new SaveEntry(pointer, map.String(2), members));
         }
-        return new TapeModState(record, record.Raw.Int(2) ?? 0, entries, record.Raw.Strings(6));
+        return new TapeModState(record, record.Raw.Int(2) ?? 0, entries, ConfigIn(record.Raw.Get(4)), record.Raw.Strings(6));
     }
 
     /// <summary>The mods whose entries this record holds (key 3 entries with key 2).</summary>
     public IEnumerable<string> Mods => Entries.Select(e => e.Mod).OfType<string>().Distinct(StringComparer.Ordinal);
+}
+
+/// <summary>
+/// One declared config value (Cairn E13 part C, ModState key 4): a BaseLib config property name, or a
+/// <c>mod:</c>/<c>user:</c> file pointer, and its recorded value (text for BaseLib, decoded CBOR for a file value).
+/// </summary>
+internal sealed record DeclaredValue(string Mod, string Entry, object? Value)
+{
+    /// <summary>A <c>mod:&lt;file&gt;#&lt;pointer&gt;</c> or <c>user:&lt;file&gt;#&lt;pointer&gt;</c> entry, not a BaseLib property.</summary>
+    public bool IsFile => Entry.StartsWith("mod:", StringComparison.Ordinal) || Entry.StartsWith("user:", StringComparison.Ordinal);
 }

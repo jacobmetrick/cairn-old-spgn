@@ -44,7 +44,12 @@ params key 7 (custom-run flag). Tests: `ProducerTests`, on a co-op tape whose he
 spgn-recorder's co-op build (386346d, branch `claude/spgn-coop-capture-75c48f` of spgn-recorder, documented in its
 `docs/FORMAT.md`, "Co-op") adds to the format. The reader here was ported from that commit by hand:
 - **Kind 13, `NetMessageRecord`:** a teammate's network message: sender net ID (key 2), message class name (3), the
-  message's own `PacketWriter` payload (4), the build's type ID (5, prefer the name), deferred flag (6).
+  message's own `PacketWriter` payload (4), the build's type ID (5, prefer the name), deferred flag (6). Cairn
+  Recorder 0.4.2 adds, for a message type a mod declares (spgn-spec E1, `design/mod-net-messages.md`): the owning
+  mod's manifest ID (7, `""` when unknown) and a before-the-run flag (8). Since 0.9.28 Playback looks the type up in
+  that mod first, delivers the message to the mod's handlers like any teammate message, and reports (does not stop
+  at) one that does not decode or that nothing handles; seen from the sender's own seat it is information, since
+  their mod sends it itself.
 - **Boundary key 12, `PlayerStates`:** a state anchor per player, keyed by net ID. Key 9 stays the local player's.
 - **Owner keys:** RewardClaim key 9, ShopBuy key 8, RestOption key 5 (null on tapes without them).
 - **Aux `action_resumed`** and aux keys 8–10 (game action ID, hook ID, action type).

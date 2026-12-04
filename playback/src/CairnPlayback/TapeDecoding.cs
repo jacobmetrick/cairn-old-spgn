@@ -3,6 +3,7 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using Spgn;
 
@@ -187,11 +188,48 @@ internal static class TapeDecoder
         return messages;
     }
 
+    private static Dictionary<(string Mod, string Name), Type>? _modMessageTypes;
+
+    /// <summary>Loaded mods' net message types by owning mod's manifest ID and class name (Cairn E1 key 7).</summary>
+    private static IReadOnlyDictionary<(string Mod, string Name), Type> ModMessageTypes
+    {
+        get
+        {
+            if (_modMessageTypes != null) return _modMessageTypes;
+            var types = new Dictionary<(string, string), Type>();
+            foreach (var t in SafeModMessageTypes())
+            {
+                if (t.IsAbstract || t.IsInterface) continue;
+                string? mod = null;
+                try { mod = AssemblyInfo.ModForType(t, out _)?.manifest?.id; }
+                catch { /* not in the game's map */ }
+                if (mod != null) types.TryAdd((mod, t.Name), t);
+            }
+            return _modMessageTypes = types;
+        }
+    }
+
+    /// <summary>
+    /// The running game's type for a kind-13 record: for a mod's message (key 7) the named mod's type of that name
+    /// first, so two mods' classes of the same name do not clash; otherwise by name alone.
+    /// </summary>
+    public static Type? MessageType(NetMessageRecord record)
+    {
+        if (!string.IsNullOrEmpty(record.Mod) && ModMessageTypes.TryGetValue((record.Mod, record.TypeName), out var own)) return own;
+        return MessageTypesByName.GetValueOrDefault(record.TypeName);
+    }
+
     /// <summary>Decodes one message. Call inside a <see cref="TapeIdScope"/>.</summary>
     public static DecodedMessage DecodeMessage(NetMessageRecord record)
     {
-        if (!MessageTypesByName.TryGetValue(record.TypeName, out var type))
-            return new DecodedMessage { Record = record, Error = $"This game build has no message type {record.TypeName}." };
+        if (MessageType(record) is not { } type)
+            return new DecodedMessage
+            {
+                Record = record,
+                Error = record.Mod is { Length: > 0 } mod
+                    ? $"No loaded mod declares message type {record.TypeName} (recorded from mod {mod}; is it loaded?)."
+                    : $"This game build has no message type {record.TypeName}.",
+            };
         try
         {
             var message = (INetMessage)Activator.CreateInstance(type)!;

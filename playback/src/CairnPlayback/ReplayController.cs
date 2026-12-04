@@ -1457,6 +1457,8 @@ internal sealed class ReplayController
             }
             case AuxRecord { AuxType: AuxRecord.HookAction } hook:
                 return await TeammateHookAsync(step, hook, host, location);
+            case NetMessageRecord { Mod: not null } modMessage:
+                return await TeammateModMessageAsync(step, modMessage, host);
             case NetMessageRecord message:
             {
                 if (!_messages.TryGetValue(message.Index, out var decoded) || !decoded.Ok)
@@ -1621,6 +1623,29 @@ internal sealed class ReplayController
             Diverge(step, "hook action", $"the game has no hook action of {PlayerLabel(hook.Owner)} waiting; requesting the recorded hook ID {id}", pause: false);
         Log.Line($"#{step.Record.Index} step {step.Number}: {PlayerLabel(hook.Owner)} requests hook action {id} ({actionType})");
         host.Deliver(new RequestEnqueueHookActionMessage { hookActionId = id.Value, location = location, gameActionType = actionType.Value }, hook.Owner);
+        return true;
+    }
+
+    /// <summary>
+    /// A teammate's message of a type a mod declares (Cairn E1 key 7), handed to the handlers the mod registered, as
+    /// the recording game's message bus did. It is the mod's own information, not a game decision Playback can check,
+    /// so a message that does not decode or that nothing handles is reported and the replay goes on. A message the
+    /// recording game handled before the run started (key 8) comes first in the replay, after the run has started.
+    /// </summary>
+    private async Task<bool> TeammateModMessageAsync(ReplayStep step, NetMessageRecord message, ReplayHostService host)
+    {
+        string mod = message.Mod is { Length: > 0 } m ? m : "an unknown mod";
+        string where = $"{message.TypeName} ({mod})";
+        if (!_messages.TryGetValue(message.Index, out var decoded) || !decoded.Ok)
+        {
+            Diverge(step, where, $"not replayed: {decoded?.Error ?? "not decoded"}; the mod's own state may differ from the recording", pause: false);
+            return true;
+        }
+        await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 10);
+        Log.Line($"#{step.Record.Index} step {step.Number}: {PlayerLabel(message.Sender)} sends {where}"
+            + (message.BeforeRun ? ", which the recording game handled before the run started" : ""));
+        if (!host.Deliver(decoded.Message!, message.Sender))
+            Diverge(step, where, "nothing handles this mod message now; the mod's own state may differ from the recording", pause: false);
         return true;
     }
 

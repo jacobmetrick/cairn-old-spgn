@@ -4,7 +4,7 @@ using System.Text;
 namespace Spgn;
 
 /// <summary>
-/// One mod's build (Cairn E13 part A, an entry of preamble key 30 / header key 130 / session key 30): where it came
+/// One mod's build (Cairn E13 part A, an entry of preamble key 30 / session key 30): where it came
 /// from, hashes of the files the game loaded, and a summary of the Harmony patches it applied. Read the same way
 /// Cairn Recorder writes it (<c>SpgnWriter.ModBuildInfo</c>), and built from the live game for comparison.
 /// </summary>
@@ -136,7 +136,8 @@ public sealed record UnattributedPatches(string Owner, PatchSummary Summary)
 /// <summary>
 /// The mod inventory a Cairn tape recorded (E13 part A): the loaded mods of preamble key 4 with their builds (key 30),
 /// the patches no loaded mod owned (key 31), and the inventories of resumed sessions that differ (session key 30).
-/// Read from the preamble record, or else from header keys 3, 130 and 131.
+/// Read from the preamble record only; without one, the mods come from header key 3 and there are no builds.
+/// Header keys 130 and 131 (copies written by Recorder 0.4.1 and earlier) are ignored.
 /// </summary>
 public sealed class TapeModInventory
 {
@@ -168,9 +169,11 @@ public sealed class TapeModInventory
         }
         else
         {
+            // No preamble: the mods list only. Builds are never read from the header (keys 130 and 131 were dropped
+            // from E13; Recorder 0.4.1 and earlier still wrote them, and they are ignored).
             mods = tape.Header.Mods.Where(m => !m.IsRunMetadata).ToList();
-            builds = ModBuild.ListFromCbor(tape.Header.Raw.List(130));
-            unattributed = UnattributedPatches.ListFromCbor(tape.Header.Raw.List(131));
+            builds = null;
+            unattributed = new List<UnattributedPatches>();
         }
         var sessions = tape.Records.OfType<SessionRecord>()
             .Select(s => (s.Index, Builds: ModBuild.ListFromCbor(s.Raw.List(30))))

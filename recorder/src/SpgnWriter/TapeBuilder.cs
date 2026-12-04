@@ -75,9 +75,8 @@ public static class TapeBuilder
         if (p.BranchedFrom != null) map.Add(121, p.BranchedFrom.ToCbor());
         // Key 132, an extension (E14): console use, written by recorders that write preamble key 32 or saw a command.
         if (f.Console != null) map.Add(132, f.Console.ToCbor());
-        // Keys 130 and 131, an extension (spgn-spec E13): copies of preamble keys 30 and 31.
-        if (p.ModInventory.Count > 0) map.Add(130, ModBuildInfo.ListToCbor(p.ModInventory));
-        if (p.UnattributedPatches.Count > 0) map.Add(131, p.UnattributedPatches.Select(u => (object?)u.ToCbor()).ToList());
+        // No copies of preamble keys 30 and 31 (spgn-spec E13): header key 3 already lists the mods, and 0.4.1 and
+        // earlier wrote copies as keys 130 and 131 that no reader used.
         return map;
     }
 

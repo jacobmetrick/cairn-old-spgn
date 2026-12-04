@@ -169,11 +169,11 @@ public sealed class PreambleInfo
     /// </summary>
     public BranchInfo? BranchedFrom { get; init; }
     /// <summary>
-    /// Each loaded mod's build, in the order of <see cref="Mods"/> (preamble key 30, header key 130; spgn-spec E13).
+    /// Each loaded mod's build, in the order of <see cref="Mods"/> (preamble key 30; spgn-spec E13).
     /// Empty when unknown.
     /// </summary>
     public List<ModBuildInfo> ModInventory { get; init; } = new();
-    /// <summary>Harmony patches that belong to no loaded mod, by owner ID (preamble key 31, header key 131; E13).</summary>
+    /// <summary>Harmony patches that belong to no loaded mod, by owner ID (preamble key 31; E13).</summary>
     public List<UnattributedPatches> UnattributedPatches { get; init; } = new();
     /// <summary>
     /// The console setting and the game's own debug flag when recording started (preamble key 32; an extension, E14).

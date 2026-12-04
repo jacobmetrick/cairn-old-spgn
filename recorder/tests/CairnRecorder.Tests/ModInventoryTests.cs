@@ -3,8 +3,8 @@ using SpgnWriter;
 using Xunit;
 
 /// <summary>
-/// The mod inventory (spgn-spec E13 part A): preamble key 30 and header key 130 describe each loaded mod's build,
-/// key 31 / 131 the Harmony patches no loaded mod owns; session key 30 and E11 key 21 key 7 carry the live inventory
+/// The mod inventory (spgn-spec E13 part A): preamble key 30 describes each loaded mod's build,
+/// key 31 the Harmony patches no loaded mod owns; session key 30 and E11 key 21 key 7 carry the live inventory
 /// when it differs.
 /// </summary>
 public class ModInventoryTests
@@ -65,8 +65,9 @@ public class ModInventoryTests
         var tape = SpgnTape.Parse(bytes);
         Assert.True(tape.CrcValid);
         var header = Decode(bytes[10..]);
-        Assert.True(ModBuildInfo.SameInventory(Inventory(), ModBuildInfo.ListFromCbor(header.List(130))));
-        Assert.Single(UnattributedPatches.ListFromCbor(header.List(131)));
+        // The header holds no copy of keys 30 and 31 (spgn-spec E13 part A).
+        Assert.Null(header.List(130));
+        Assert.Null(header.List(131));
         Assert.Equal(3, tape.Records[0].Raw.List(30)!.Count);
     }
 

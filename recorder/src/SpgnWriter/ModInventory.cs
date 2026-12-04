@@ -5,7 +5,7 @@ using Spgn;
 namespace SpgnWriter;
 
 /// <summary>
-/// One loaded mod's build (spgn-spec E13, an entry of preamble key 30 / header key 130 / session key 30): where it came
+/// One loaded mod's build (spgn-spec E13, an entry of preamble key 30 / session key 30): where it came
 /// from and hashes of the files the game loaded. Entries are in the order of preamble key 4. No folder paths.
 /// </summary>
 public sealed class ModBuildInfo
@@ -138,8 +138,8 @@ public sealed class PatchSummary
 }
 
 /// <summary>
-/// Patches whose patch method belongs to no loaded mod, grouped by Harmony owner ID (spgn-spec E13, preamble key 31 /
-/// header key 131): <c>[owner, methods, outside UI, digest]</c>.
+/// Patches whose patch method belongs to no loaded mod, grouped by Harmony owner ID (spgn-spec E13, preamble key 31):
+/// <c>[owner, methods, outside UI, digest]</c>.
 /// </summary>
 public sealed record UnattributedPatches(string Owner, PatchSummary Summary)
 {

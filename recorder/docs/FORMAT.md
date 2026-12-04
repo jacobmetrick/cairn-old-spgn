@@ -248,7 +248,7 @@ system's focus; that `PauseActionForPlayerChoice` covers every in-combat choice 
 
 ## Mod builds (extension, spgn-spec E13 part A)
 
-**Preamble key 30** (header key **130** copies it): an array in the order of preamble key 4 (the loaded mods), one map
+**Preamble key 30** (the header holds no copy; 0.4.1 and earlier copied it to header key 130): an array in the order of preamble key 4 (the loaded mods), one map
 per mod: 1 source (1 = `mods` folder, 2 = Steam Workshop, the game's `ModSource`), 2 Workshop item ID (Workshop mods
 only), 3 `false` when the manifest sets `affects_gameplay` to false (absent otherwise), 4 and 5 the first 16 bytes of
 SHA-256 of `<id>.dll` and `<id>.pck` (the files the game loads, `ModManager.TryLoadMod`), 6 the number of the mod's
@@ -263,7 +263,7 @@ folder (its registered assemblies and any loaded assembly whose file is under th
   the lines sorted by ordinal comparison and joined with `\n` (UTF-8). Methods are counted once per mod. UI code is a
   method declared in `MegaCrit.Sts2.Core.Nodes`, `.Audio`, `.Animation`, `.Bindings.MegaSpine`, `.Localization`,
   `MegaCrit.Nodes`, `Godot` (and their sub-namespaces) or a namespace containing "vfx": a heuristic.
-- **Preamble key 31** (header key **131**): patches whose patch method belongs to no loaded mod, by Harmony owner ID:
+- **Preamble key 31** (0.4.1 and earlier also copied it to header key 131): patches whose patch method belongs to no loaded mod, by Harmony owner ID:
   `[[owner, methods, outside UI, digest], …]`, sorted by owner. Absent when there are none.
 - **Session key 30:** the resumed game's inventory, only when it differs from the journal's preamble (a mod updated or
   added between sessions). **Branched tapes:** preamble key 21 gains **key 7** = the live game's inventory, only when it

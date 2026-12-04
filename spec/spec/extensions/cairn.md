@@ -11,7 +11,7 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Producer version | `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
 | Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
@@ -703,7 +703,7 @@ replayed values never reach the player's file. A file value is compared with the
 written.
 
 **Seen in the game** (2026-12-04, v0.114.0, Downfall 0.1.28 with `"spgn": {"config": ["PrismaticOption"]}` added to
-its manifest in the test environment, Recorder 0.4.2, Playback 0.9.27): a played run (tape `R0JWRL121DGQ`, to floor 5,
+its manifest in the test environment, the part C code of Recorder 0.4.3 and Playback 0.9.29, built before their version labels were settled): a played run (tape `R0JWRL121DGQ`, to floor 5,
 then save and quit) has key 4 `{"Downfall": {"PrismaticOption": "DownfallOnly"}}` in its occasion 1 record, next to
 part B's entries. Replayed headless in a second environment whose config says `All`: the value was applied before
 the run, the check was clean (33/33 steps, 5 of 5 digests equal), the player's `All` was put back at the end of the
@@ -932,9 +932,9 @@ E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on C
   logged as not applied.
 - **Digest check:** at each room entry, the replay (which runs with saving off) computes the digest from the run's
   `ToSave()` at the game's last save point and compares it with key 30; a difference is a divergence.
-- **Excluded mods** (0.9.27): the mods key 6 names as `"<mod ID>: excluded"` are reported as not recorded on purpose,
+- **Excluded mods** (0.9.29): the mods key 6 names as `"<mod ID>: excluded"` are reported as not recorded on purpose,
   and their entries are left out of the replay's digests as they were out of the recorded ones.
-- **Part C** (0.9.27, `DeclaredConfigTests`): the first key 4 is applied before the run starts, a later one (a resume)
+- **Part C** (0.9.29, `DeclaredConfigTests`): the first key 4 is applied before the run starts, a later one (a resume)
   at its place; BaseLib properties are set in memory and the player's values put back when the tape ends, the replay
   stops, or the game quits (a `NGame.Quit` prefix that runs before BaseLib's). A value the player changed during the
   replay is left as they set it. File values are compared and reported, not applied.

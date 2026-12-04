@@ -244,8 +244,17 @@ internal static class TapeBrowser
             status.Text = "Loading tape…";
             int? viewSlot = viewRow.Visible && view.Selected >= 0 ? view.GetItemId(view.Selected) : null;
             int? seek = seekFloor.Value > 0 ? (int)seekFloor.Value : null;
-            TaskHelper.RunSafely(StartAsync(tapes[selected[0]], viewSlot, seek, status, start, panel));
+            var entry = tapes[selected[0]];
+            // A tape refused for a missing mod replays anyway on the second press (spgn-spec E13 design 7.1).
+            bool anyway = _refusedPath == entry.Path;
+            TaskHelper.RunSafely(StartAsync(entry, viewSlot, seek, status, start, panel, anyway));
         });
+        _refusedPath = null;
+        list.ItemSelected += _ =>
+        {
+            _refusedPath = null;
+            start!.Text = "Replay";
+        };
         row.AddChild(start);
         row.AddChild(ReplayOverlay.MakeButton("Open folder", "Open the mod's folder (copies and logs)", () =>
         {
@@ -303,13 +312,28 @@ internal static class TapeBrowser
         return string.Join(' ', name.Split('_').Select(w => w.Length == 0 ? w : w[0] + w[1..].ToLowerInvariant()));
     }
 
-    private static async Task StartAsync(TapeEntry entry, int? viewSlot, int? seekFloor, Label status, Button start, Control panel)
+    /// <summary>The tape last refused for a missing mod: pressing Replay again with it selected replays anyway.</summary>
+    private static string? _refusedPath;
+
+    private static async Task StartAsync(TapeEntry entry, int? viewSlot, int? seekFloor, Label status, Button start, Control panel, bool replayAnyway)
     {
         try
         {
             string copy = CopyTape(entry.Path);
-            await ReplayController.StartAsync(copy, viewSlot, seekFloor);
+            await ReplayController.StartAsync(copy, viewSlot, seekFloor, replayAnyway: replayAnyway);
+            _refusedPath = null;
             if (GodotObject.IsInstanceValid(panel)) panel.QueueFree();
+        }
+        catch (ModBuildRefusedException ex)
+        {
+            ModEntry.Log(ex.Message);
+            _refusedPath = entry.Path;
+            if (GodotObject.IsInstanceValid(status)) status.Text = $"Cannot replay this tape as is: {ex.Message}";
+            if (GodotObject.IsInstanceValid(start))
+            {
+                start.Text = "Replay anyway";
+                start.Disabled = false;
+            }
         }
         catch (Exception ex)
         {

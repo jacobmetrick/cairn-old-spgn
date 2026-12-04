@@ -103,8 +103,9 @@ internal sealed class ReplayController
     /// <param name="seekFloor">Fast-forward to this floor and pause at its first decision (see <see cref="FastSeek"/>).</param>
     /// <param name="check">Unattended check (<see cref="BulkCheck"/>): fast-forward to the end, stop when stuck.</param>
     /// <param name="start">Start from this save at this record instead of the beginning of the run (<see cref="StartPoint"/>).</param>
+    /// <param name="replayAnyway">Replay a tape that needs a mod this game has not loaded (<see cref="ModBuildRefusedException"/>).</param>
     public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null, bool check = false,
-        StartPoint? start = null)
+        StartPoint? start = null, bool replayAnyway = false)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         ReplayScript script;
@@ -123,7 +124,10 @@ internal sealed class ReplayController
             (actions, choices) = TapeDecoder.DecodeAll(tape);
         }
         if (start != null && tape == null) throw new NotSupportedException("Only a tape can start from a save.");
-        ModStateReplay.CheckMods(script);
+        // Cairn E13 part A: the tape's mods and builds against this game's. Hashing the mod files runs off the game thread.
+        int startRecord = start?.Record ?? 0;
+        var modFindings = await Task.Run(() => ModBuildCheck.Before(script, startRecord, replayAnyway));
+        if (!replayAnyway) ModStateReplay.CheckMods(script);
         var plan = RunSetup.Plan(script);
         var controller = new ReplayController(tapePath, script, plan, actions, choices);
         if (script.IsCoop && script.Tape is { } coopTape)
@@ -131,6 +135,8 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        if (replayAnyway) controller.Log.Line("Warning: replaying anyway, without a mod the tape needs. Its entries on the tape are skipped where they cannot be applied.");
+        foreach (var f in modFindings) controller.Log.Line((f.Severity == ModBuildSeverity.Note ? "Note: " : "Warning: ") + f.Text);
         controller.ModState = ModStateReplay.For(script);
         if (controller.ModState is { } modState)
             controller.Log.Line($"Note: this tape keeps mod state (Cairn E13): {modState.Records} ModState record(s), put back at their place by saved properties, and {modState.Digests} room-entry digest(s), checked against the replay.");
@@ -157,6 +163,12 @@ internal sealed class ReplayController
             }
             else await RunSetup.Start(plan);
             ReplayRun = new WeakReference<RunState>(RunManager.Instance.DebugOnlyGetState()!);
+            try
+            {
+                foreach (var f in ModBuildCheck.AfterStart(script, startRecord)) controller.Log.Line("Warning: " + f.Text);
+            }
+            catch (Exception ex) { controller.Log.Line($"Note: the mods' patch summaries could not be compared: {ex.Message}"); }
+            controller.Log.Flush();
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
             controller.CheckMode = check;

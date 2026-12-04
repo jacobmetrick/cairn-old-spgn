@@ -79,9 +79,7 @@ internal static class RunSetup
             var mutable = ModifierWithProps(model, id, recorded, occurrence, history, source.Label, notes);
             modifiers.Add(mutable);
         }
-        var recordedMods = source.Mods.Where(m => !m.IsRunMetadata && !RecordingOnlyMods.Contains(m.Id)).ToList();
-        if (recordedMods.Count > 0)
-            notes.Add("Recorded with gameplay mods loaded: " + string.Join(", ", recordedMods.Select(m => $"{m.Id} {m.Version}")) + ". Their effect, if any, is not reproduced unless the same mod versions are loaded now.");
+        // The recorded mods and their builds are compared with this game's in ModBuildCheck, before the plan is made.
         if (SpirebirdResetPolicy.From(source.Mods) is { } resetPolicy)
             notes.Add(resetPolicy.Describe());
 
@@ -133,12 +131,6 @@ internal static class RunSetup
         if (source.Characters.Count != script.PlayerIds.Count)
             throw new NotSupportedException($"The tape lists {source.Characters.Count} characters but {script.PlayerIds.Count} players.");
     }
-
-    /// <summary>Mods that only record or replay and do not change the run.</summary>
-    private static readonly HashSet<string> RecordingOnlyMods = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "spirebird_stats", "STS2ModManager", "SpgnRecorder", "CairnRecorder", "SpgnReplay", "CairnPlayback", "SpireCodex", "BaseLib", "BaseLibCompatibilityHelper",
-    };
 
     /// <summary>
     /// Spire Codex writes the game mode as text (<c>standard</c> in the test journal). Other names are matched to the

@@ -126,6 +126,33 @@ boundaries (key 30). The replay:
   it named) and data mods inject at write time. Since 0.9.22 the replay log ends with how many digests were compared;
   a room entry the replay did not save on the way into is counted as not compared.
 
+**Mod builds (0.9.26, Cairn E13 part A):** Cairn Recorder 0.4.0 writes each loaded mod's build in preamble key 30:
+the first 16 bytes of SHA-256 of `<id>.dll` and `<id>.pck`, other DLLs loaded from the mod's folder, `affects_gameplay`
+when false, and a summary of its Harmony patches (methods, how many outside UI code, digest); key 31 lists patches no
+loaded mod owns, and session key 30 the inventory of a resumed game that differs. Playback computes the same for the
+loaded mods (`LiveModBuilds.cs`, a copy of the recorder's `ModBuilds`; file hashes are taken once per launch in the
+background) and compares them before the run starts (`ModBuildCheck.cs`, spgn-spec `design/mod-declared-data.md` 7.1):
+
+| Recorded mod | Replay |
+|---|---|
+| loaded, same hashes | replays; the log says the builds match |
+| loaded, other hash or version | warns: "recorded with build 1.99.0, dll ab12cd34, running build 1.99.0, dll 98ef7654" |
+| not loaded, and it keeps run state on the tape (ModState) or patched game methods outside UI code | **refuses**; pressing **Replay anyway** replays without it |
+| not loaded, and nothing on the tape needs it | warns |
+| loaded now but not when recorded, and it affects gameplay | warns |
+
+A mod whose manifest says `affects_gameplay: false` never refuses, and neither do BaseLib and its compatibility helper
+(the mods that need them would be missing too). Recorders and replayers (Cairn, Spirebird Stats, Spire Codex) are not
+compared. Once the replay's run has started, each mod's patch summary is compared with the recorded one, and key 31 by
+Harmony owner: a difference warns that the mod's config or the other loaded mods may differ. A replay that starts from
+a save after a resume compares against that session's inventory, and each later resume whose recording game had other
+builds is listed. A session inventory with another number of mods cannot be matched to IDs (the session record has no
+mods list), which the log says. Tapes without key 30 compare IDs and versions only. Tested in `ModBuildCheckTests`, and
+in the game (2026-12-04, headless, test environment `mod-builds`): the ARAM: Mayhem tape BC4CTTQ7JP0D logs "the 3
+recorded mod(s) ... are loaded with the same builds" and no patch-summary warning, so the copied patch digests equal
+the recorder's; a copy with ARAM's DLL hash altered logs "HextechRunes.dll 5528bf5c → aa28bf5c" and replays the same
+way. The refusal and the Replay anyway button have not been pressed in a game.
+
 **Unsupported mods:** some mods take the player's choices on screens of their own and leave nothing on the tape, so
 their runs do not replay. [docs/UNSUPPORTED-MODS.md](docs/UNSUPPORTED-MODS.md) lists them with the reason (ARAM:
 Mayhem, Auto-Anthonyology's Card Tinkering).

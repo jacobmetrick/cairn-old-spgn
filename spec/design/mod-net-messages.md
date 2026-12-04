@@ -1,6 +1,6 @@
 # A mod's own co-op network messages (gap G1)
 
-Status: **investigated and built** (2026-12-04): Cairn Recorder 0.4.2, Cairn Playback 0.9.26, tests and a test vector; not yet seen in a played run. Answers `mod-representation-review.md` gap G1 and
+Status: **investigated and built** (2026-12-04): Cairn Recorder 0.4.2, Cairn Playback 0.9.28, tests and a test vector; not yet seen in a played run. Answers `mod-representation-review.md` gap G1 and
 `mod-declared-data.md` §10 question 5: can a co-op tape record the network messages a mod defines itself, through
 E1 (record kind 13)? **Yes, but not through E1's existing patch.** E1 now has a second source, described in
 `spec/extensions/cairn.md` E1, keys 7 and 8.

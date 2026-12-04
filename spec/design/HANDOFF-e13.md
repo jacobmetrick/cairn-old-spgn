@@ -96,7 +96,29 @@ occasions 1 and 2 and the digest all match the save.
 and checks the digest at each room entry. Still open:
 - **The full resume-path restore.** It is needed for members other than `props`. Not needed so far: on the Downfall
   run below, BaseLib's `save_dict_*` card data came out as recorded without being put back.
-- **The Ultimate Custom Run "done when" run** below.
+- **The Ultimate Custom Run "done when" run.** Recorded, does not pass (below).
+
+Ultimate Custom Run run (2026-12-04, env `e13-ucr`, check env `e13-ucr-check`, tape `MD875BBXSQTX` in cairn-recorder
+`tapes/e13-ucr/`): Ultimate Custom Run 1.99.0, Ironclad A1, modifiers Handpicked, Rich Loot, Card Swarm, Headstart and
+Neow starter choice, a resume included. Both environments ran without BaseLib, so Spire Codex did not load (not
+gameplay). Cairn Playback 0.9.24 stopped at step 4 of 42. Confirmed from the tape, the replay log and the mod's source:
+- **The tape has ModState, and the "no ModState" expectation was wrong for this mod.** The mod keeps its slider values
+  for the game's own modifiers (Rich Loot 3, Card Swarm 2, Headstart 5) in a side table and adds them as a
+  `CustomValue` int prop through a postfix on `ModifierModel.ToSerializable`. The game's types declare no such member,
+  so E10's `SavedProperties.From(modifier)` sees nothing (run params key 8 absent) and ModState records them, correctly
+  under its rules, at occasions 1 and 2.
+- **Playback cannot put them back.** `SavedProperties.Fill` sets declared members only, so all three entries diverge
+  at step 0 ("did not take the recorded value") and the floor-1 digest differs. The mod reads the values back in a
+  postfix on `ModifierModel.FromSerializable`. Possible generic fixes, neither built: the recorder takes E10's key 8
+  from `ToSerializable().Props` (what the save writes) instead of `SavedProperties.From`; Playback rebuilds the run's
+  modifiers through `ModifierModel.FromSerializable` with the recorded props.
+- **Handpicked's screen is not answered.** The choice is recorded (the mod calls `SyncLocalChoice` in single player
+  too). The screen is a game `NSimpleCardSelectScreen`, but the mod counts copies from clicks in its own state and
+  returns that state, not the screen's result. Completing the screen's task (Playback's `ScreenAnswer`) leaves the
+  state empty, and the mod throws "Handpicked received an invalid card selection". The Neow options after it are
+  gone, and the replay is stuck at the next choice. Answering it would take clicks on the grid (driving the screen's
+  input) or a per-mod adapter.
+- Not reached: Headstart's relic screen, Neow starter choice, anything after the first event.
 
 Done (2026-12-04): the Downfall "done when" run. A Guardian run in a test environment with a save and quit
 (tape `ATG47Z09J41Q`, Downfall 0.1.28, BaseLib 3.4.9): occasion 1 (11 cards) and occasion 2 (38 entries, 24 of them
@@ -118,7 +140,8 @@ Playback `docs/UNSUPPORTED-MODS.md`).
   prototype found; refuse a replay only when the tape uses a missing mod's content (§7.1).
 
 Done when: tested on a run with a BaseLib or RitsuLib content mod (Downfall or the Watcher), a resume included, and on
-an Ultimate Custom Run run (which must produce no ModState: E10 has it all).
+an Ultimate Custom Run run (which must produce no ModState: E10 has it all). The Ultimate Custom Run run showed this
+expectation does not hold for values the mod adds in a `ToSerializable` postfix (above).
 
 ### Stage 5: declared config and the code contract (§3.2, §3.3)
 

@@ -126,6 +126,7 @@ Kind 16 is too large and sometimes redundant:
 ### 2.2 Gaps: things a replay or a mod author still needs
 
 **G1. A mod's own co-op network messages** (E13 §10 question 5): Downfall's `PrismaticOption`, Auto-Anthonyology. E1 records only the game's own message types. This needs a short investigation into whether mod `INetMessage` types go through the same handler E1 patches. If they do, E1 can record them with the owning mod. This is the largest remaining co-op hole.
+**Done 2026-12-04** ([`mod-net-messages.md`](mod-net-messages.md)): not through E1's existing patch, but every teammate message passes `NetMessageBus.SendMessageToAllHandlers`, so E1 now records mod types from there with the owning mod (key 7) and a before-the-run flag (key 8); Cairn Recorder 0.4.2, Cairn Playback 0.9.26. Auto-Anthonyology's Training Room was never a gap: it syncs through the game's `PlayerChoiceSynchronizer`, which is already recorded as Choice records.
 
 **G2. Declared config (part C) and the code contract (part D)** are stage 5 and not built. Until part C exists, Downfall's single-player `PrismaticOption` is unrecorded. The format slots (kind 14 keys 4 and 5) are fine.
 
@@ -275,5 +276,5 @@ Size: roughly neutral to smaller.
 
 ### Open, needs investigation first
 
-- G1: are a mod's net messages recordable through E1's existing patch?
+- ~~G1: are a mod's net messages recordable through E1's existing patch?~~ Answered: not that patch, but through the message bus; built (see G1).
 - How often mid-room saves happen, and how big the changes are, on ARAM and Auto-Anthonyology tapes. This tells whether default occasion 3 records are cheap enough.

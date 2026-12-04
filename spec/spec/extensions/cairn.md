@@ -11,8 +11,8 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`) |
+| Producer version | `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.26 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -33,7 +33,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 
 | # | Number | Where | What | Without Cairn support a reader… |
 |---|---|---|---|---|
-| E1 | kind **13** | record | NetMessage: a teammate's network message | skips it (unknown kind) |
+| E1 | kind **13** | record | NetMessage: a teammate's network message, the game's or a mod's (keys 7, 8) | skips it (unknown kind) |
 | E2 | key **9** | RewardClaim | owner net ID | sees a claim with no owner |
 | E2 | key **8** | ShopBuy | buyer net ID | sees a purchase with no owner |
 | E2 | key **5** | RestOption | player net ID | sees an option with no owner |
@@ -69,6 +69,8 @@ was wrong).
 | 4 | bytes | The message's own `PacketWriter` serialization, without the message bus header (type byte and sender). |
 | 5 | uint | The recording build's message type ID. Shifts between builds; readers SHOULD use key 3. |
 | 6 | bool | *opt*, present only when `true`: the game held the message until the local player reached the message's location. |
+| 7 | text | *opt* The owning mod's manifest ID, on a message type a mod declares (not in `sts2.dll`); `""` when no loaded mod owns it. Absent on the game's own messages. |
+| 8 | bool | *opt*, present only when `true`: the game handed the message to its handlers before the run started (released from the lobby's message buffer inside `RunManager.Launch`). Written right after the session's start records. |
 
 **Why.** A tape is recorded on one player's machine, and in co-op the teammates' out-of-combat decisions never pass
 through the hooks Spirebird records: they arrive as network messages that target a run location (reward picks and
@@ -83,11 +85,23 @@ kind-13 record is a teammate's. A kind-13 record comes **before** whatever its h
 teammate's RewardClaim). **[source]**, **[co-op tapes]**: 253 messages, all from teammates, all decode with the
 v0.114.0 game's types by name; 17 matched field by field against an independent journal of the same run.
 
-**Not yet seen:** a deferred message (key 6), a joiner-side tape. **[inferred]**: a `RewardSelectedMessage` can
+**Mods' messages (keys 7, 8).** A message type a mod declares gets a type ID after the game's
+(`MessageTypes.Initialize`) and passes the game's `NetMessageBus.SendMessageToAllHandlers` like any other, but it
+reaches the run-location buffer only if it implements `IRunLocationTargetedMessage` and registers there. Downfall's
+`PrismaticConfigMessage`, for one, registers on the net service directly. So the recorder also records, from
+`SendMessageToAllHandlers`, every message whose type is not in `sts2.dll`, when the bus hands it to handlers then (not
+put aside by the bus's own buffering, at least one handler) and no handler of it is a run-location buffer's (those
+the first rule records, so nothing is recorded twice). Such a record carries key 7. Messages the bus releases inside
+`RunManager.Launch`, before the recording starts, are held and written with key 8. **[source]**, **[tests]**; the
+findings and the mods checked are in [`../../design/mod-net-messages.md`](../../design/mod-net-messages.md).
+
+**Not yet seen:** a deferred message (key 6), a joiner-side tape, a mod's message (keys 7 and 8). Test vector:
+`vectors/cairn-mod-netmessage.spgn` (see `vectors/README.md`). **[inferred]**: a `RewardSelectedMessage` can
 arrive before the teammate's reward set exists, so its record can come well before the matching RewardClaim.
 
 **Without it.** A reader skips kind 13 as an unknown kind (core 9.1). A replayer SHOULD treat it as information,
-never as an input of the local player.
+never as an input of the local player. A replayer that has no type for a message with key 7 (the mod is missing or
+changed), or nothing that handles it, SHOULD report it and go on: the mod's own state may then differ.
 
 ## E2. Owners on teammate decisions
 

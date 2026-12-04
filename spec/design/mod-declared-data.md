@@ -600,6 +600,9 @@ without `[JsonIgnore]`. Results:
    to the others in its own network message, which E1 does not record (E1 takes only messages through the game's
    `RunLocationTargetedMessageBuffer`). Mods that settle settings by their own messages need the host's or each
    player's values in the save (as ARAM: Mayhem and Auto-Anthonyology do) to replay a co-op run from one tape.
+   **Answered 2026-12-04** ([`mod-net-messages.md`](mod-net-messages.md)): E1 now also records a teammate's message
+   of a mod's type from `NetMessageBus.SendMessageToAllHandlers`, with the owning mod (key 7), so Downfall's message
+   from each teammate is on the tape. The local player's own value is still config (part C).
 6. Whether the Workshop can replace a mod's files during a session, which would make the hash taken at start-up differ
    from the files on disk. The hash is of what was loaded, which is what matters, but tools comparing with files on
    disk should know.

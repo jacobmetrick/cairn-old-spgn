@@ -81,6 +81,8 @@ internal sealed class ReplayController
     public string Status { get; private set; } = "Starting";
     public string? Waiting { get; private set; }
     public List<Divergence> Divergences { get; } = new();
+    /// <summary>Cairn E13 part B: mod state to apply and room-entry digests to check; null when the tape has none.</summary>
+    internal ModStateReplay? ModState { get; private set; }
     public bool Finished { get; private set; }
 
     public ReplayStep? Current => Cursor < Script.Steps.Count ? Script.Steps[Cursor] : null;
@@ -121,6 +123,7 @@ internal sealed class ReplayController
             (actions, choices) = TapeDecoder.DecodeAll(tape);
         }
         if (start != null && tape == null) throw new NotSupportedException("Only a tape can start from a save.");
+        ModStateReplay.CheckMods(script);
         var plan = RunSetup.Plan(script);
         var controller = new ReplayController(tapePath, script, plan, actions, choices);
         if (script.IsCoop && script.Tape is { } coopTape)
@@ -128,6 +131,9 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        controller.ModState = ModStateReplay.For(script);
+        if (controller.ModState is { } modState)
+            controller.Log.Line($"Note: this tape keeps mod state (Cairn E13): {modState.Records} ModState record(s), put back at their place by saved properties, and {modState.Digests} room-entry digest(s), checked against the replay.");
         if (script.Source.Damage is { } damaged)
         {
             controller.Log.Line($"Warning: {damaged.Summary}.");
@@ -480,6 +486,7 @@ internal sealed class ReplayController
         }
         _loadedRoomEntered = true;
         _combatBegan = null;
+        ModState?.OnRoomEntered();
         Observe(BoundaryType.RoomEnter, snapshot);
     }
     // The recorders write a combat end at CombatEnded. At normal speed nothing changes between CombatWon and it, but the
@@ -730,6 +737,8 @@ internal sealed class ReplayController
             return await TeammateInputAsync(step);
         switch (step.Role)
         {
+            case StepRole.Info when ModState != null && TapeModState.From(step.Record) is { } recordedModState:
+                return await ModState.ApplyAsync(this, step, recordedModState);
             case StepRole.Info when step.Record is ConsoleCommandRecord command:
                 Log.Line($"#{step.Record.Index} step {step.Number}: {ConsoleReplay.Skipped(command)}");
                 return true;
@@ -765,6 +774,8 @@ internal sealed class ReplayController
         if (boundary.Type is not { } type) return true;
         var (reached, snapshot) = await ReachBoundaryAsync(step, type, Describe(boundary));
         if (!reached) return false;
+        if (type == BoundaryType.RoomEnter && ModState?.CheckRoomEntry(boundary, _consumedBoundaries[type] - 1) is { } modStateDiff)
+            Diverge(step, Describe(boundary), modStateDiff, pause: false);
         if (snapshot == null) return true;
         // An abandon kills every player (RunManager.GuaranteeKillAllPlayers), so an abandoned tape's run end records 0
         // HP; the replay checks the run as it is now, without abandoning.

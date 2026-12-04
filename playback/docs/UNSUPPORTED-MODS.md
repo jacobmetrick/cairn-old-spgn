@@ -1,0 +1,49 @@
+# Mods Cairn does not support
+
+Runs played with these mods do not replay faithfully. Cairn Playback still loads such a tape and reports where the replay
+diverges. This list is kept by hand. A mod that is not on it may still fail: it only means nobody has found a problem
+yet. The Workshop's 25 most-subscribed mods are surveyed in spgn-spec `design/workshop-top-25.md`.
+
+| Mod | Workshop ID | Checked | Affected runs | Why |
+|---|---|---|---|---|
+| ARAM: Mayhem | 3747501308 | source `s1f102500012/HextechRunes` `dd79723`; a recorded run (2026-12-03) | every single-player run | Its rune picks never reach the tape (below). |
+| Auto-Anthonyology | 3786611028 | source `mewcodex/AutoAnthony` `6518a31` | single-player runs that use Card Tinkering (the Training Room, or card editing from the deck view) | Its card edits never reach the tape (below). |
+
+Probably affected, not checked: **ARAM: Mayhem: Extra Expansion Pack** (3749708876), which adds runes and forges that are
+picked on ARAM: Mayhem's screens.
+
+## Why
+
+**The common cause.** Cairn Recorder records the player's inputs where the game sends them through its sync classes
+(`PlayerChoiceSynchronizer`, `ActionQueueSynchronizer`, `EventSynchronizer`, the reward, map, rest-site, merchant and
+treasure synchronizers). The game uses these in single player too. A mod that shows its own screen and, in single player,
+applies the result directly, leaves no record, and Playback has nothing to answer that screen with.
+
+**ARAM: Mayhem** (confirmed from source and a tape). In single player, `HextechRuneSelectionCoordinator.SelectRune` opens
+the mod's own `HextechRuneSelectionScreen` and applies the pick when the screen completes. Only the co-op path
+(`SelectRuneMultiplayer`) sends the pick through `PlayerChoiceSynchronizer`. Rerolls are not recorded either. In the
+recorded run, the tape has nothing between the Neow option and the first map move, and the replay stops at floor 1 with
+2 relics where the run had 4. The mod's saved selection journal is empty in single player, so the mod state on the tape
+(E13 part B) does not hold the pick.
+
+**Auto-Anthonyology** (confirmed from source; no tape yet). Card Tinkering's Training Room commits through
+`EventSynchronizer`, so the event option is recorded, but the edits themselves are sent through
+`PlayerChoiceSynchronizer` only in multiplayer (`TrainingEvent.SynchronizeCommittedChanges`). Card editing from the deck
+view is single-player only and has no sync at all. The edited state is a saved property, so the room-entry digest
+(boundary key 30) would show the divergence at the next room. Inference, not tested: its balance-adjustment confirmation
+(`BalanceAdjustmentOverlay`) has nothing to choose, but a replay may wait on it until its button is pressed.
+
+## What would fix it
+
+- **The mod's author** sends single-player choices through `PlayerChoiceSynchronizer`, as its co-op path already does.
+  Downfall does this for its own screens (the Guardian's gems, Snecko's pool pick). That makes the choices appear on
+  tapes with no Cairn code. Whether Playback then answers the mod's screen is not tested.
+- **A Cairn adapter per mod**: the recorder hooks the mod's screen, and Playback drives it. For ARAM: Mayhem this is
+  sketched (hooks on the screen's reroll and choose methods, a new Aux record) but not planned.
+
+## How to check a mod
+
+For each place where the mod waits for the player (a screen of its own, an overlay, a `TaskCompletionSource` it
+completes from a button), check that the result goes through one of the game's synchronizers in single player as well as
+co-op. A `SyncLocalChoice` inside `if (... IsMultiplayer())` is the pattern to look for. The game's own selection
+commands (`CardSelectCmd`, `RelicSelectCmd`) are safe to call.

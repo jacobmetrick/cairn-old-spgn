@@ -110,6 +110,10 @@ boundaries (key 30). The replay:
   ModState record came before it. Not compared: a recorder `mod_state_exclude` list (the tape does not say which mods
   it named) and data mods inject at write time.
 
+**Unsupported mods:** some mods take the player's choices on screens of their own and leave nothing on the tape, so
+their runs do not replay. [docs/UNSUPPORTED-MODS.md](docs/UNSUPPORTED-MODS.md) lists them with the reason (ARAM:
+Mayhem, Auto-Anthonyology's Card Tinkering).
+
 Tested (`ModStateTests`) on an ARAM: Mayhem 0.10.3 tape with a save and quit (BC4CTTQ7JP0D, in `tapes/e13-live/`):
 Playback's digest of the save the game resumed from equals the recorded key 30, and the resume record equals that save.
 In the game (2026-12-03, headless, test environment): the run-start record found ARAM's modifier with its 15 saved

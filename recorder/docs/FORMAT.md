@@ -339,8 +339,11 @@ Tested (`ModStateTests`): the walker on a save with each kind of mod data (the w
 tests), the privacy rules and their key-6 locations, the digest's lines and escaping, the cap, the E10 skip, JSON to
 CBOR, and a tape with a ModState record and a digest parsing with a valid CRC. On a run save from ARAM: Mayhem 0.10.3
 in a test environment (v0.114.0, copied into `tapes/saves/`), the walker finds exactly one entry, the mod's modifier
-(`/modifiers/1`), and nothing in the game's own data; the record is 2,852 bytes with nothing left out. Not yet
-recorded in a running game: the `Saved` hook, the save-store read and occasions 1–3 have run only in tests.
+(`/modifiers/1`), and nothing in the game's own data; the record is 2,852 bytes with nothing left out. In a running game
+(2026-12-03, two played runs in the same environment, one with a save and quit and Continue): occasion 1 at the
+first save (in the Neow room), occasion 2 right after the reload's room entry, equal to what the walker gives on the
+save the game loaded, and boundary key 30 on every later room entry, equal to that save's digest; no faults. Occasion
+3 (off by default) has run only in tests.
 
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.

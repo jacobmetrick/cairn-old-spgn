@@ -95,6 +95,28 @@ the run used the console, the log opens with a note. A command waits until the g
 of earlier records, because the console runs it at once. Checked with the spgn-spec vector `cairn-console`, and in the
 game (2026-12-03, headless): a played v0.114.0 run with 11 commands (SAVFMT3ADC5Z) replays with no divergence, 70/70.
 
+**Mod state (0.9.21, Cairn E13 part B):** Cairn Recorder 0.4.0 writes the mod-owned parts of the run save as kind-14
+ModState records (at the first save with mod state, and after each resume) and a digest of them on room-entry
+boundaries (key 30). The replay:
+- **Refuses** a tape whose ModState names a mod this game has not loaded.
+- **Puts back** each record's saved properties at the record's place, on the live model the entry's JSON Pointer names
+  (`/modifiers/i`, `/players/p/relics/i`, `/players/p/deck/i`, `…/enchantment`), with the game's `SavedProperties.Fill`.
+  A model already as recorded is left alone, since setters can do more than set a value. Other members (BaseLib
+  `save_dict_*`, RitsuLib's `_ritsulib`) are logged as not applied: only a reload through the resume path reaches them.
+- **Checks the digest** at each room entry. The replay runs with saving off, so at each point where the game would save
+  (`RunSaveManager.SaveRun`), the run's own `ToSave()` stands in for the file; the room entry's digest is computed from
+  it with copies of the recorder's walker and rules (`ModSaveWalker.cs`, `ModStateCore.cs`: keep them in sync with
+  Cairn Recorder). A difference is a divergence, with the first differing entry and saved-property names when a
+  ModState record came before it. Not compared: a recorder `mod_state_exclude` list (the tape does not say which mods
+  it named) and data mods inject at write time.
+
+Tested (`ModStateTests`) on an ARAM: Mayhem 0.10.3 tape with a save and quit (BC4CTTQ7JP0D, in `tapes/e13-live/`):
+Playback's digest of the save the game resumed from equals the recorded key 30, and the resume record equals that save.
+In the game (2026-12-03, headless, test environment): the run-start record found ARAM's modifier with its 15 saved
+properties already as recorded. The replay then stops at floor 1: ARAM's act-1 rune choice is made in the mod's own
+screen, which leaves no record, so the replay has 2 relics where the recording has 4. So the room-entry digest has not
+yet been compared in the game.
+
 **Save and quit:** the game saves at room entry and when a combat ends. Records after the latest save point and
 before the resume were undone in the real run, so the replay skips them and carries on without reloading.
 

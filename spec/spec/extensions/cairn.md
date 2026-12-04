@@ -11,7 +11,7 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Producer version | `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
 | Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
@@ -48,7 +48,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
 | E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
-| E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
+| E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); config values a mod declares in its manifest (part C); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
@@ -511,12 +511,12 @@ for both; the times have been tested only with a simulated clock and on re-encod
 
 E13 is "mod builds and mod state" ([`../../design/mod-declared-data.md`](../../design/mod-declared-data.md)). Part A,
 the inventory, and part B, the mod-owned parts of the run save (record kind **14**, ModState, and boundary key
-**30**, its digest), are built and described here. Parts C and D (declared config, ModState key 4, and the code
-contract, key 5) are not built; their keys are reserved. Part E, picks on a mod's own screens (record kind **16**,
-ModChoice), is specified below but not yet written by any recorder; it was first designed as a separate experiment,
-E15 ([`../../design/mod-screen-choices.md`](../../design/mod-screen-choices.md)), and belongs here because it covers
-the same question: what mods did that the game's own records miss. Numbers were checked against E12 (keys 22–28, no
-record kind) and E14 (kind 15, key 32, header key 132), which use none of them.
+**30**, its digest), and part C, the config a mod declares in its manifest (ModState key 4), are built and described
+here. Part D (the code contract, key 5) is not built; its key is reserved. Part E, picks on a mod's own screens (record
+kind **16**, ModChoice), is specified below but not yet written by any recorder; it was first designed as a separate
+experiment, E15 ([`../../design/mod-screen-choices.md`](../../design/mod-screen-choices.md)), and belongs here because
+it covers the same question: what mods did that the game's own records miss. Numbers were checked against E12 (keys
+22–28, no record kind) and E14 (kind 15, key 32, header key 132), which use none of them.
 
 **Mod key block.** On every record kind, keys 30–39 belong to E13: preamble and session key 30 is the inventory,
 preamble key 31 the unattributed patches, boundary key 30 the mod-state digest. The header holds no copy of keys 30
@@ -585,14 +585,14 @@ unknown kind.
 | 1 | uint | Anchor. |
 | 2 | uint | Occasion: 1 = run start, 2 = resume, 3 = changed since the last ModState, at a room entry. |
 | 3 | array of save-entry | *opt* The mod-owned parts of the run save. |
-| 4 | | *reserved* (part C, declared config). Not written. |
+| 4 | map text → map text → any | *opt*, occasions 1 and 2 only: part C, the declared config values, by mod ID, then by declared entry (see Part C below). |
 | 5 | | *reserved* (part D, code contract). Not written. |
-| 6 | array of text | *opt* What was left out, by location only, never by value: `"<pointer>: private name"`, `"<pointer>: local path"`, `"<pointer>: too large (<n> bytes)"`. |
+| 6 | array of text | *opt* What was left out, by location only, never by value: `"<pointer>: private name"`, `"<pointer>: local path"`, `"<pointer>: too large (<n> bytes)"`; for part C, `"<mod ID> config <entry>: <reason>"` with the same reasons; and, in occasions 1 and 2, `"<mod ID>: excluded"` for each loaded mod the recorder config `mod_state_exclude` names. |
 
 A save-entry is a map: **1** a JSON Pointer (RFC 6901) to the object in the save (`""` for the run), **2** *opt* the
 owning mod's manifest ID (only for a mod-added model), **3** the object's mod-owned members, JSON as CBOR by RFC 8949
 section 6.2 (text-keyed maps in the save's member order, integers, 64-bit floats for other numbers). A record is
-written only when key 3 or key 6 is non-empty. Records also carry E12's keys 22–28.
+written only when key 3, key 4 or key 6 is non-empty. Records also carry E12's keys 22–28.
 
 - **Source.** The run save as the game wrote it: after `RunSaveManager.SaveRun` writes `current_run.save`
   (`current_run_mp.save` when hosting co-op) and raises `SaveManager.Saved`, the recorder reads the file back through
@@ -605,7 +605,8 @@ written only when key 3 or key 6 is non-empty. Records also carry E12's keys 22�
   base types; (3) every JSON member the object's `sts2.dll` type does not declare by `[JsonPropertyName]` or as a
   public property or field without `[JsonIgnore]`. Saved properties are not walked into (a card inside a mod relic's
   props belongs to the relic's entry). **[tests]**
-- **Occasion 1:** the first save of a new run that has mod state. Not always the first room's save: ARAM: Mayhem adds
+- **Occasion 1:** the first save of a new run that has mod state, declared config (part C) or an excluded loaded
+  mod. Not always the first room's save: ARAM: Mayhem adds
   its modifier after the run's first save. An entry `/modifiers/<i>` whose only member is `props` equal to what E10
   wrote for that modifier (run params key 8, same encoding) is left out of this record, not stored twice. The same
   skip applies to occasion 2.
@@ -627,8 +628,12 @@ written only when key 3 or key 6 is non-empty. Records also carry E12's keys 22�
 - **Size cap.** Each kept member, and each saved property inside `props`, whose CBOR is over 4,096 bytes is left out
   and named in key 6. The cap is per member and per property, not per entry as the design first said, so a modifier
   with many saved properties keeps those that fit (the same rule as E10).
-- **Recorder config:** `mod_state` (default on) turns part B off, digest included; `mod_state_exclude` lists mod IDs
-  whose entries are left out (and out of the digest); `mod_state_changes` adds occasion 3. A failure while reading mod
+- **Recorder config:** `mod_state` (default on) turns parts B and C off, digest included; `mod_state_exclude` lists
+  mod IDs whose entries and declared config are left out (and out of the digest); each such mod that is loaded is
+  named in key 6 of the occasion 1 and 2 records as `"<mod ID>: excluded"`, so a reader can tell "not recorded on
+  purpose" from "no state", and leaves that mod's entries out of its own digest the same way. A loaded mod whose
+  ID is excluded makes those records be written even when nothing else is in them. `mod_state_changes` adds
+  occasion 3. A failure while reading mod
   state writes one Fault record and stops mod state for that session; the rest is recorded.
 
 **Seen so far.** On a run save written by v0.114.0 with ARAM: Mayhem 0.10.3 (test environment), the walker finds
@@ -645,6 +650,68 @@ run again, catches what libraries add at write time (RitsuLib's `_ritsulib`). Th
 replayer find the first room where mod state went wrong at 5–6 bytes a room, without full records there.
 
 **Without it.** A reader skips kind 14 and ignores boundary key 30; a replay starts each mod from its defaults.
+
+### Part C: declared config, ModState key 4
+
+**What.** Config values that change a run but live in a config file rather than the run save, listed by the mod's
+author in the mod's own manifest under one key the game ignores:
+
+```json
+{ "id": "Downfall", "version": "0.1.28", "has_dll": true,
+  "spgn": { "config": ["PrismaticOption"] } }
+```
+
+Each entry is one of:
+
+- **A BaseLib config property name.** The recorder reads `ModConfigRegistry.Get(<mod ID>)`, the public static property
+  of that name on the returned config's type, and writes it as BaseLib writes it to its `.cfg` file: the invariant
+  string of the property type's `TypeDescriptor` converter (text, for example `"DownfallOnly"`).
+- **`mod:<file>#<pointer>`** or **`user:<file>#<pointer>`**: a JSON file in the mod's own folder or under the game's
+  user data folder (`OS.GetUserDataDir()`), and an RFC 6901 pointer into it (`#` and the pointer may be left out for
+  the whole file). The value is written as JSON in CBOR, as part B's members. A path that is empty, rooted, holds a
+  `:` or has a `..` segment is refused.
+
+Key 4 maps each mod ID, in the order of preamble key 4, to a map from each entry, as the manifest spells it and in its
+order, to the value. Duplicate entries count once.
+
+- **When:** read once as each play session starts (a new run, or a resume), before the run-start boundary is
+  written, and written in the occasion 1 record (the run's first save) and the occasion 2 record (after a resume's
+  room entry). Never in occasion 3 or on a branch hand-off. Mods read such values when the run launches (Downfall's
+  `PrismaticOption` in a `RunManager.Launch` postfix), so the values at session start are the ones the run uses.
+- **Manifest:** the `.json` file in the mod's folder whose `id` is the mod's, `<id>.json` first. Read once per game
+  launch. **[decompile]** The game's manifest parser (`ModManifest.ReadFromStream`, `UnmappedMemberHandling = Skip`)
+  ignores the `spgn` key; in a running game a mod whose manifest has it loads as before
+  ([`../../design/mod-declared-data.md`](../../design/mod-declared-data.md) section 10, prototype 4).
+- **Privacy and size:** an entry whose name (or file path and pointer) matches part B's name pattern, or whose value
+  has a member of such a name or a string with a local folder, is left out whole; so is a value over 4,096 bytes of
+  CBOR. Each is named in key 6 as `"<mod ID> config <entry>: private name"`, `"… local path"` or `"… too large (<n>
+  bytes)"`. An entry that cannot be read (no BaseLib, no such property, file or pointer, a refused path) is logged by
+  the recorder and not written.
+- **Excluded mods** (`mod_state_exclude`) have no key 4 entry; they are named in key 6 instead.
+- **No `spgn` key, no change:** a mod without it adds nothing, so a tape of mods none of which declares config is the
+  same as before part C.
+
+**Why.** A config value that is read live and never saved into the run (Downfall's `PrismaticOption` filters which
+characters' cards some effects offer) is invisible to part B, and changes the run. Config files hold tokens, names
+and paths, so nothing is read unless the author lists it, and listing it in the manifest needs no code and no
+reference to Cairn.
+
+**Replaying.** A replayer applies the first key 4 it finds before the run starts, in memory only: a BaseLib property
+is set from the recorded string through the same converter. It puts the player's own values back when the replay
+ends and before the game quits, ahead of BaseLib's quit-time config save (`NGameQuitModConfigSavePatch`), so the
+replayed values never reach the player's file. A file value is compared with the live file and reported, never
+written.
+
+**Seen in the game** (2026-12-04, v0.114.0, Downfall 0.1.28 with `"spgn": {"config": ["PrismaticOption"]}` added to
+its manifest in the test environment, the part C code of Recorder 0.4.3 and Playback 0.9.29, built before their version labels were settled): a played run (tape `R0JWRL121DGQ`, to floor 5,
+then save and quit) has key 4 `{"Downfall": {"PrismaticOption": "DownfallOnly"}}` in its occasion 1 record, next to
+part B's entries. Replayed headless in a second environment whose config says `All`: the value was applied before
+the run, the check was clean (33/33 steps, 5 of 5 digests equal), the player's `All` was put back at the end of the
+tape, and the config file still said `All` afterwards. Not yet seen: the quit-time ordering against BaseLib's save
+(here the value was already put back when the tape ended), a resume record with key 4, and file entries.
+
+**Without it.** A reader skips key 4; a replay uses the player's own config, and a run that depended on a declared
+value may diverge.
 
 ### Part E: record kind 16, ModChoice (specified, not yet written)
 
@@ -865,7 +932,12 @@ E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on C
   logged as not applied.
 - **Digest check:** at each room entry, the replay (which runs with saving off) computes the digest from the run's
   `ToSave()` at the game's last save point and compares it with key 30; a difference is a divergence.
-- **Not compared:** a recorder's `mod_state_exclude` list, which the tape does not name.
+- **Excluded mods** (0.9.29): the mods key 6 names as `"<mod ID>: excluded"` are reported as not recorded on purpose,
+  and their entries are left out of the replay's digests as they were out of the recorded ones.
+- **Part C** (0.9.29, `DeclaredConfigTests`): the first key 4 is applied before the run starts, a later one (a resume)
+  at its place; BaseLib properties are set in memory and the player's values put back when the tape ends, the replay
+  stops, or the game quits (a `NGame.Quit` prefix that runs before BaseLib's). A value the player changed during the
+  replay is left as they set it. File values are compared and reported, not applied.
 - **Not tried, the full resume-path restore:** reloading the run from its own patched save (design 7.1 step 4).
 - **In the game** (ARAM: Mayhem tape `BC4CTTQ7JP0D`, headless): the run-start record found the modifier already as
   recorded. The replay stops at floor 1, because ARAM's act-1 rune choice happens in the mod's own screen and leaves no

@@ -140,11 +140,11 @@ Kind 16 is too large and sometimes redundant:
 **G1. A mod's own co-op network messages** (E13 §10 question 5): Downfall's `PrismaticOption`, Auto-Anthonyology. E1 records only the game's own message types. This needs a short investigation into whether mod `INetMessage` types go through the same handler E1 patches. If they do, E1 can record them with the owning mod. This is the largest remaining co-op hole.
 **Done 2026-12-04** ([`mod-net-messages.md`](mod-net-messages.md)): not through E1's existing patch, but every teammate message passes `NetMessageBus.SendMessageToAllHandlers`, so E1 now records mod types from there with the owning mod (key 7) and a before-the-run flag (key 8); Cairn Recorder 0.4.2, Cairn Playback 0.9.28. Auto-Anthonyology's Training Room was never a gap: it syncs through the game's `PlayerChoiceSynchronizer`, which is already recorded as Choice records.
 
-**G2. Declared config (part C) and the code contract (part D)** are stage 5 and not built. Until part C exists, Downfall's single-player `PrismaticOption` is unrecorded. The format slots (kind 14 keys 4 and 5) are fine.
+**G2. Declared config (part C) and the code contract (part D)** are stage 5. *Update: part C is built (Recorder 0.4.3, Playback 0.9.29; cairn.md E13 Part C); part D is not.* Until part C exists, Downfall's single-player `PrismaticOption` is unrecorded. The format slots (kind 14 keys 4 and 5) are fine.
 
 **G3. Playback ignores the build hashes.** The design's refuse/warn matrix (`mod-declared-data.md` §7) is not built. Today `RunSetup` compares only `[id, version]`. Recommendation: compare preamble key 30 with the loaded builds. Warn on a dll or pck hash difference; also warn on a patch summary difference (non-UI count or digest).
 
-**G4. `mod_state_exclude` is not recorded.** Recommendation: add the excluded mod IDs to kind 14 key 6, with reason `excluded`. This costs a few bytes and lets Playback say "not recorded on purpose".
+**G4. `mod_state_exclude` is not recorded.** *Update: done, key 6 `"<mod ID>: excluded"` (Recorder 0.4.3, Playback 0.9.29).* Recommendation: add the excluded mod IDs to kind 14 key 6, with reason `excluded`. This costs a few bytes and lets Playback say "not recorded on purpose".
 
 **G5. Mid-session file swaps** (§10 question 6). They are caught only through the patch digest at run end and the session-30 diff on a resume. This is enough. A changed dll whose patches are the same does not change replay.
 

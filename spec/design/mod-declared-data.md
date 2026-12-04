@@ -494,23 +494,51 @@ without the reader knowing why. A replayer SHOULD treat kind 14 as information, 
 
 | # | Question (handoff stage 3) | Answer |
 |---|---|---|
-| 1 | Restore through the resume path (7.1 step 4) | **Not settled: not run.** Needs ARAM: Mayhem in a running game, which is not installed here. What the code says is below. |
+| 1 | Restore through the resume path (7.1 step 4) | **Yes for ARAM: Mayhem**, in the game: the reloaded run keeps the recorded configuration, not the player's file. The props-only fallback works too. Two findings change stage 4 (below). |
 | 2 | Every run save write goes through `RunSaveManager.SaveRun` | **Yes**, with one limit: co-op clients write no run save. |
 | 3 | Mod-added JSON members found by the `sts2.dll` types' `[JsonPropertyName]` names | **Yes**: no false positives on 600 run files and 2 run saves; every injected member found. |
-| 4 | The game ignores an `spgn` key in a mod manifest | **Yes**, by the game's own parser run offline; not yet loaded in the game. |
+| 4 | The game ignores an `spgn` key in a mod manifest | **Yes**: the game's own parser offline, and a running game that loaded a mod whose manifest has one. |
 
-**1. Restore through the resume path.** Not run. Evidence gathered instead:
-- ARAM: Mayhem restores its frozen configuration in the **setter of a `[SavedProperty]`**
-  (`SavedHextechRunConfigurationSnapshotJson` → `RestoreRunConfigurationSnapshot`, which sets
-  `_runContext.RunConfigurationSnapshot`; `HextechMayhem.SavedState.cs:110`, `HextechMayhem.RunConfiguration.cs:277`,
-  `dd79723`). **[source]** So the fallback, `SavedProperties.Fill` on the modifier, would also put the recorded
-  configuration back. That is enough for ARAM's configuration, as long as nothing the mod computed from the player's own
-  `rune_config.json` at run start outlives the setter. **[inferred]**: not checked.
-- Still open: whether reloading a replay's own patched save mid-run is accepted by the game. Also whether mods that
-  keep state outside props (BaseLib `save_dict_*`, RitsuLib's `_ritsulib`) restore through it. Only the full resume path
-  reaches those; the fallback reaches props only.
-- To settle it: install ARAM: Mayhem in a test profile, record a run with a non-default `rune_config.json`, change the
-  file, replay it, and check which configuration the replay uses.
+**1. Restore through the resume path.** Run in the game on 2026-12-03, in the isolated test environment `e13-aram`
+(`sts2-envs`, v0.114.0). Mods: ARAM: Mayhem 0.10.3 (Workshop 3747501308, the 0.114.0 variant), BaseLib, Cairn
+Recorder, and Cairn Playback with a throwaway prototype (cairn-playback branch `claude/e13-restore-prototype`,
+`E13Prototype.cs`). ARAM: Mayhem adds its modifier to every new run, so a headless Playback check of a vanilla
+single-player tape (`29DK4U7SKR7L`) gives an ARAM run. At the replay's first room entry, once the mod's modifier exists:
+1. **Capture**, with the default `rune_config.json` (configuration A): the run's own `ToSave()` JSON was written to a
+   file, standing in for the recording.
+2. **Restore**, after changing the file to configuration B (player hexes per act 1 → 2, reroll limit 1 → 3, forge
+   price 250 → 175):
+   - Before: the live modifier held B (`playerHexCountsByAct: [2,2,2]`), so ARAM froze the file's values at run start.
+   - The prototype put A's modifier props into the run's own save at `/modifiers/1/props` (an E13 save-entry), stopped
+     the replay, went to the main menu, and loaded the patched save with the main menu Continue's steps, saving off
+     (Playback's `SavedRun.SetUp`, `NGame.LoadRun`).
+   - After the load: the modifier's props **equal A's exactly** (all 3,791 bytes, configuration snapshot included),
+     and so does a save written after the load. The game accepted the save taken in the middle of the Neow event room.
+3. **Fill** (the fallback), configuration B in the file: `SavedProperties.Fill` with A's props on the live modifier
+   also left it equal to A. ARAM restores its configuration in a `[SavedProperty]` setter
+   (`SavedHextechRunConfigurationSnapshotJson` → `RestoreRunConfigurationSnapshot`; `HextechMayhem.SavedState.cs:110`,
+   `dd79723`), which is why both work.
+
+Findings that change stage 4:
+- **A mod's state can appear after the run's first save.** ARAM adds its modifier in a continuation after
+  `NGame.StartRun` completes (`HextechRunLifecycleHooks.StartRun.cs`), after the first room entry (the Neow event) and
+  its save. So "ModState occasion 1 at the first save of a run" (section 4) would miss it. Occasion 1 needs to be the
+  first save at which mod state exists, or a capture after `StartRun` completes (the prototype polled for the modifier).
+  The game's next save is at the next room entry, after ARAM's act-1 rune choice.
+- **Patch the game's own save, not a fresh `ToSave()`.** After reloading the `ToSave()` taken mid-room, the run
+  reported total floor 2 where it had been at floor 1 (`TotalFloor` counts map-point history entries). Not
+  investigated further. Playback should patch the save the game wrote at the room entry (the bytes the recorder records,
+  question 2), which the game's own Continue loads.
+- **Not covered:** BaseLib `save_dict_*` and RitsuLib `_ritsulib` data through this path (no mod here writes them), and
+  co-op.
+
+Sizes measured on that run (default configuration): the configuration snapshot is 1,425 characters (estimated 1,380 in
+1.6); all of ARAM's props at the first room are 3,791 bytes of JSON. The capture file is kept in the environment's
+`results\`.
+
+ARAM: Mayhem turns **telemetry on** by default: it writes `telemetry_config.json` with `"enabled": true` and posts
+run results to a remote endpoint at a run's end. The test runs never reached a run end; it was set to false in the
+environment afterwards. Test environments with this mod should turn it off before playing to a run end.
 
 **2. Run save writes.** **[decompile]** Every in-run write of `current_run.save` / `current_run_mp.save` goes through
 `RunSaveManager.SaveRun(SerializableRun, bool)`:
@@ -548,11 +576,13 @@ without `[JsonIgnore]`. Results:
 - **Not tried:** a save BaseLib or RitsuLib actually wrote. Neither writes on this machine; the member names come from
   their sources.
 
-**4. `spgn` key in a manifest.** **[decompile]** `ModManifest.ReadFromStream` deserializes with the game's
-`MegaCritSerializerContext`, generated with `UnmappedMemberHandling = Skip`. Run offline through the game's own
-`ModManifest.ReadFromStream`, a manifest with `"spgn": {"config": [...]}` parsed with the same id, `has_dll` and
-`affects_gameplay` as the same manifest without it, and no errors. Not yet loaded by a running game (that needs a
-restart); it is the same code path.
+**4. `spgn` key in a manifest.**
+- **In the game** (2026-12-03, environment `e13-aram`): with `"spgn": {"config": [...]}` added to Cairn Recorder's
+  manifest there, the game found the manifest, loaded and initialized the mod, and reported "Loaded 5 mods (5 total)".
+- **[decompile]** `ModManifest.ReadFromStream` deserializes with the game's `MegaCritSerializerContext`, generated with
+  `UnmappedMemberHandling = Skip`.
+- **Offline**, through the game's own `ModManifest.ReadFromStream`: a manifest with the key parsed with the same id,
+  `has_dll` and `affects_gameplay` as the same manifest without it, and no errors.
 
 ### Questions
 

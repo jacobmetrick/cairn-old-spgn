@@ -18,7 +18,7 @@ the run. It is about the mod's run state and settings. It does not cover the mod
 | Content mod with a gameplay setting read live from config | 1 (Downfall) | one manifest line |
 | Content mod whose source could not be found | 1 (Boninall's Watcher) | unknown |
 
-So for run state and settings, **23 of 25** should work out of the box, **1** needs one manifest line, and **1** could
+So for run state and settings (not player input; see the correction below), **23 of 25** should work out of the box, **1** needs one manifest line, and **1** could
 not be checked.
 
 **Correction (2026-12-03): player input.** The survey checked where each mod keeps its state, not whether the player's

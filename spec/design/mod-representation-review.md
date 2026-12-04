@@ -285,4 +285,4 @@ Size: roughly neutral to smaller.
 ### Open, needs investigation first
 
 - ~~G1: are a mod's net messages recordable through E1's existing patch?~~ Answered: not that patch, but through the message bus; built (see G1).
-- How often mid-room saves happen, and how big the changes are, on ARAM and Auto-Anthonyology tapes. This tells whether default occasion 3 records are cheap enough.
+- ~~How often mid-room saves happen, and how big the changes are, on ARAM and Auto-Anthonyology tapes.~~ Answered in [`mid-room-saves.md`](mid-room-saves.md): about 4 KB per ARAM run of change-only records; it recommends occasion 3 on by default, per saved property, with no size threshold. Not decided yet.

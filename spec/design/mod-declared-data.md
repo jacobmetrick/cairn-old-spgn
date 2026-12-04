@@ -1,10 +1,28 @@
-# Design: mod state in Cairn tapes (proposed E13)
+# Design: mod state in Cairn tapes (E13)
 
 Status: **partly built.** Cairn Recorder writes part A (inventory) and part B (ModState kind 14 with save-entries,
 boundary key 30), described in [`../spec/extensions/cairn.md`](../spec/extensions/cairn.md) E13. Cairn Playback 0.9.21
 reads part B: it refuses a tape whose mod state names a missing mod, puts back saved properties with
 `SavedProperties.Fill` (the fallback of 7.1 step 4, not the full resume-path reload) and checks the room-entry digest
 (7.2). Parts C and D, and the rest of Playback's part (7.1 steps 1–3), are design only. The numbers are settled: see [Numbers](#numbers).
+
+**Corrections since this design (2026-12-04).** Where this document and
+[`../spec/extensions/cairn.md`](../spec/extensions/cairn.md) E13 disagree, the spec is right. Known differences:
+
+- **Header keys 130 and 131 are gone.** The header holds no copy of preamble keys 30 and 31. Every mention of them
+  below is historical.
+- **Kind 14 key 7 (the patch map) was never specified.** Its number is undecided. See
+  [`mod-representation-review.md`](mod-representation-review.md), F5.
+- **ARAM: Mayhem's rune picks bypass `PlayerChoiceSynchronizer` in single player.** They go through it only in co-op.
+  Single-player picks are E13 part E, record kind 16 ([`mod-screen-choices.md`](mod-screen-choices.md)).
+- **Occasion 1 is the first save that has mod state.** That is not always the first room's save: ARAM adds its
+  modifier after the run's first save (§10).
+- **The size cap is per member and per saved property, not per entry.**
+- **The manifest key was tested.** The game ignores an `spgn` key (§10, prototype 4).
+- **Playback restores with `SavedProperties.Fill`.** The resume-path reload of 7.1 step 4 was proven (§10, prototype 1)
+  but not adopted.
+- **Parts C and E are built and specified.** Part C is declared config. Part E (ModChoice, kind 16) is specified; see
+  the spec.
 
 Game code read: v0.114.0 (`a7b9a9c0`), `sts2.dll` decompiled with ILSpy. BaseLib v3.4.9 (Workshop 3737335127),
 decompiled the same way. Ultimate Custom Run at `6ffd22b` (1.99.0). Sources of the Workshop's most-subscribed content
@@ -149,7 +167,7 @@ The two most-subscribed mods with gameplay settings both do what part B relies o
 - **ARAM: Mayhem** (`HextechRunes` at `dd79723`) reads its settings from its own `rune_config.json`, then freezes them
   for the run in `SavedHextechRunConfigurationSnapshotJson`, a `[SavedProperty]` string on its modifier, next to about
   20 other saved properties holding its per-act state. In co-op the frozen snapshot is the host's. Rune picks go through
-  the game's `PlayerChoiceSynchronizer`.
+  the game's `PlayerChoiceSynchronizer` in co-op only; in single player they bypass it (corrected 2026-12-04, E13 part E).
 - **Auto-Anthonyology** (`AutoAnthony`) generates every card from the run seed (a SHA-256 of the seed and a fixed
   label), and saves the generated pool as `PoolSnapshot` plus its settings as `[SavedProperty]` members of its modifier,
   so a resume or a teammate gets the same cards.
@@ -298,7 +316,7 @@ holds the mod's `id`).
 **Why the manifest:** it is the one file every mod already has, the game reads it, and adding a key changes no code.
 **[inferred]**: the game's manifest parser ignores unknown keys (System.Text.Json's default, and
 `ModManifest.ReadFromStream` sets no option that refuses them). No installed manifest has a key the game does not know
-yet, so this needs a test.
+yet, so this needed a test. Tested since: the game ignores the key (§10, prototype 4).
 
 ### 3.3 Part D: the code contract
 
@@ -357,10 +375,10 @@ mod state went wrong, even when no ModState record was written there.
 | Moment | Written |
 |---|---|
 | Recording starts | Preamble key 30 (inventory). |
-| First save of a new run (entering the first room) | ModState, occasion 1, with every part. Before it, mods may still be setting up their run. |
+| First save of a new run that has mod state (not always the first room's: §10) | ModState, occasion 1, with every part. Before it, mods may still be setting up their run. |
 | Every room-entry boundary | Boundary key 30 (digest). With the recorder config `mod_state_changes: true` (default off), also ModState, occasion 3, when the digest differs from the last ModState's. |
 | Resume | Session key 30 (inventory) when it differs. ModState, occasion 2, after the Session record and the reload's echoed boundaries, from the loaded save. |
-| Tape finalized | Header key 130 copies preamble key 30. |
+| Tape finalized | Nothing for E13 (header keys 130 and 131 were dropped on 2026-12-04). |
 
 An occasion-3 record holds the whole mod state, not a difference, so each ModState stands alone. Change records are
 off by default for the same reason checksum dumps are: the digest already says *where* mod state diverged, which is
@@ -395,7 +413,7 @@ So 0.5–5 KB on a 150 KB tape with the defaults. For comparison, a whole run sa
 compressed mid-run; writing it at every room entry would double a tape, which is why E13 keeps only the mod-owned parts.
 Estimates for ARAM: Mayhem and Auto-Anthonyology from their sources are in 1.6; not yet measured on real runs.
 
-**Cap:** a save-entry or code entry whose CBOR is over 4 KB is not written. Key 6 names it with
+**Cap:** a member or saved property (as built; this design first said a whole save-entry) whose CBOR is over 4 KB is not written. Key 6 names it with
 `"<pointer or config/code name>: too large (<n> bytes)"`, and the boundary digest still covers it, so Playback can still
 check it. A recorder config `mod_state` (default on) turns parts B–D off; `mod_state_exclude` lists mod IDs to leave out.
 

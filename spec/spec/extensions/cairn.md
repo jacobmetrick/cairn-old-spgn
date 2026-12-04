@@ -95,7 +95,7 @@ the first rule records, so nothing is recorded twice). Such a record carries key
 `RunManager.Launch`, before the recording starts, are held and written with key 8. **[source]**, **[tests]**; the
 findings and the mods checked are in [`../../design/mod-net-messages.md`](../../design/mod-net-messages.md).
 
-**Not yet seen:** a deferred message (key 6), a joiner-side tape, a mod's message (keys 7 and 8). Test vector:
+**Seen in a played run** (2026-12-04, [`../../design/e1-mod-net-messages-results.md`](../../design/e1-mod-net-messages-results.md)): a joiner-side tape, and Downfall's `PrismaticConfigMessage` with key 7 on both seats' tapes and key 8 on the host's; Cairn Playback replayed both from both seats clean. **Not yet seen:** a deferred message (key 6). Test vector:
 `vectors/cairn-mod-netmessage.spgn` (see `vectors/README.md`). **[inferred]**: a `RewardSelectedMessage` can
 arrive before the teammate's reward set exists, so its record can come well before the matching RewardClaim.
 

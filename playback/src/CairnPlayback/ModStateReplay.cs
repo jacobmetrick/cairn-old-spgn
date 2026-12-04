@@ -35,11 +35,32 @@ internal sealed class ModStateReplay
     private readonly List<SerializableRun?> _roomEntrySaves = new();
     private TapeModState? _lastRecorded;
 
-    private ModStateReplay(int records, int digests)
+    private ModStateReplay(int records, int digests, HashSet<string> excluded, TapeModState? firstConfig)
     {
         Records = records;
         Digests = digests;
+        Excluded = excluded;
+        _firstConfig = firstConfig;
     }
+
+    // The first record with declared config (part C), applied before the run starts.
+    private readonly TapeModState? _firstConfig;
+
+    /// <summary>
+    /// Mods whose state the recorder's <c>mod_state_exclude</c> left out (key 6 <c>"&lt;id&gt;: excluded"</c>): not
+    /// recorded on purpose, and left out of the replay's digests as they were out of the recorded ones.
+    /// </summary>
+    public HashSet<string> Excluded { get; }
+
+    /// <summary>Declared config values in the first record that has any (part C).</summary>
+    public int ConfigValues => _firstConfig?.Config.Count ?? 0;
+
+    /// <summary>
+    /// Applies the first recorded config (part C) before the run starts: mods read their config when the run launches
+    /// (Downfall's <c>PrismaticOption</c> in a <c>RunManager.Launch</c> postfix), so a record's own place is too late.
+    /// </summary>
+    public IEnumerable<string> ApplyConfigBeforeRun() =>
+        _firstConfig == null ? Array.Empty<string>() : DeclaredConfigReplay.Apply(_firstConfig.Config).Select(l => "  " + l);
 
     /// <summary>ModState records on the tape.</summary>
     public int Records { get; }
@@ -51,9 +72,12 @@ internal sealed class ModStateReplay
     public static ModStateReplay? For(ReplayScript script)
     {
         if (script.Tape is not { } tape) return null;
-        int records = tape.Records.Count(r => TapeModState.From(r) != null);
+        var modStates = tape.Records.Select(TapeModState.From).OfType<TapeModState>().ToList();
         int digests = tape.Records.Count(r => r is BoundaryRecord { Type: BoundaryType.RoomEnter } b && RecordedDigest(b) != null);
-        return records + digests == 0 ? null : new ModStateReplay(records, digests);
+        var excluded = modStates.SelectMany(m => m.Excluded).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return modStates.Count + digests == 0
+            ? null
+            : new ModStateReplay(modStates.Count, digests, excluded, modStates.FirstOrDefault(m => m.Config.Count > 0));
     }
 
     /// <summary>
@@ -133,14 +157,20 @@ internal sealed class ModStateReplay
         b.Producer == TapeProducer.Ours && b.Raw.Long(30) is long v ? (uint)v : null;
 
     /// <summary>The mod-owned entries of a run save, after the privacy rules, as the recorder picks them.</summary>
-    internal List<SaveEntry> Entries(string saveJson) => EntriesOf(saveJson, _walker, _privacy);
+    internal List<SaveEntry> Entries(string saveJson) => EntriesOf(saveJson, _walker, _privacy, Excluded);
 
-    internal static List<SaveEntry> EntriesOf(string saveJson, ModSaveWalker walker, ModStatePrivacy privacy)
+    /// <summary>
+    /// The mod-owned entries of a run save, without those of <paramref name="excluded"/> mods (as the recorder leaves
+    /// out the mods its <c>mod_state_exclude</c> names), after the privacy rules.
+    /// </summary>
+    internal static List<SaveEntry> EntriesOf(string saveJson, ModSaveWalker walker, ModStatePrivacy privacy, ISet<string>? excluded = null)
     {
         var root = JsonNode.Parse(saveJson, documentOptions: new JsonDocumentOptions { MaxDepth = 256 })
                    ?? throw new JsonException("The run save is empty.");
         var omitted = new List<string>();
-        return walker.Walk(root).Select(e => privacy.Filter(e, omitted)).OfType<SaveEntry>().ToList();
+        return walker.Walk(root)
+            .Where(e => e.Mod == null || excluded == null || !excluded.Contains(e.Mod))
+            .Select(e => privacy.Filter(e, omitted)).OfType<SaveEntry>().ToList();
     }
 
     /// <summary>
@@ -198,8 +228,15 @@ internal sealed class ModStateReplay
             TapeModState.OccasionChanged => "changed",
             _ => $"occasion {record.Occasion}",
         };
+        var leftOut = record.Left.Where(l => !record.Excluded.Any(x => l == x + ": excluded")).ToList();
         controller.Log.Line($"#{record.Record.Index} step {step.Number}: mod state ({occasion}), {record.Entries.Count} entr{(record.Entries.Count == 1 ? "y" : "ies")}"
-            + (record.Left.Count > 0 ? $"; the recording left out {string.Join("; ", record.Left)}" : ""));
+            + (record.Config.Count > 0 ? $", {record.Config.Count} declared config value(s)" : "")
+            + (record.Excluded.Count > 0 ? $"; not recorded on purpose (the recorder's mod_state_exclude): {string.Join(", ", record.Excluded)}" : "")
+            + (leftOut.Count > 0 ? $"; the recording left out {string.Join("; ", leftOut)}" : ""));
+        // Part C: the config this record holds. The first such record was applied before the run started; a later one
+        // (a resume) is applied here, and only what differs changes.
+        if (record.Config.Count > 0 && record.Record.Index != _firstConfig?.Record.Index)
+            foreach (string line in DeclaredConfigReplay.Apply(record.Config)) controller.Log.Line("  " + line);
         // Entries a replay cannot put back are listed once, by member: ones with no saved properties (BaseLib's
         // save_dict_* on every card), and ones outside the run's live models (cards copied into the map point history,
         // which the replay writes itself). The room-entry digest still compares them.

@@ -28,7 +28,7 @@ Sources:
 - **Deltas must be per saved property, not per save-entry.**
   - All of ARAM's state is one save-entry, `/modifiers/0`, so F2's "only the entries that differ" still writes
     2.9–4.4 KB each time.
-  - Per saved property, the act-1 change is about 0.9 KB, and later acts are about 1.3 and 1.8 KB (estimated).
+  - Per saved property, the act-1 change is about 0.9 KB, and later acts are about 1.3 and 1.8 KB (from source).
 - **Recommendation: on by default, with no size threshold.**
   - Write occasion 3 at a mid-room save whose digest differs from the state built up from earlier records.
   - Carry only the changed members, and within `props`, only the changed saved properties.
@@ -116,12 +116,22 @@ What each option costs at ARAM's act-1 save:
 | Changed save-entries only (review F2 as written) | 3,447, because ARAM has only one entry |
 | Changed saved properties only | about 920 (857 plus about 60 for the record, pointer, owner and the `props` maps) |
 
-Later acts, estimated from how the changed properties grow:
+Acts 2 and 3, from ARAM's source (`Mayhem/HextechMayhemChoiceHistoryState.cs`, `HextechRuneSelectionJournalState.cs`)
+on top of the act-1 bytes **[source]**:
 
-- Telemetry adds about 185 bytes per pick, 2 picks per act.
-- The seen-rune list adds about 145 bytes per act.
-- So act 2 changes about 1.3 KB and act 3 about 1.8 KB.
-- As whole entries, these would be about 3.9 and 4.4 KB.
+- **What changes at each act's save in single player:**
+  - `SavedRarityByAct` and `SavedResolvedActs` (about 33 bytes each);
+  - `SavedMonsterHexesByActJson`, a few bytes more per act;
+  - `SavedSeenPlayerRuneIdsJson`, a cumulative set of every rune shown: about 145 bytes more per act;
+  - `SavedTelemetryChoicesJson`, a cumulative list with one record per pick (options, pick, reroll count): about
+    185 bytes per pick, 2 picks per act with the default config.
+- **What changes only at act 1:**
+  - `SavedModActiveForRun` freezes once.
+  - `SavedRuneSelectionJournalJson` gets its character weights once. Its entries are written only on the co-op path
+    (`HextechRuneSelectionCoordinator.Multiplayer.cs`), so in single player they stay empty.
+- **So:** act 2 changes about 1.3 KB and act 3 about 1.8 KB. As whole entries, these would be about 3.9 and 4.4 KB.
+- **Endless mode** adds about 0.5 KB per further act. The telemetry list would reach the 4 KB cap around act 10. From
+  then on it is left out and named in key 6.
 
 Per full ARAM run:
 
@@ -177,10 +187,8 @@ For scale, `29DK4U7SKR7L` (a 51-room run without mods) is 166 KB.
 
 ## 5. What was not measured
 
-- **No Auto-Anthonyology run.** Its record count is from source. Its per-save sizes for the balance checkpoint and
-  Training Room are unknown.
-- **ARAM acts 2 and 3** are extrapolated. Both tapes end in act 1.
-- **Stateful ARAM runes** were not picked on either tape.
-
-A full ARAM run and an Auto-Anthonyology run (Training Room plus the balance modifier) would settle all three. That
-needs the game launched in a test environment.
+- **ARAM acts 2 and 3** are not on a tape. Both tapes end in act 1, and the act 2 and 3 sizes come from ARAM's source
+  (§3). Recording a run that reaches act 3 would only confirm them, so none is planned.
+- **Stateful ARAM runes** were not picked on either tape. Their saved properties are an int or two each **[source]**.
+- **Auto-Anthonyology** was not recorded and is not pursued further. Its record count is from source. The sizes of its
+  balance checkpoints and Training Room commits are unknown.

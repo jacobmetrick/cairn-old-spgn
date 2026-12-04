@@ -147,7 +147,9 @@ compared. Once the replay's run has started, each mod's patch summary is compare
 Harmony owner: a difference warns that the mod's config or the other loaded mods may differ. A replay that starts from
 a save after a resume compares against that session's inventory, and each later resume whose recording game had other
 builds is listed. A session inventory with another number of mods cannot be matched to IDs (the session record has no
-mods list), which the log says. Tapes without key 30 compare IDs and versions only. Tested in `ModBuildCheckTests`, and
+mods list), which the log says. Tapes without key 30 compare IDs and versions only. Builds are read only from the
+preamble and session records: header keys 130 and 131, which Recorder 0.4.1 and earlier also wrote, were dropped from E13
+and are ignored (0.9.27). Tested in `ModBuildCheckTests`, and
 in the game (2026-12-04, headless, test environment `mod-builds`): the ARAM: Mayhem tape BC4CTTQ7JP0D logs "the 3
 recorded mod(s) ... are loaded with the same builds" and no patch-summary warning, so the copied patch digests equal
 the recorder's; a copy with ARAM's DLL hash altered logs "HextechRunes.dll 5528bf5c → aa28bf5c" and replays the same

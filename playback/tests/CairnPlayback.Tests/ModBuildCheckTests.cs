@@ -29,8 +29,9 @@ public class ModBuildCheckTests
             [1L] = "SEED", [2L] = "v0.114.0", [3L] = mods, [6L] = new List<object?> { recorder, "0.4.1" },
         };
         var preamble = new Dictionary<object, object?> { [0L] = 0L, [1L] = "SEED", [2L] = "v0.114.0", [4L] = mods };
-        if (inventory != null) { preamble[30L] = inventory; header[130L] = inventory; }
-        if (unattributed != null) { preamble[31L] = unattributed; header[131L] = unattributed; }
+        // Recorder 0.4.1 and earlier also copied keys 30 and 31 into header keys 130 and 131, which readers ignore.
+        if (inventory != null) { if (!_headerCopiesOnly) preamble[30L] = inventory; header[130L] = inventory; }
+        if (unattributed != null) { if (!_headerCopiesOnly) preamble[31L] = unattributed; header[131L] = unattributed; }
         var body = new List<object?> { preamble };
         body.AddRange(records);
         byte[] h = Cbor.Encode(header), b = Cbor.Encode(body);
@@ -84,6 +85,26 @@ public class ModBuildCheckTests
     {
         var tape = Tape("spirebird-recorder", new List<object?> { Mod("Aram", "1") }, new List<object?> { BuildMap(1) });
         Assert.Null(TapeModInventory.From(tape));
+    }
+
+    [ThreadStatic] private static bool _headerCopiesOnly;
+
+    /// <summary>Header keys 130 and 131 were dropped from E13: builds come from preamble key 30 only.</summary>
+    [Fact]
+    public void TheOldHeaderCopiesAreIgnored()
+    {
+        _headerCopiesOnly = true;
+        try
+        {
+            var tape = Tape("cairn-recorder", new List<object?> { Mod("Aram", "1") }, new List<object?> { BuildMap(1) },
+                new List<object?> { new List<object?> { "someone.else", 3L, 1L, H(7, 8) } });
+            Assert.True(tape.Header.Raw.Has(130));
+            var inventory = TapeModInventory.From(tape)!;
+            Assert.False(inventory.HasBuilds);
+            Assert.Empty(inventory.Unattributed);
+            Assert.Single(inventory.Mods);
+        }
+        finally { _headerCopiesOnly = false; }
     }
 
     [Fact]

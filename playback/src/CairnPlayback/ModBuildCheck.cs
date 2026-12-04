@@ -61,7 +61,7 @@ internal static class ModBuildCheck
     };
 
     /// <summary>
-    /// The comparison before the run starts. <paramref name="recordedMods"/> is preamble key 4 (or header key 3);
+    /// The comparison before the run starts. <paramref name="recordedMods"/> is preamble key 4 (or header key 3 on a tape without a preamble);
     /// <paramref name="recordedBuilds"/> its key 30 entries in the same order, or null when the tape has none;
     /// <paramref name="modStateOwners"/> the mods that own ModState entries on the tape.
     /// </summary>

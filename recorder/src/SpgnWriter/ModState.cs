@@ -237,18 +237,20 @@ public static class ModStateRecord
     public const int MaxValueBytes = 4096;
 
     /// <summary>
-    /// The record, or null when there is nothing to write (no entry and nothing left out). Entries are cut to
-    /// <see cref="MaxValueBytes"/> here; <paramref name="left"/> holds what the privacy rules dropped, and what the cap
-    /// drops is added to it.
+    /// The record, or null when there is nothing to write (no entry, no declared config and nothing left out). Entries
+    /// are cut to <see cref="MaxValueBytes"/> here; <paramref name="left"/> holds what the privacy rules dropped (and, at
+    /// a run start or resume, the excluded mods and the declared config left out), and what the cap drops is added to
+    /// it. <paramref name="config"/> is key 4, from <see cref="DeclaredConfig.Read"/>.
     /// </summary>
-    public static CMap? Build(long anchor, int occasion, IEnumerable<SaveEntry> entries, List<string> left)
+    public static CMap? Build(long anchor, int occasion, IEnumerable<SaveEntry> entries, List<string> left, TMap? config = null)
     {
         var kept = new List<object?>();
         foreach (var entry in entries)
             if (Cap(entry, left) is { } capped) kept.Add(capped.ToCbor());
-        if (kept.Count == 0 && left.Count == 0) return null;
+        if (kept.Count == 0 && left.Count == 0 && config is not { Count: > 0 }) return null;
         var map = new CMap { { 0, Kind }, { 1, anchor }, { 2, occasion } };
         if (kept.Count > 0) map.Add(3, kept);
+        if (config is { Count: > 0 }) map.Add(4, config);
         if (left.Count > 0) map.Add(6, left);
         return map;
     }

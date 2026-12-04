@@ -5,6 +5,7 @@
   "description": "Records every run to a local .spgn tape that the Cairn Playback mod can replay. No stats, no uploads, no network.",
   "version": "0.5.1",
 >>>>>>> 845b270 (E13 part E: record kind 16, ModChoice, for picks on a mod's own screens (0.4.5))
+>>>>>>> f7ba370 (Recorder version constant 0.4.5)
   "has_pck": false,
   "has_dll": true,
   "min_game_version": "0.113.0",

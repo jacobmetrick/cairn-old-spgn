@@ -269,6 +269,7 @@ public static class Recorder
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
     public const string Version = "0.5.1";
+>>>>>>> f7ba370 (Recorder version constant 0.4.5)
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).

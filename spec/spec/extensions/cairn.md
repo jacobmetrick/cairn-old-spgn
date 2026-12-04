@@ -48,7 +48,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
 | E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
-| E13 | preamble keys **30**, **31**, header keys **130**, **131**, session key **30**, E11 key 21 key **7** | preamble, header, Session | each mod's build and a summary of its Harmony patches (part A; kind 14 and boundary key 30 are reserved for mod state, not built yet) | has each mod's ID and version only, not its build |
+| E13 | kind **14**, preamble keys **30**, **31**, header keys **130**, **131**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, header, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
@@ -490,12 +490,13 @@ for both; the times have been tested only with a simulated clock and on re-encod
 
 ---
 
-## E13. Mod builds: preamble keys 30, 31, header keys 130, 131, session key 30
+## E13. Mod builds and mod state: record kind 14, preamble keys 30, 31, header keys 130, 131, session and boundary key 30
 
 E13 is "mod builds and mod state" ([`../../design/mod-declared-data.md`](../../design/mod-declared-data.md)). Part A,
-the inventory, is built and described here. Record kind **14** (ModState) and boundary key **30** (mod state digest)
-are reserved for parts B–D and are not written yet. Numbers were checked against E12 (keys 22–28, no record kind) and
-E14 (kind 15, key 32, header key 132), which use none of them.
+the inventory, and part B, the mod-owned parts of the run save (record kind **14**, ModState, and boundary key
+**30**, its digest), are built and described here. Parts C and D (declared config, ModState key 4, and the code
+contract, key 5) are not built; their keys are reserved. Numbers were checked against E12 (keys 22–28, no record kind)
+and E14 (kind 15, key 32, header key 132), which use none of them.
 
 **What.** Preamble key **30** (the header copies it to key **130**): an array in the order of preamble key 4 (the
 loaded mods), entry *i* describing mod *i*. Header key 3 is not used for the order, since producers append metadata
@@ -545,6 +546,75 @@ loaded mod.
 
 **Without it.** A reader has each mod's ID and version (header key 3) but cannot tell two builds of the same version
 apart, nor which mods patch gameplay code.
+
+### Part B: record kind 14, ModState, and boundary key 30
+
+**What.** The parts of the game's run save that mods own, so a replay can give mods back the state they kept in the
+run. Kind 14 is Cairn's only on tapes whose header key 6 names cairn-recorder; from any other producer it is an
+unknown kind.
+
+| Key | Type | Content |
+|---|---|---|
+| 1 | uint | Anchor. |
+| 2 | uint | Occasion: 1 = run start, 2 = resume, 3 = changed since the last ModState, at a room entry. |
+| 3 | array of save-entry | *opt* The mod-owned parts of the run save. |
+| 4 | | *reserved* (part C, declared config). Not written. |
+| 5 | | *reserved* (part D, code contract). Not written. |
+| 6 | array of text | *opt* What was left out, by location only, never by value: `"<pointer>: private name"`, `"<pointer>: local path"`, `"<pointer>: too large (<n> bytes)"`. |
+
+A save-entry is a map: **1** a JSON Pointer (RFC 6901) to the object in the save (`""` for the run), **2** *opt* the
+owning mod's manifest ID (only for a mod-added model), **3** the object's mod-owned members, JSON as CBOR by RFC 8949
+section 6.2 (text-keyed maps in the save's member order, integers, 64-bit floats for other numbers). A record is
+written only when key 3 or key 6 is non-empty. Records also carry E12's keys 22–28.
+
+- **Source.** The run save as the game wrote it: after `RunSaveManager.SaveRun` writes `current_run.save`
+  (`current_run_mp.save` when hosting co-op) and raises `SaveManager.Saved`, the recorder reads the file back through
+  the game's save store. A co-op client writes no run save and records no mod state. Config files are never read.
+  **[decompile]**
+- **Mod-owned.** The JSON is walked along the game's own type metadata (`JsonSerializationUtility.DefaultResolver`,
+  without resolvers that mods add). For each object it keeps (1) every `props` entry of a model (card, relic,
+  enchantment, modifier) whose type is not in `sts2.dll` (`ModelDb`, `AssemblyInfo.ModForType`); (2) every `props`
+  entry of a game model whose name is not a `[SavedProperty]` member `sts2.dll` declares on the model's type or its
+  base types; (3) every JSON member the object's `sts2.dll` type does not declare by `[JsonPropertyName]` or as a
+  public property or field without `[JsonIgnore]`. Saved properties are not walked into (a card inside a mod relic's
+  props belongs to the relic's entry). **[tests]**
+- **Occasion 1:** the first save of a new run that has mod state. Not always the first room's save: ARAM: Mayhem adds
+  its modifier after the run's first save. An entry `/modifiers/<i>` whose only member is `props` equal to what E10
+  wrote for that modifier (run params key 8, same encoding) is left out of this record, not stored twice.
+- **Occasion 2:** on a resume, from the save the game loaded, written right after the reload's room-entry boundary.
+- **Occasion 3:** only with the recorder config `mod_state_changes` (default off): the whole mod state again, after a
+  room-entry boundary whose digest differs from the mod state of the last ModState record. Each record stands alone.
+- **Branched tapes (E11):** no ModState is written at the hand-off; the copied records keep theirs.
+- **Boundary key 30**, room-entry boundaries only: uint32, CRC-32C of one line per save-entry,
+  `<pointer>` + tab + the members as compact JSON with the game's escaping (`JavaScriptEncoder.UnsafeRelaxedJsonEscaping`,
+  as `JsonSerializationUtility.Options`), sorted by ordinal comparison, joined with `\n`, UTF-8. Present when the game
+  saved since the last room entry and that save had mod state; the game saves on the way into each room
+  (`RunManager.EnterMapPointInternal`), and on a reload's room entry, which does not save, the resumed save stands in.
+  The digest covers the entries after the privacy rules and `mod_state_exclude`, **before** the size cap and the E10
+  skip, so a replayer computes it from its own save the same way.
+- **Privacy.** A member, object key or saved-property name matching, case ignored and anywhere in the name,
+  `token|secret|password|passwd|api_?key|auth|cookie|credential|session_?id|email|steam_?id|user_?name` is dropped (a
+  saved property with such a name is dropped whole); a string containing the user's home, AppData or game user-data
+  folder is dropped. Both are named in key 6.
+- **Size cap.** Each kept member, and each saved property inside `props`, whose CBOR is over 4,096 bytes is left out
+  and named in key 6. The cap is per member and per property, not per entry as the design first said, so a modifier
+  with many saved properties keeps those that fit (the same rule as E10).
+- **Recorder config:** `mod_state` (default on) turns part B off, digest included; `mod_state_exclude` lists mod IDs
+  whose entries are left out (and out of the digest); `mod_state_changes` adds occasion 3. A failure while reading mod
+  state writes one Fault record and stops mod state for that session; the rest is recorded.
+
+**Seen so far.** On a run save written by v0.114.0 with ARAM: Mayhem 0.10.3 (test environment), the walker finds
+exactly one entry, the mod's modifier `/modifiers/1`, and nothing in the game's own data: a 2,852-byte record with
+nothing left out. **[tests]** Not yet recorded in a running game: the save hook and occasions 1–3 have run only in
+tests. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
+
+**Why.** A mod that survives save and quit has already put its state in the run save, so recording the mod-owned parts
+of that save needs no work from the mod and no registry of IDs. Reading the file the game wrote, not serializing the
+run again, catches what libraries add at write time (RitsuLib's `_ritsulib`). The digest at each room entry lets a
+replayer find the first room where mod state went wrong at 5–6 bytes a room, without full records there.
+
+**Without it.** A reader skips kind 14 and ignores boundary key 30; a replay starts each mod from its defaults.
+
 ## E14. Dev console commands: record kind 15, preamble and session key 32, header key 132
 
 E13 is the number of the mod-declared data proposal (branch `claude/cranky-bartik-d03783`, `design/mod-declared-data.md`),

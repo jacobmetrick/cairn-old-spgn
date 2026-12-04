@@ -87,6 +87,9 @@ Done when: each has a yes or no, written into the design's §10 with the evidenc
 
 ### Stage 4: mod save data and the digest (§3.1, §3.4, §4)
 
+**Recorder side built** (cairn-recorder `ModSaveWalker.cs`, `ModStateCapture.cs`, `SpgnWriter/ModState.cs`; described
+in `spec/extensions/cairn.md` E13 part B). Not yet recorded in a running game. Playback side not started.
+
 - Kind 14 ModState, occasion 1 at the first save of a run, occasion 2 after each resume; key 3 save-entries from the
   save as written.
 - Mod-owned = props of mod-added models; props names a mod added to game models; JSON members the game's type does not

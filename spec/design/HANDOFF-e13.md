@@ -94,10 +94,17 @@ occasions 1 and 2 and the digest all match the save.
 **Playback side built** (cairn-playback 0.9.21, `ModStateReplay.cs`, `ModStateCore.cs`, a copy of the recorder's
 `ModSaveWalker.cs`). It refuses a tape whose mod state names a missing mod, applies records with `SavedProperties.Fill`
 and checks the digest at each room entry. Still open:
-- **The full resume-path restore.** It is needed for members other than `props`.
-- **A digest compared in the game.** The ARAM tape stops replaying at floor 1, because ARAM's act-1 rune choice happens
-  in its own screen and leaves no record. Recording mod-screen choices is a separate gap.
-- **The "done when" runs below.** None of them has been made.
+- **The full resume-path restore.** It is needed for members other than `props`. Not needed so far: on the Downfall
+  run below, BaseLib's `save_dict_*` card data came out as recorded without being put back.
+- **The Ultimate Custom Run "done when" run** below.
+
+Done (2026-12-04): the Downfall "done when" run. A Guardian run in a test environment with a save and quit
+(tape `ATG47Z09J41Q`, Downfall 0.1.28, BaseLib 3.4.9): occasion 1 (11 cards) and occasion 2 (38 entries, 24 of them
+cards in the map point history), all BaseLib `save_dict_*`, no `props`. Cairn Playback 0.9.23 replays it clean, 83/83
+steps: checksums 112/112, room-entry digests 8 of 9 compared (the ninth is the resumed room, not checked), 0 differ.
+That needed Playback to answer Downfall's gem screen, which the mod shows itself and records through
+`PlayerChoiceSynchronizer`. ARAM: Mayhem cannot replay: its single-player rune picks are never recorded (Cairn
+Playback `docs/UNSUPPORTED-MODS.md`).
 
 - Kind 14 ModState, occasion 1 at the first save of a run, occasion 2 after each resume; key 3 save-entries from the
   save as written.

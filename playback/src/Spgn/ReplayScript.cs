@@ -402,6 +402,8 @@ public sealed class ReplayScript
         return record switch
         {
             NetMessageRecord { TypeName: var name } when HostDecidedMessages.Contains(name) => StepRole.Expected,
+            // Cairn E1 key 7: the viewed player's own mod sends its message itself in the replay.
+            NetMessageRecord { Mod: not null } when mine => StepRole.Info,
             NetMessageRecord { TypeName: var name } when mine => DrivenByClaimRecords.Contains(name) ? StepRole.Info : StepRole.Input,
             NetMessageRecord => StepRole.Input,
             ActionRecord { TypeName: "NetMoveToMapCoordAction" } => StepRole.Expected,

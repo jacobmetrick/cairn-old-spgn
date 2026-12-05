@@ -752,14 +752,14 @@ value may diverge.
 
 ### Part E: record kind 16, ModChoice
 
-**Built:** Cairn Recorder 0.4.7 writes it; Cairn Playback 0.9.42 answers it. **[source]** Neither knows any mod by name:
+**Built:** Cairn Recorder 0.5.2 writes it; Cairn Playback 0.9.48 answers it. **[source]** Neither knows any mod by name:
 the screen is found through `NOverlayStack.Push` and a reflection scan for `TaskCompletionSource<>` fields, and replay
 completes the same task. **[game]** headless (game v0.114.0): Downfall replays clean (83/83 steps), its screens still
-covered by Choice records. An ARAM: Mayhem tape recorded before Recorder 0.4.7 (one rune pick, with rerolls) replays
+covered by Choice records. An ARAM: Mayhem tape recorded before Recorder 0.5.2 (one rune pick, with rerolls) replays
 past the pick to its end, but its mod-state digest and later checksums differ: the mod keeps the screen's history
 (rerolls, options shown, enemy hexes) in saved properties and saves the run right after the pick **[source]**, and that
 tape has no ModState change records (part B, occasion 3). **Not yet seen:** a faithful replay of a run recorded with
-0.4.7 that has rerolls; Auto-Anthonyology (its Card Tinkering has no task, so part E does not cover it **[source]**).
+0.5.2 that has rerolls; Auto-Anthonyology (its Card Tinkering has no task, so part E does not cover it **[source]**).
 
 **What.** The result of a screen a mod shows itself, when the pick never reaches the game's
 `PlayerChoiceSynchronizer` and so never becomes a Choice record (kind 2): ARAM: Mayhem's rune picks in single player,

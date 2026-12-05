@@ -121,6 +121,17 @@ boundaries (key 30). The replay:
   itself. Since 0.9.23 these are listed in one line per record, by member, with no wait and no divergence; the digest
   still compares them. On a Downfall tape with a resume, BaseLib's card data came out as recorded without being put
   back.
+- **Change records (0.9.32):** Cairn Recorder 0.4.5 also writes, by default, after each save whose mod state changed,
+  only the changes (occasion 3): new or changed entries, members and saved properties in key 3, and what disappeared
+  in key 7. The replay keeps the tape's built-up state (the last run-start or resume record, a modifier that record
+  left out for E10 taken from E10's values, and every later change applied in order). From a change record it sets
+  only the saved properties that differ from the live model; one the replay already has is logged as information
+  ("already as recorded (the replay rebuilt them)"), which is normal for state a replay rebuilds itself (ARAM: Mayhem's
+  act state). A saved property that disappeared (`[pointer, "props", name]`, or a whole `props` member) is cleared on
+  a live model to the value at which the game leaves it out of the save (its `[SavedProperty]` condition: the type's
+  default, a new instance's default, or an empty collection); an always-saved one is a divergence. A whole entry or
+  another member that disappeared is logged as not applied. Tested (`ModStateChangeTests`) on a tape built with an
+  occasion 1 record and three change records; not yet seen in the game.
 - **Checks the digest** at each room entry. The replay runs with saving off, so at each point where the game would save
   (`RunSaveManager.SaveRun`), the run's own `ToSave()` stands in for the file; the room entry's digest is computed from
   it with copies of the recorder's walker and rules (`ModSaveWalker.cs`, `ModStateCore.cs`: keep them in sync with

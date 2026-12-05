@@ -35,8 +35,13 @@ internal sealed class ModStateReplay
     private readonly List<SerializableRun?> _roomEntrySaves = new();
     private TapeModState? _lastRecorded;
 
-    private ModStateReplay(int records, int digests, HashSet<string> excluded, TapeModState? firstConfig, string? otherSeatLine)
+    // The tape's built-up mod state up to the record applied last (occasion 1 or 2, then each occasion 3).
+    private readonly ModStateBuiltUp _builtUp;
+
+    private ModStateReplay(int records, int digests, HashSet<string> excluded, TapeModState? firstConfig, string? otherSeatLine,
+        IReadOnlyList<TapeModifierProps?>? e10)
     {
+        _builtUp = new ModStateBuiltUp(e10);
         Records = records;
         Digests = digests;
         Excluded = excluded;
@@ -88,7 +93,7 @@ internal sealed class ModStateReplay
             : DeclaredConfigReplay.OtherSeatLine(script.ViewsAnotherPlayer, script.SlotOf(recording), script.SlotOf(local), firstConfig.Config.Count);
         return modStates.Count + digests == 0
             ? null
-            : new ModStateReplay(modStates.Count, digests, excluded, firstConfig, otherSeat);
+            : new ModStateReplay(modStates.Count, digests, excluded, firstConfig, otherSeat, tape.Header.RunParams.ModifierProps);
     }
 
     /// <summary>
@@ -241,6 +246,7 @@ internal sealed class ModStateReplay
         };
         var leftOut = record.Left.Where(l => !record.Excluded.Any(x => l == x + ": excluded")).ToList();
         controller.Log.Line($"#{record.Record.Index} step {step.Number}: mod state ({occasion}), {record.Entries.Count} entr{(record.Entries.Count == 1 ? "y" : "ies")}"
+            + (record.Removed.Count > 0 ? $", {record.Removed.Count} removed" : "")
             + (record.Config.Count > 0 ? $", {record.Config.Count} declared config value(s)" + (OtherSeatLine != null ? " (the recording player's; not applied)" : "") : "")
             + (record.Excluded.Count > 0 ? $"; not recorded on purpose (the recorder's mod_state_exclude): {string.Join(", ", record.Excluded)}" : "")
             + (leftOut.Count > 0 ? $"; the recording left out {string.Join("; ", leftOut)}" : ""));
@@ -278,10 +284,21 @@ internal sealed class ModStateReplay
                 int count = props.Sum(g => (g.Value as JsonArray)?.Count ?? 0);
                 // Setters of saved properties can do more than set a value (ARAM: Mayhem restores its configuration in
                 // one), so a model already as recorded is left alone.
-                if (UnequalProps(props, LiveProps(model)).Count == 0)
+                var differing = UnequalProps(props, LiveProps(model));
+                if (differing.Count == 0)
                 {
-                    controller.Log.Line($"  {entry.Pointer} ({model.Id}): {count} saved properties already as recorded");
+                    controller.Log.Line(record.Occasion == TapeModState.OccasionChanged
+                        ? $"  {entry.Pointer} ({model.Id}): changed saved properties {string.Join(", ", ModStateChanges.PropNames(props))} already as recorded (the replay rebuilt them)"
+                        : $"  {entry.Pointer} ({model.Id}): {count} saved properties already as recorded");
                     continue;
+                }
+                if (record.Occasion == TapeModState.OccasionChanged && differing.Count < count)
+                {
+                    // A change record: only the properties that differ are set; the others the replay rebuilt itself.
+                    var same = ModStateChanges.PropNames(props).Where(n => !differing.Contains(n)).ToList();
+                    controller.Log.Line($"  {entry.Pointer} ({model.Id}): changed saved properties {string.Join(", ", same)} already as recorded (the replay rebuilt them)");
+                    props = OnlyProps(props, differing);
+                    count = differing.Count;
                 }
                 var saved = JsonSerializer.Deserialize(props.ToJsonString(), SavedPropertiesInfo())
                             ?? throw new JsonException("no saved properties");
@@ -297,10 +314,97 @@ internal sealed class ModStateReplay
                 controller.Diverge(step, "mod state", $"{entry.Pointer} ({model.Id}): could not apply the recorded saved properties: {ex.Message}", pause: false);
             }
         }
+        // Key 7 (occasion 3): what disappeared. A saved property of a live model is cleared to the value at which the
+        // game leaves it out of the save; a whole entry or another member cannot be taken away during a replay.
+        var before = _builtUp.State;
+        _builtUp.Apply(record);
+        foreach (var removed in record.Removed)
+        {
+            string pointer = removed[0];
+            List<string> names = removed switch
+            {
+                [_, "props", var name] => new List<string> { name },
+                [_, "props"] => ModStateChanges.PropNames(before.FirstOrDefault(e => e.Pointer == pointer)?.Members["props"]),
+                _ => new List<string>(),
+            };
+            if (names.Count == 0 || !IsLivePointer(pointer))
+            {
+                string what = removed.Length == 1 ? "removed entry" : $"removed {removed[1]}";
+                string where = IsLivePointer(pointer) ? "" : " outside the live run";
+                notApplied[what + where] = notApplied.GetValueOrDefault(what + where) + 1;
+                continue;
+            }
+            if (Resolve(RunManager.Instance.DebugOnlyGetState(), pointer) is not { } model)
+            {
+                controller.Diverge(step, "mod state", $"{pointer} is not in the replay's run; its removed saved properties are not cleared", pause: false);
+                continue;
+            }
+            foreach (string name in names)
+            {
+                if (!ModStateChanges.PropNames(LiveProps(model)).Contains(name))
+                {
+                    controller.Log.Line($"  {pointer} ({model.Id}): saved property {name} already gone, as recorded (the replay rebuilt it)");
+                    continue;
+                }
+                string? problem = ClearSavedProperty(model, name);
+                if (problem == null && ModStateChanges.PropNames(LiveProps(model)).Contains(name))
+                    problem = "it is still saved after clearing";
+                if (problem != null)
+                    controller.Diverge(step, "mod state", $"{pointer} ({model.Id}): saved property {name} disappeared in the recording, not in the replay: {problem}", pause: false);
+                else
+                    controller.Log.Line($"  {pointer} ({model.Id}): saved property {name} cleared, as recorded");
+            }
+        }
         if (notApplied.Count > 0)
             controller.Log.Line($"  not applied (only saved properties of the run's live models can be put back during a replay): "
                                 + string.Join(", ", notApplied.Select(kv => $"{kv.Key} x{kv.Value}")));
         return true;
+    }
+
+    /// <summary>A copy of a <c>props</c> object with only the named saved properties.</summary>
+    internal static JsonObject OnlyProps(JsonObject props, ICollection<string> names)
+    {
+        var result = new JsonObject();
+        foreach (var (group, node) in props)
+        {
+            if (node is not JsonArray items) continue;
+            var kept = items.OfType<JsonObject>().Where(i => i["name"] is JsonValue n && names.Contains(n.ToString())).Select(i => i.DeepClone()).ToArray();
+            if (kept.Length > 0) result[group] = new JsonArray(kept);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Sets a <c>[SavedProperty]</c> to the value at which the game leaves it out of the save, as its condition says
+    /// (<c>SerializationConditionExtensions.ShouldSerialize</c>): the property's default on a new instance, the type's
+    /// default, or an empty collection. Null when done; otherwise why not (an always-saved property, or none by that name).
+    /// </summary>
+    internal static string? ClearSavedProperty(object model, string name)
+    {
+        var property = model.GetType().GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        if (property == null || property.SetMethod == null) return "no settable property by that name";
+        if (property.GetCustomAttributes(typeof(SavedPropertyAttribute), true).FirstOrDefault() is not SavedPropertyAttribute saved)
+            return "not a saved property";
+        object? value;
+        switch (saved.defaultBehaviour)
+        {
+            case SerializationCondition.SaveIfNotPropertyDefault:
+                value = AccessTools.Method(typeof(SerializationConditionExtensions), "GetMemberDefaultValue")?.Invoke(null, new object[] { property })
+                        ?? (property.PropertyType.IsValueType ? Activator.CreateInstance(property.PropertyType) : null);
+                break;
+            case SerializationCondition.SaveIfNotTypeDefault:
+                value = property.PropertyType.IsValueType ? Activator.CreateInstance(property.PropertyType) : null;
+                break;
+            case SerializationCondition.SaveIfNotCollectionEmptyOrNull:
+                var type = property.PropertyType;
+                value = type.IsArray ? Array.CreateInstance(type.GetElementType()!, 0)
+                    : type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null;
+                break;
+            default:
+                return "the game always saves it";
+        }
+        property.SetValue(model, value);
+        return null;
     }
 
     /// <summary>Whether a save pointer has the shape of a live model <see cref="Resolve"/> can find.</summary>

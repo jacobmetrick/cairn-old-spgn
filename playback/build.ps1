@@ -4,8 +4,9 @@ param(
     # builds a separate package for a copy of that game (GamePath must be one).
     [string]$GameTarget,
     [switch]$Install,
-    # Fail when native\win-x64\cairn_sim.dll (tools\build-cairn-sim.ps1) is missing, instead of packaging without seek
-    # by simulation. Use it for releases.
+    # Fail unless native\ holds the engine library for every platform (Windows: tools\build-cairn-sim.ps1; Linux and
+    # macOS: tools\fetch-cairn-sim.ps1), each from the commit native\cairn-sim.lock pins, instead of packaging without
+    # seek by simulation on some. Use it for releases.
     [switch]$RequireSim
 )
 $ErrorActionPreference = 'Stop'
@@ -45,19 +46,37 @@ if ($GameTarget -eq $latestTarget) {
     [IO.File]::WriteAllText((Join-Path $package 'CairnPlayback.json'), $json + "`n", (New-Object Text.UTF8Encoding $false))
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src\CairnPlayback\bin\$binDir\net9.0\CairnPlayback.dll") -Destination $package
-# Seek by simulation: Spire Mentor's engine as a native library, with its MIT license text (SimSeek.cs).
+# Seek by simulation: Spire Mentor's engine as a native library, one per OS, with its MIT license text. SimSeek.cs
+# loads the one for the running OS from the mod folder; the game itself loads only CairnPlayback.dll.
 $files = @('CairnPlayback.dll', 'CairnPlayback.json')
-$simLib = Join-Path $PSScriptRoot 'native\win-x64\cairn_sim.dll'
-if (Test-Path -LiteralPath $simLib) {
-    Copy-Item -LiteralPath $simLib -Destination $package
+$lockCommit = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'native\cairn-sim.lock')) -match '^commit=')[0] -replace '^commit=', ''
+$simLibs = [ordered]@{ 'win-x64' = 'cairn_sim.dll'; 'linux-x64' = 'libcairn_sim.so'; 'osx-universal' = 'libcairn_sim.dylib' }
+$shipped = @()
+foreach ($rid in $simLibs.Keys) {
+    $name = $simLibs[$rid]
+    $lib = Join-Path $PSScriptRoot "native\$rid\$name"
+    if (Test-Path -LiteralPath $lib) {
+        $libCommit = "$(Get-Content -LiteralPath (Join-Path $PSScriptRoot "native\$rid\commit.txt") -ErrorAction SilentlyContinue | Select-Object -First 1)".Trim()
+        if ($libCommit -ne $lockCommit) {
+            $msg = "native\$rid\$name is from engine '$libCommit'; native\cairn-sim.lock pins $lockCommit."
+            if ($RequireSim) { throw $msg } else { Write-Warning $msg }
+        }
+        Copy-Item -LiteralPath $lib -Destination $package
+        $files += $name
+        $shipped += "$name ($libCommit)"
+    } else {
+        Remove-Item -LiteralPath (Join-Path $package $name) -ErrorAction SilentlyContinue
+        $how = if ($rid -eq 'win-x64') { 'tools\build-cairn-sim.ps1' } else { 'tools\fetch-cairn-sim.ps1' }
+        if ($RequireSim) { throw "No ${lib}: run $how first." }
+        Write-Warning "No $lib ($how): on $rid this package seeks by fast-forwarding only."
+    }
+}
+if ($shipped) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'native\LICENSE-spire-mentor.txt') -Destination $package
-    $files += 'cairn_sim.dll', 'LICENSE-spire-mentor.txt'
-    Write-Host "Seek by simulation: cairn_sim.dll from engine $((Get-Content (Join-Path $PSScriptRoot 'native\win-x64\commit.txt') -ErrorAction SilentlyContinue))"
-} elseif ($RequireSim) {
-    throw "No ${simLib}: run tools\build-cairn-sim.ps1 first."
+    $files += 'LICENSE-spire-mentor.txt'
+    Write-Host "Seek by simulation: $($shipped -join ', ')"
 } else {
-    foreach ($f in 'cairn_sim.dll', 'LICENSE-spire-mentor.txt') { Remove-Item -LiteralPath (Join-Path $package $f) -ErrorAction SilentlyContinue }
-    Write-Warning "No $simLib (tools\build-cairn-sim.ps1): this package seeks by fast-forwarding only."
+    Remove-Item -LiteralPath (Join-Path $package 'LICENSE-spire-mentor.txt') -ErrorAction SilentlyContinue
 }
 $version = (Get-Content -LiteralPath (Join-Path $package 'CairnPlayback.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
 $artifacts = Join-Path $PSScriptRoot 'artifacts'

@@ -8,8 +8,10 @@
   toolchain in rust-toolchain.toml). The profile is the fork's "pyext" (release with thin LTO, panic = "unwind", which
   the library's catch_unwind needs).
 
-  Windows x64 builds cairn_sim.dll. On Linux (libcairn_sim.so) and macOS (libcairn_sim.dylib) the same command works
-  from PowerShell 7 with the native toolchain; nothing in the crate is Windows-only.
+  Windows x64 builds cairn_sim.dll. Releases take the Linux and macOS libraries from the fork's CI instead
+  (tools\fetch-cairn-sim.ps1: glibc 2.28, universal dylib, load-checked; docs\NATIVE-PLATFORMS.md). This command
+  still works from PowerShell 7 on Linux (libcairn_sim.so, linked against that machine's glibc) and on macOS
+  (libcairn_sim.dylib, arm64 + x86_64 joined with lipo; not run here); nothing in the crate is Windows-only.
 
 .PARAMETER EngineDir
   An existing checkout of the fork (its root, holding sts2-rs). Its HEAD is used as it is, and the lock file is
@@ -49,17 +51,28 @@ if ($dirty) { Write-Warning "$EngineDir has uncommitted changes in sts2-rs; the 
 $ws = Join-Path $EngineDir 'sts2-rs'
 $env:CAIRN_SIM_COMMIT = $commit
 # Windows PowerShell turns a native command's stderr (cargo's progress lines) into errors under 'Stop'.
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $ws 'target' }
+if ($IsLinux) { $rid = 'linux-x64'; $file = 'libcairn_sim.so' }
+elseif ($IsMacOS) { $rid = 'osx-universal'; $file = 'libcairn_sim.dylib' }
+else { $rid = 'win-x64'; $file = 'cairn_sim.dll' }
+# macOS: both architectures, joined with lipo below (the game may run natively on Apple Silicon or under Rosetta).
+$triples = if ($IsMacOS) { @('aarch64-apple-darwin', 'x86_64-apple-darwin') } else { @('') }
 $ErrorActionPreference = 'Continue'
-cargo build --manifest-path (Join-Path $ws 'Cargo.toml') -p cairn-sim --lib --profile pyext 2>&1 | ForEach-Object { "$_" }
-$cargoExit = $LASTEXITCODE
+$cargoExit = 0
+foreach ($t in $triples) {
+    $targetArgs = if ($t) { @('--target', $t) } else { @() }
+    cargo build --manifest-path (Join-Path $ws 'Cargo.toml') -p cairn-sim --lib --profile pyext @targetArgs 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { $cargoExit = $LASTEXITCODE; break }
+}
 $ErrorActionPreference = 'Stop'
 if ($cargoExit -ne 0) { throw "cargo build failed ($cargoExit)" }
 
-if ($IsLinux) { $rid = 'linux-x64'; $file = 'libcairn_sim.so' }
-elseif ($IsMacOS) { $rid = 'osx-arm64'; $file = 'libcairn_sim.dylib' }
-else { $rid = 'win-x64'; $file = 'cairn_sim.dll' }
-$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $ws 'target' }
 $built = Join-Path $target "pyext\$file"
+if ($IsMacOS) {
+    New-Item -ItemType Directory -Force (Split-Path $built) | Out-Null
+    lipo -create -output $built @($triples | ForEach-Object { Join-Path $target "$_/pyext/$file" })
+    if ($LASTEXITCODE -ne 0) { throw 'lipo failed' }
+}
 $out = Join-Path $root "native\$rid"
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item -LiteralPath $built -Destination $out -Force

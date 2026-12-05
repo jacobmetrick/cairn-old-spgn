@@ -326,7 +326,7 @@ internal static class RunSetup
     /// <para>Each player's unlocks are the replay's (<see cref="RunUnlocks"/>), not the save's: they decide what can
     /// be offered, so they must be the recorded run's, whoever wrote the save.</para>
     /// </summary>
-    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, IEnumerable<Spgn.ChoiceRecord> choicesBefore, Spgn.RunCounters counters)
+    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, Spgn.RunCounters counters)
     {
         var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
         if (!read.Success || read.SaveData is not { } save)
@@ -345,7 +345,7 @@ internal static class RunSetup
             ? new ReplayHostService(plan.LocalPlayerId)
             : new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
         SavedRun.SetUp(state, save, service, disableCombatStateSync: plan.IsCoop);
-        FastForwardChoiceIds(state, choicesBefore, plan.IsCoop);
+        FastForwardChoiceIds(state, counters.NextChoiceIds, plan.IsCoop);
         FastForwardRunCounters(state, counters, plan.IsCoop);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
@@ -356,22 +356,22 @@ internal static class RunSetup
     /// A save doesn't hold the player-choice IDs (<c>PlayerChoiceSynchronizer</c>: per player slot, one past the last
     /// ID reserved), so a loaded run starts them at 0 while the recording's run had gone on counting. They are part of
     /// the state checksum (<c>NetFullCombatState.nextChoiceIds</c>): on N5WQALPVD6BR, started from a floor-2 save,
-    /// they were the only difference, and every checksum after the load differed. Set them from the tape's choices
-    /// before the start record. The game's own reload would reset them too; this matches the recording, not a reload.
+    /// they were the only difference, and every checksum after the load differed. Set them as the recording had them
+    /// (<see cref="Spgn.RunCounters"/>: counted since the last resume, with the IDs of choices the game settled itself).
     /// </summary>
-    private static void FastForwardChoiceIds(RunState state, IEnumerable<Spgn.ChoiceRecord> choicesBefore, bool coop)
+    private static void FastForwardChoiceIds(RunState state, IReadOnlyDictionary<ulong, uint> nextByOwner, bool coop)
     {
         var next = new List<uint>();
-        foreach (var c in choicesBefore)
+        foreach (var (owner, id) in nextByOwner)
         {
             int slot = 0;
             if (coop)
             {
-                if (state.GetPlayer(c.Owner) is not { } player) continue;
+                if (state.GetPlayer(owner) is not { } player) continue;
                 slot = state.GetPlayerSlotIndex(player);
             }
             while (next.Count <= slot) next.Add(0);
-            next[slot] = Math.Max(next[slot], c.ChoiceId + 1);
+            next[slot] = Math.Max(next[slot], id);
         }
         if (next.Count > 0) RunManager.Instance.PlayerChoiceSynchronizer.FastForwardChoiceIds(next);
     }

@@ -2,39 +2,76 @@ namespace Spgn;
 
 /// <summary>
 /// The game's run-wide ID counters a save does not hold, as they stood before a tape record: the next game action ID
-/// (<c>ActionQueueSet</c>), the next hook action ID (<c>ActionQueueSynchronizer</c>) and each player's next reward set
-/// ID (<c>RewardsSetSynchronizer</c>). All three are in the state checksum (<c>NetFullCombatState</c>:
-/// <c>lastExecutedActionId</c>, <c>lastExecutedHookId</c>, <c>nextRewardIds</c>), so a replay started from a save
-/// must set them as the recording had them, or every checksum after the load differs.
+/// (<c>ActionQueueSet</c>), the next hook action ID (<c>ActionQueueSynchronizer</c>), each player's next reward set
+/// ID (<c>RewardsSetSynchronizer</c>) and each player's next choice ID (<c>PlayerChoiceSynchronizer</c>). All four are
+/// in the state checksum (<c>NetFullCombatState</c>: <c>lastExecutedActionId</c>, <c>lastExecutedHookId</c>,
+/// <c>nextRewardIds</c>, <c>nextChoiceIds</c>), so a replay started from a save must set them as the recording had
+/// them, or every checksum after the load differs.
+/// <para>
+/// A resumed session starts them all again at 0: the game makes new synchronizers whenever it sets up a run
+/// (<c>RunManager.InitializeShared</c>, v0.114.0 <c>Runs/RunManager.cs</c>), a loaded save included. So they are
+/// counted from the last <see cref="SessionRecord"/> before the record (ER0ZY92QYFGU, resumed at record 1021, started
+/// from a save at record 1228).
+/// </para>
 /// <para>
 /// A tape with the game's IDs (spgn-recorder: <see cref="ActionRecord.GameActionId"/>, <see cref="AuxRecord.HookId"/>)
 /// gives them directly. Otherwise they are counted from the records, as the game assigns them:
 /// </para>
 /// <list type="bullet">
-/// <item>Action IDs: one per enqueued action (<c>ActionQueueSet.GetAndIncrementActionId</c>), so one per action record,
-/// one per <c>hook_action</c> and one per <c>action_resumed</c> (a resume after a player choice takes a new ID).</item>
+/// <item>Action IDs: one per enqueued action (<c>ActionQueueSet.GetAndIncrementActionId</c>), so one per action record
+/// and one per <c>hook_action</c>; and one per resume after a player choice made inside an action
+/// (<c>ActionQueueSet.ResumeActionWithoutSynchronizing</c>, through <c>GameActionPlayerChoiceContext</c>). A tape with
+/// <c>action_resumed</c> records names those resumes. One without them (Spirebird, older spgn-recorder tapes) gets one
+/// per choice made in combat: a card play's or a potion's pick, a turn-start hook's pick. Choices outside combat
+/// (events, rewards, rest sites) are made outside any action and take none.</item>
+/// <item>Choice IDs: one past the highest recorded. The game also reserves an ID for a choice it settles by itself
+/// (<c>CardSelectCmd.FromHand</c> with no more cards than must be picked), which no tape records: a gap in the IDs. Such
+/// a choice is made inside a card play, so a gap is placed in the combat between its neighbours (the one open at the
+/// earlier choice, else the first that starts before the later one) and takes an action ID too; with no combat
+/// between them it is placed right after the earlier choice.</item>
 /// <item>Hook IDs: one per <c>hook_action</c>.</item>
 /// <item>Reward set IDs: one per <c>RewardsSetSynchronizer.BeginRewardsSet</c>, per player. A set shows on a tape as
 /// one or more reward claims in a room with no boundary or aux record between them (a combat's rewards, an event's
 /// rewards), or as a treasure room's <c>treasure_relic</c>.</item>
 /// </list>
-/// Checked on N5WQALPVD6BR (Spirebird-format records, single player): the counts match the game's checksum dumps at
-/// every one of 225 dumped checksums.
+/// Checked against the game's checksum dumps of full in-game replays (v0.114.0): N5WQALPVD6BR (225 dumps),
+/// 29DK4U7SKR7L (436 action IDs) and ER0ZY92QYFGU (909), every one equal outside the stretch between a game-settled
+/// choice and the next recorded one, where the gap's exact place is not known.
 /// </summary>
-public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDictionary<ulong, int> NextRewardIds)
+public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDictionary<ulong, int> NextRewardIds,
+    IReadOnlyDictionary<ulong, uint> NextChoiceIds)
 {
     /// <summary>
-    /// The counters before record <paramref name="recordIndex"/>. Reward sets are keyed by owner net ID; a claim with
-    /// no owner (tapes without key 9) counts for owner 0, the single-player net ID's placeholder.
+    /// The counters before record <paramref name="recordIndex"/>. Reward sets and choices are keyed by owner net ID; a
+    /// record with no owner (tapes without key 9) counts for owner 0, the single-player net ID's placeholder.
     /// </summary>
     public static RunCounters Before(SpgnTape tape, int recordIndex)
     {
+        var records = tape.Records;
+        // The session the record is in: from the last resume before it to the next one.
+        int from = 0, to = records.Count;
+        for (int i = 0; i < records.Count; i++)
+        {
+            if (records[i] is not SessionRecord) continue;
+            if (records[i].Index < recordIndex) from = i + 1;
+            else { to = i; break; }
+        }
+        bool resumesRecorded = records.Any(r => r is AuxRecord { AuxType: AuxRecord.ActionResumed });
+
         uint actions = 0, hooks = 0;
         long? maxActionId = null, maxHookId = null;
         var rewards = new Dictionary<ulong, int>();
+        var choices = new Dictionary<ulong, uint>();
         var open = new HashSet<ulong>();
-        foreach (var r in tape.Records)
+        foreach (var (at, owner, id, inCombat) in ChoiceIds(records, from, to))
         {
+            if (at >= recordIndex) continue;
+            choices[owner] = Math.Max(choices.GetValueOrDefault(owner), id + 1);
+            if (inCombat && !resumesRecorded) actions++;
+        }
+        for (int i = from; i < to; i++)
+        {
+            var r = records[i];
             if (r.Index >= recordIndex) break;
             switch (r)
             {
@@ -65,7 +102,41 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
         }
         if (maxActionId is { } ma) actions = Math.Max(actions, (uint)(ma + 1));
         if (maxHookId is { } mh) hooks = Math.Max(hooks, (uint)(mh + 1));
-        return new RunCounters(actions, hooks, rewards);
+        return new RunCounters(actions, hooks, rewards, choices);
+    }
+
+    /// <summary>
+    /// Every choice ID the game reserved in records [<paramref name="from"/>, <paramref name="to"/>) of one session,
+    /// recorded or a gap, with the record index it is placed at and whether it was made in combat.
+    /// </summary>
+    private static IEnumerable<(int At, ulong Owner, uint Id, bool InCombat)> ChoiceIds(IReadOnlyList<TapeRecord> records, int from, int to)
+    {
+        // combatAt[i - from]: a combat is open at record i (from its CombatStart to before its CombatEnd).
+        var combatAt = new bool[to - from];
+        bool combat = false;
+        for (int i = from; i < to; i++)
+        {
+            if (records[i] is BoundaryRecord { Type: BoundaryType.CombatStart }) combat = true;
+            else if (records[i] is BoundaryRecord { Type: BoundaryType.CombatEnd }) combat = false;
+            combatAt[i - from] = combat;
+        }
+        var last = new Dictionary<ulong, (int Pos, long Id)>();
+        for (int i = from; i < to; i++)
+        {
+            if (records[i] is not ChoiceRecord c) continue;
+            var (prevPos, prevId) = last.TryGetValue(c.Owner, out var p) ? p : (from - 1, -1L);
+            for (long g = prevId + 1; g < c.ChoiceId; g++)
+            {
+                int place = Math.Min(prevPos + 1, i);
+                bool inCombat = prevPos >= from && combatAt[prevPos - from];
+                if (!inCombat)
+                    for (int j = prevPos + 1; j < i; j++)
+                        if (records[j] is BoundaryRecord { Type: BoundaryType.CombatStart }) { place = j; inCombat = true; break; }
+                yield return (records[place].Index, c.Owner, (uint)g, inCombat);
+            }
+            yield return (c.Index, c.Owner, c.ChoiceId, combatAt[i - from]);
+            last[c.Owner] = (i, Math.Max(prevId, c.ChoiceId));
+        }
     }
 
     private static void Add(Dictionary<ulong, int> rewards, ulong owner) =>

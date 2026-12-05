@@ -12,8 +12,7 @@ review.
 | Header keys 130 and 131 (F4) | Dropped, with no fingerprint in their place. The other Cairn header keys keep their numbers (120, 121, 132 mirror preamble keys 20, 21, 32, and every key from 24 to 255 costs the same 2 bytes in CBOR). | Spec and CDDL; Cairn Recorder main b0291de (0.4.1 and earlier tapes still have the copies) |
 | E10 and ModState (F6) | Nothing to remove: the overlap is in values, and the spec already says ModState skips the E10 duplicate. | — |
 | Mid-room state (F1, F2) | No key 33. Occasion 3 holds only the changes since the built-up state (new key 7 lists what disappeared), is on by default, and is written after any save whose mod state changed, with no size threshold (`mid-room-saves.md`). | `cairn.md` E13 part B, `schema/spgn.cddl`; Cairn Recorder 0.4.5, Cairn Playback 0.9.32 |
-
-Not decided yet: the debug patch map key (F5). Recommendation: drop it and keep no number until a real case needs it.
+| Debug patch map (F5) | Dropped. No key number is reserved for it; specify it again only if a real replay divergence needs per-method patch detail. Preamble keys 30 and 31 already name each mod build and the patches that belong to no loaded mod. | `mod-declared-data.md` §14 marked dropped |
 
 
 Sources: `spec/core.md`, `spec/extensions/cairn.md`, `schema/spgn.cddl`, `design/mod-declared-data.md` (E13 design, §10 prototypes), `design/HANDOFF-e13.md`, `design/HANDOFF-e13-stage5.md`, `design/mod-screen-choices.md`, `design/HANDOFF-e15.md`, `design/workshop-top-25.md`, `cairn-playback/docs/UNSUPPORTED-MODS.md`, `cairn-playback/src/CairnPlayback/ScreenAnswer.cs`, `ModStateReplay.cs`, `RunSetup.cs`. Recorder `main` at 22911ab (0.4.1), Playback `main` at b37277d (0.9.25).
@@ -130,7 +129,7 @@ Kind 16 is too large and sometimes redundant:
 - Recommendation (revised 2026-12-04): drop header keys 130 and 131, and add no fingerprint. Header key 3 already lists mod IDs and versions for tools that list tapes. An 8 B fingerprint, to group tapes made with identical builds, could be added later if a tool ever needs one.
 - The saving is small, about 0.3% of a 150 KB tape. Its main value is one copy instead of two.
 
-**F5. The patch map has no proper home.** It describes builds, not state. Recommendation: a debug-only preamble key 33, `record_patch_map`, never on by default. That frees kind 14 key 7 for F2.
+**F5. The patch map has no proper home.** It describes builds, not state. Recommendation at review time: a debug-only preamble key 33, `record_patch_map`, never on by default. That frees kind 14 key 7 for F2. **Decided 2026-12-04: dropped**, with no number reserved.
 
 **F6. E10 and ModState overlap, and the overlap is acceptable.** E10 holds run-setup input, which a vanilla custom run needs too. Kind 14 holds what mods saved. The only overlap is props a mod adds on modifiers present at start, and the Recorder already removes it (`SameAsE10`). The spec already states the rule: `cairn.md` E13 part B says ModState skips the E10 duplicate. Nothing should be removed from either section, because the overlap is in values, not in fields. (Corrected 2026-12-04: the first version of this note said the rule existed only in code.)
 
@@ -174,7 +173,6 @@ The checklist should also say: "route single-player picks through `PlayerChoiceS
 |---|---|---|
 | Preamble and session | 30 | inventory |
 | Preamble and session | 31 | unattributed patches |
-| Preamble and session | 33 | patch map, debug |
 | Boundary | 30 | digest |
 
 No renumbering is needed.
@@ -220,7 +218,7 @@ Renumbering the existing records is optional. For the new kind 16, follow whiche
 |---|---|---|
 | Spec home | E13 section plus a separate E15 proposal | One "Mods" section, parts A–E. The key 30–39 mod block is documented. |
 | Builds | Preamble keys 30 and 31; header keys 130 and 131 copy them | Preamble keys 30 and 31 unchanged. Header keys 130 and 131 are dropped. |
-| Patch map | Design: kind 14 key 7 | Preamble key 33, debug only |
+| Patch map | Design: kind 14 key 7 | Dropped; no number reserved |
 | ModState occasions | 1 first, 2 resume, 3 changed (full state, debug), plus the proposed key 33 | 1 first and 2 resume, both complete. 3 holds only changed entries, plus key 7 for removed pointers. Key 33 is dropped. When records are written is Recorder policy. |
 | ModState key 6 | Private, local-path and too-large values | Also lists excluded mods (`mod_state_exclude`) |
 | E10 and ModState | `SameAsE10`, in code and in the spec | Unchanged |
@@ -253,12 +251,12 @@ Size: roughly neutral to smaller.
    - State that a co-op client writes no ModState.
 3. `cairn.md` E13 part A:
    - Drop header keys 130 and 131.
-   - Preamble key 33 is the debug patch map.
+   - ~~Preamble key 33 is the debug patch map.~~ Dropped (F5).
 4. `core.md` §5.2: list Cairn kinds 13–16 as producer-scoped.
 5. `schema/spgn.cddl`:
    - kind 16 (trimmed);
    - kind 14 key 7 (removed pointers); no key 33;
-   - preamble key 33 (debug patch map);
+   - ~~preamble key 33 (debug patch map)~~ dropped (F5);
    - drop header keys 130 and 131;
    - one producer rule for kinds 13–16.
 6. Design docs:
@@ -274,7 +272,7 @@ Size: roughly neutral to smaller.
    - Occasion 3 writes only changed entries (diff against the state built up from earlier records) and the removed pointers.
    - The new default policy writes occasion 3 at mid-room saves that change the digest. This needs the `SaveManager.SaveRun` hook E15 part B planned.
 3. Kind 14 key 6: add excluded mods.
-4. Move the patch map option to preamble key 33.
+4. ~~Move the patch map option to preamble key 33.~~ Dropped (F5): nothing to build.
 5. Kind 16, when built: the trimmed keys; drop the record when a kind 2 from the same owner is synced during the screen's lifetime; RNG in the core shape.
 
 ### Playback (cairn-playback)

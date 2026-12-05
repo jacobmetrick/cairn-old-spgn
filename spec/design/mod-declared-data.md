@@ -11,7 +11,7 @@ reads part B: it refuses a tape whose mod state names a missing mod, puts back s
 
 - **Header keys 130 and 131 are gone.** The header holds no copy of preamble keys 30 and 31. Every mention of them
   below is historical.
-- **Kind 14 key 7 (the patch map) was never specified.** Its number is undecided. See
+- **The patch map (kind 14 key 7, `record_patch_map`) is dropped.** It was never specified, and kind 14 key 7 now lists the members removed since the built-up state (occasion 3). See
   [`mod-representation-review.md`](mod-representation-review.md), F5.
 - **ARAM: Mayhem's rune picks bypass `PlayerChoiceSynchronizer` in single player.** They go through it only in co-op.
   Single-player picks are E13 part E, record kind 16 ([`mod-screen-choices.md`](mod-screen-choices.md)).
@@ -232,7 +232,7 @@ live game's inventory, only when it differs from the copied preamble's.
 | 4 | map text → map text → any | *opt* Part C: declared config values, by mod ID, then by name. |
 | 5 | map text → `[uint, any]` | *opt* Part D: by mod ID, `[schema version, value]` from the mod's `SpgnModState.Capture()`. |
 | 6 | array of text | *opt* What was left out, by location only, never by value: entries dropped by the privacy rules or the size cap (section 6, section 5). |
-| 7 | map text → array | *opt*, only with `record_patch_map`, occasion 1: each patched game method → `[[owner, kind], …]` (section 14). |
+| 7 | array | *opt*, occasion 3 only: members removed since the built-up state (spec E13 part B). The patch map once planned for this key is dropped. |
 
 A ModState record is written only when at least one of keys 3–5 is non-empty. A run with no mod state has none.
 
@@ -785,7 +785,7 @@ inventory when it differs). A Codex-style `hook_lost` check is outside E13's sco
 But if the digests at run end differ from run start, Cairn SHOULD write a Fault record naming the mods whose patches
 changed, so a reader knows behaviour changed mid-run.
 
-**A full map for debugging.** With a recorder config `record_patch_map` (off by default, like checksum dumps), Cairn
+**A full map for debugging (dropped 2026-12-04, never built).** With a recorder config `record_patch_map` (off by default, like checksum dumps), Cairn
 writes the whole method → owners → kind map once, in a ModState record (occasion 1, key 7). This is for finding which
 patch makes a replay diverge, not for everyday tapes.
 
@@ -814,7 +814,7 @@ Proposed, all meaningful only on Cairn tapes (core 9.3):
 | key **30** | preamble (inventory), Session (inventory when changed), Boundary (digest) |
 | key **130** | header (inventory) |
 | key **31** / **131** | preamble / header: Harmony patch owners that belong to no loaded mod (section 14) |
-| key **7** | inside ModState (kind 14): full patch map, only with `record_patch_map` |
+| key **7** | inside ModState (kind 14): members removed since the built-up state, occasion 3 (the patch map planned here is dropped) |
 | key **7** | inside E11's preamble key 21 / header key 121 |
 
 **Checked 2026-12-03:** E12 is final on spgn-spec branch `claude/decision-timing` (`6126c66`) with keys 22–28 on

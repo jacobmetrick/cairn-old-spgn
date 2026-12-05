@@ -54,7 +54,7 @@ if (Test-Path -LiteralPath $simLib) {
     $files += 'cairn_sim.dll', 'LICENSE-spire-mentor.txt'
     Write-Host "Seek by simulation: cairn_sim.dll from engine $((Get-Content (Join-Path $PSScriptRoot 'native\win-x64\commit.txt') -ErrorAction SilentlyContinue))"
 } elseif ($RequireSim) {
-    throw "No $simLib: run tools\build-cairn-sim.ps1 first."
+    throw "No ${simLib}: run tools\build-cairn-sim.ps1 first."
 } else {
     foreach ($f in 'cairn_sim.dll', 'LICENSE-spire-mentor.txt') { Remove-Item -LiteralPath (Join-Path $package $f) -ErrorAction SilentlyContinue }
     Write-Warning "No $simLib (tools\build-cairn-sim.ps1): this package seeks by fast-forwarding only."

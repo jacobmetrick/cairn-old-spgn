@@ -48,8 +48,12 @@ if ($dirty) { Write-Warning "$EngineDir has uncommitted changes in sts2-rs; the 
 
 $ws = Join-Path $EngineDir 'sts2-rs'
 $env:CAIRN_SIM_COMMIT = $commit
-cargo build --manifest-path (Join-Path $ws 'Cargo.toml') -p cairn-sim --lib --profile pyext
-if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+# Windows PowerShell turns a native command's stderr (cargo's progress lines) into errors under 'Stop'.
+$ErrorActionPreference = 'Continue'
+cargo build --manifest-path (Join-Path $ws 'Cargo.toml') -p cairn-sim --lib --profile pyext 2>&1 | ForEach-Object { "$_" }
+$cargoExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($cargoExit -ne 0) { throw "cargo build failed ($cargoExit)" }
 
 if ($IsLinux) { $rid = 'linux-x64'; $file = 'libcairn_sim.so' }
 elseif ($IsMacOS) { $rid = 'osx-arm64'; $file = 'libcairn_sim.dylib' }
@@ -62,7 +66,7 @@ Copy-Item -LiteralPath $built -Destination $out -Force
 Set-Content -LiteralPath (Join-Path $out 'commit.txt') -Value $commit -Encoding ascii
 
 if (-not $KeepLock -and $lock.commit -ne $commit) {
-    (Get-Content -LiteralPath $lockFile) -replace '^commit=.*$', "commit=$commit" | Set-Content -LiteralPath $lockFile -Encoding utf8
+    [IO.File]::WriteAllLines($lockFile, [string[]]((Get-Content -LiteralPath $lockFile) -replace "^commit=.*$", "commit=$commit"))
     Write-Host "native\cairn-sim.lock now pins $commit"
 }
 Write-Host "Built: $(Join-Path $out $file) (engine $commit)"

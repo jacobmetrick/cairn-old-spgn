@@ -85,7 +85,7 @@ artifact needs the workflow re-run (push a `cairn/*` branch at that commit, or `
   floor 6 of `tests/fixtures/first-floors.jsonl` (v0.114.0); passes when both return 0 and the seek returns a save.
 - `dotnet/`: a .NET 9 console program that loads the library as SimSeek.cs does (a `DllImport` resolver calling
   `NativeLibrary.TryLoad` on the full path, then `cairn_sim_call` / `cairn_sim_free` through `DllImport`) and makes the
-  same two calls. Also run on Windows against `cairn_sim.dll` (engine 9270f4e): both calls returned 0.
+  same two calls. Also run on Windows against `cairn_sim.dll` (engines 9270f4e and 1d327fc): both calls returned 0.
 
 Results for engine 1d327fc (run 47511884722, 2026-12-05), all passing:
 

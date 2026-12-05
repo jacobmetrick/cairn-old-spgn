@@ -8,7 +8,15 @@
   toolchain in rust-toolchain.toml). The profile is the fork's "pyext" (release with thin LTO, panic = "unwind", which
   the library's catch_unwind needs).
 
-  Windows x64 builds cairn_sim.dll. Releases take the Linux and macOS libraries from the fork's CI instead
+  Windows x64 links the C runtime statically (-C target-feature=+crt-static, for an explicit --target
+  x86_64-pc-windows-msvc), so cairn_sim.dll imports only system DLLs (KERNEL32, ntdll, bcryptprimitives,
+  api-ms-win-core-synch) and loads on a PC without the Visual C++ redistributable, which the game does not ship.
+  The flag is set for this build only (CARGO_ENCODED_RUSTFLAGS); with an explicit --target it reaches neither build
+  scripts nor proc macros, and the output lands in target\x86_64-pc-windows-msvc\pyext, apart from the workspace's
+  own builds (the sts2-py Python module keeps the dynamic runtime). The fork's CI builds the same DLL
+  (cairn-sim-<commit>-win-x64), which tools\fetch-cairn-sim.ps1 fetches; either works for a release.
+
+  Windows x64 builds cairn_sim.dll. Releases may take it, and take the Linux and macOS libraries, from the fork's CI
   (tools\fetch-cairn-sim.ps1: glibc 2.28, universal dylib, load-checked; docs\NATIVE-PLATFORMS.md). This command
   still works from PowerShell 7 on Linux (libcairn_sim.so, linked against that machine's glibc) and on macOS
   (libcairn_sim.dylib, arm64 + x86_64 joined with lipo; not run here); nothing in the crate is Windows-only.
@@ -56,7 +64,10 @@ if ($IsLinux) { $rid = 'linux-x64'; $file = 'libcairn_sim.so' }
 elseif ($IsMacOS) { $rid = 'osx-universal'; $file = 'libcairn_sim.dylib' }
 else { $rid = 'win-x64'; $file = 'cairn_sim.dll' }
 # macOS: both architectures, joined with lipo below (the game may run natively on Apple Silicon or under Rosetta).
-$triples = if ($IsMacOS) { @('aarch64-apple-darwin', 'x86_64-apple-darwin') } else { @('') }
+$triples = if ($IsMacOS) { @('aarch64-apple-darwin', 'x86_64-apple-darwin') } elseif ($IsLinux) { @('') } else { @('x86_64-pc-windows-msvc') }
+# Windows: the static C runtime (no VCRUNTIME140.dll or api-ms-win-crt-* imports). Replaces any RUSTFLAGS for this build.
+$savedFlags = $env:CARGO_ENCODED_RUSTFLAGS
+if (-not ($IsLinux -or $IsMacOS)) { $env:CARGO_ENCODED_RUSTFLAGS = "-C$([char]0x1f)target-feature=+crt-static" }
 $ErrorActionPreference = 'Continue'
 $cargoExit = 0
 foreach ($t in $triples) {
@@ -65,9 +76,10 @@ foreach ($t in $triples) {
     if ($LASTEXITCODE -ne 0) { $cargoExit = $LASTEXITCODE; break }
 }
 $ErrorActionPreference = 'Stop'
+$env:CARGO_ENCODED_RUSTFLAGS = $savedFlags
 if ($cargoExit -ne 0) { throw "cargo build failed ($cargoExit)" }
 
-$built = Join-Path $target "pyext\$file"
+$built = if ($IsLinux -or $IsMacOS) { Join-Path $target "pyext\$file" } else { Join-Path $target "x86_64-pc-windows-msvc\pyext\$file" }
 if ($IsMacOS) {
     New-Item -ItemType Directory -Force (Split-Path $built) | Out-Null
     lipo -create -output $built @($triples | ForEach-Object { Join-Path $target "$_/pyext/$file" })

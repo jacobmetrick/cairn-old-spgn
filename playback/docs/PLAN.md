@@ -323,7 +323,14 @@ translated into a Cairn tape in memory (`CodexCoopTape`) and replayed by the exi
 
 Asked for: seek by simulating the run in Spire Mentor's Rust engine up to the target, handing the state to the game
 as a save, and replaying from there. Tapes stay small (no stored room saves). This section covers the Playback side;
-the simulator side is mentor-accuracy's `seek.py`.
+the simulator side was first mentor-accuracy's `seek.py` (Python).
+
+**Since 0.9.34 (2026-12-05)** the simulator side ships inside the mod: `cairn-sim`, a Rust crate in the
+jacobmetrick/spire-mentor fork (`cairn/modifiers`), replaces `tape_replay.py`, `save_export.py` and `seek.py` (all
+deleted from mentor-accuracy). Playback writes the engine's input rows itself (`TapeRows.cs`) and calls the native
+library (`cairn_sim.dll`, `.so`, `.dylib`) in-process; the same crate's `cairn-sim seek` CLI serves mentor-accuracy and
+sts2-envs (`check -SimSeek FLOOR`). See README "Fast-forward to floor" and mentor-accuracy `RUST-DRIVER.md`. The text
+below describes the start-file design, which still holds.
 
 ### What a start is (built)
 

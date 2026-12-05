@@ -104,8 +104,9 @@ internal sealed class ReplayController
     /// <param name="check">Unattended check (<see cref="BulkCheck"/>): fast-forward to the end, stop when stuck.</param>
     /// <param name="start">Start from this save at this record instead of the beginning of the run (<see cref="StartPoint"/>).</param>
     /// <param name="replayAnyway">Replay a tape that needs a mod this game has not loaded (<see cref="ModBuildRefusedException"/>).</param>
+    /// <param name="simSeekFloor">A check only (<see cref="BulkCheck.SimSeekArgument"/>): start from the engine's save at this floor.</param>
     public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null, bool check = false,
-        StartPoint? start = null, bool replayAnyway = false)
+        StartPoint? start = null, bool replayAnyway = false, int? simSeekFloor = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         ReplayScript script;
@@ -115,7 +116,7 @@ internal sealed class ReplayController
         // Seek by simulation: let the engine make a save at the target floor. Any refusal or failure falls back to
         // fast-forwarding from the start, so everything that can fail happens here, before the run is set up.
         string? simNote = null;
-        if (tape != null && start == null && !check && seekFloor is int simFloor && simFloor > 1)
+        if (tape != null && start == null && (check ? simSeekFloor : seekFloor) is int simFloor && simFloor > 1)
         {
             var (simStart, why) = await SimSeek.TryAsync(tape, tapePath, simFloor);
             if (simStart != null)
@@ -154,6 +155,7 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        controller.SimNote = simNote;
         if (simNote != null) controller.Log.Line(simNote);
         if (replayAnyway) controller.Log.Line("Warning: replaying anyway, without a mod the tape needs. Its entries on the tape are skipped where they cannot be applied.");
         foreach (var f in modFindings) controller.Log.Line((f.Severity == ModBuildSeverity.Note ? "Note: " : "Warning: ") + f.Text);
@@ -214,6 +216,9 @@ internal sealed class ReplayController
         }
         return controller;
     }
+
+    /// <summary>What seek by simulation did for this replay (used or why not), or null when it wasn't asked for.</summary>
+    public string? SimNote { get; private set; }
 
     /// <summary>The run the last replay started, which outlives the replay once the player takes over or it hands off.</summary>
     private static WeakReference<RunState>? ReplayRun;

@@ -26,6 +26,13 @@ public sealed class RunParamsInfo
     /// "character cards" modifier cannot be set up without the character it names.
     /// </summary>
     public List<ModifierPropsInfo?> ModifierProps { get; init; } = new();
+    /// <summary>
+    /// The run's start time in Unix seconds, as the game keeps it (<c>RunManager._startTime</c>, the run save's and the
+    /// run-history file's <c>start_time</c>; the history file is named <c>&lt;start_time&gt;.run</c>). A continued save
+    /// keeps the original run's value. Written as key 9, an extension of this recorder (spgn-spec E16); null when it
+    /// cannot be read.
+    /// </summary>
+    public long? StartTime { get; init; }
 
     public CMap ToCbor()
     {
@@ -41,6 +48,7 @@ public sealed class RunParamsInfo
         map.AddIf(7, IsCustom);
         if (ModifierProps.Any(p => p is { IsEmpty: false }))
             map.Add(8, Modifiers.Select((_, i) => i < ModifierProps.Count && ModifierProps[i] is { IsEmpty: false } p ? p.ToCbor() : null).ToList());
+        map.AddIf(9, StartTime);
         return map;
     }
 
@@ -57,6 +65,7 @@ public sealed class RunParamsInfo
             IsCustom = raw.Bool(7),
             ModifierProps = TapeModifierProps.ReadList(raw.List(8), raw.Strings(4).Count)
                 .Select(p => p == null ? null : ModifierPropsInfo.From(p)).ToList(),
+            StartTime = raw.Long(9),
         };
 }
 
@@ -259,7 +268,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.4.5";
+    public const string Version = "0.4.6";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).

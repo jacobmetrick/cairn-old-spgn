@@ -78,6 +78,7 @@ internal static class GameFacts
 #else
                 IsCustom = state.IsCustomGame,
 #endif
+                StartTime = RunStartTime(),
             },
             ModelIdHash = ModelIdSerializationCache.Hash,
             StartUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
@@ -92,6 +93,21 @@ internal static class GameFacts
             ModInventory = inventory,
             UnattributedPatches = unattributed,
         };
+    }
+
+    /// <summary>
+    /// E16: the run's start time, <c>RunManager._startTime</c> (private in v0.111.0 and v0.114.0). The game sets it in
+    /// <c>InitializeShared</c> before <c>RunStarted</c>: the current time for a new run, the save's <c>start_time</c>
+    /// for a continued one. It names the run-history file. Null when it cannot be read or is not set.
+    /// </summary>
+    public static long? RunStartTime()
+    {
+        try { return Traverse.Create(RunManager.Instance).Field("_startTime").GetValue() is long t && t > 0 ? t : null; }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the run's start time (left out): {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>

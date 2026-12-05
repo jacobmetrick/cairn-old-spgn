@@ -224,6 +224,16 @@ character whose cards it adds (`CharacterModel`; the game throws without it), an
 run-history file had it. Confirmed from the v0.114.0 game code: `CharacterCards` is the only modifier with a saved
 property. Specified as spgn-spec E10; tested (`ModifierPropsTests`), not yet recorded in a played custom run.
 
+**Extension (0.4.6):** run params key 9 = the run's start time, Unix seconds (spgn-spec E16): the game's
+`RunManager._startTime`, which the run save and the run-history file write as `start_time` and which names the history
+file `saves/history/<start_time>.run`. Left out when it cannot be read. **Why:** a tape recorded from a continued save
+starts at a later floor, and a replayer that simulates the earlier floors needs that run's history file; without the
+start time it can only guess among runs with the same seed. **Confirmed** from the v0.111.0 and v0.114.0 game code:
+`InitializeShared` sets the field before `RunStarted` (where recording starts), to the current time for a new run and
+to the save's `start_time` for a continued one, so a resume keeps the original run's value; `RunHistorySaveManager`
+names the file from `RunHistory.StartTime`, copied from the save. Cost: 6 bytes (key byte, then a 5-byte uint) in the
+preamble and 6 in the header, 12 per tape. Tested (`StartTimeTests`); **not yet checked in a played run.**
+
 ## Decision timing (extension, spgn-spec E12)
 
 From 0.3.0 every record says when it was written, and the local player's decisions say how long the game had waited

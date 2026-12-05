@@ -115,6 +115,7 @@ public sealed class ReplayScript
         ShopBuyRecord sb => sb.Owner,
         RestOptionRecord ro => ro.Owner,
         NetMessageRecord m => m.Sender,
+        ModChoiceRecord mc => mc.Owner,
         _ => null,
     };
 
@@ -479,6 +480,9 @@ public sealed class ReplayScript
         // ConsoleCmdGameAction ran it: then that action record is the input. Other commands touch only the
         // recording machine (progress, settings, UI) and must not be replayed.
         ConsoleCommandRecord { ChangesRun: true, GameActionId: null } => StepRole.Input,
+        // A pick on a mod's own screen (E13 part E) is an input the replayer gives the screen; one that did not complete
+        // (cancelled, faulted, no task) is information.
+        ModChoiceRecord { Completed: true } => StepRole.Input,
         _ => StepRole.Info,
     };
 }

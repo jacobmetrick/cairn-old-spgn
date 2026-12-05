@@ -351,6 +351,7 @@ internal sealed class ReplayController
         Stop($"you took over ({move}); the run is yours (it is not saved)");
         // The run is the player's now: the replay controls go.
         ReplayOverlay.Hide();
+        HandOffRunTime.Apply(Tape, last, Log.Line);
         PlaybackStatus.RaiseHandedOff(TapePath, last, "the player took over");
     }
 
@@ -713,6 +714,14 @@ internal sealed class ReplayController
             }
             Cursor++;
             Changed?.Invoke();
+            // --cairn-check-takeover: Take over headless, through the same path as the button and the player's move.
+            if (CheckMode && CanTakeOver && BulkCheck.TakeOverAfter is int after && LastPerformedRecordIndex >= after)
+            {
+                HandedOffInCheck = true;
+                TakeOver();
+                HandOffToPlayer("a check's --cairn-check-takeover");
+                break;
+            }
         }
         if (!_stopped)
         {
@@ -744,6 +753,7 @@ internal sealed class ReplayController
             {
                 HandedOffInCheck = CheckMode;
                 if (!CheckMode) ReplayOverlay.Hide();
+                HandOffRunTime.Apply(Tape, LastPerformedRecordIndex, Log.Line);
                 PlaybackStatus.RaiseHandedOff(TapePath, LastPerformedRecordIndex, "the in-progress tape ended at its resume point");
             }
             ReportToCheck();

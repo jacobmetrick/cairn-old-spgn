@@ -51,6 +51,18 @@ internal static class BulkCheck
         .Select(a => int.TryParse(a[(SimSeekArgument.Length + 1)..], out int f) ? f : (int?)null)
         .FirstOrDefault(f => f != null);
 
+    /// <summary>
+    /// Opt-in with <c>--cairn-check-takeover=RECORD</c>: a single-player replay is taken over (as the overlay's Take over
+    /// button and the player's next move do) once it has performed tape record RECORD or a later one. The run then
+    /// stays alive as with <see cref="HandOff"/>. Lets Take over, the run timer it sets and a recorder's branch be
+    /// tested headless.
+    /// </summary>
+    public const string TakeOverArgument = "--cairn-check-takeover";
+    public static int? TakeOverAfter => OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())
+        .Where(a => a.StartsWith(TakeOverArgument + "=", StringComparison.Ordinal))
+        .Select(a => int.TryParse(a[(TakeOverArgument.Length + 1)..], out int r) ? r : (int?)null)
+        .FirstOrDefault(r => r != null);
+
     /// <summary>The paths given after <see cref="Argument"/>, or null when the game was not started to check tapes.</summary>
     private static string? RequestedPaths()
     {
@@ -175,7 +187,8 @@ internal static class BulkCheck
     public static void ReplayEnded(ReplayController c)
     {
         if (_queue == null) return;
-        string result = c.Finished ? (c.Divergences.Count == 0 ? "clean" : $"{c.Divergences.Count}-divergences") : "stuck";
+        string result = c.Divergences.Count > 0 ? $"{c.Divergences.Count}-divergences" : c.Finished ? "clean" : c.HandedOffInCheck ? "taken-over" : "stuck";
+        if (c.HandedOffInCheck && !c.Finished && c.Divergences.Count == 0) _clean++;
         if (c.Finished && c.Divergences.Count == 0) _clean++;
         string detail = c.Divergences.Count > 0 ? c.Divergences[0].ToString() : c.Finished ? "" : c.Status;
         if (c.HandedOffInCheck) detail = ("handed off; " + detail).TrimEnd(' ', ';');

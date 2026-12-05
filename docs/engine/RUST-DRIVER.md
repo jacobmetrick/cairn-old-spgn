@@ -100,7 +100,8 @@ void    cairn_sim_free(uint8_t *resp, size_t resp_len);
   rows), `seek` (rows + target record (+ run history) -> start file JSON, or a refusal).
 - Return 0 with a response, 1 with `{"error": ...}` (refusal or divergence), 2 for a caught panic. Every call is in
   `catch_unwind`; the release profile keeps `panic = "unwind"`.
-- Playback decodes the tape with its own `TapeDecoding` (the code tape-convert links), writes the same rows, and
+- Playback decodes the tape with its own `TapeDecoding` (the code tape-convert links) and writes the rows with its
+  `TapeRows.cs`, the one row writer: tape-convert compiles that file too (since Playback 0.9.42), so fix rows there. It
   makes one call per seek.
 
 ## 5. Status (2026-12-05, fork branch `cairn/seek-ship`)

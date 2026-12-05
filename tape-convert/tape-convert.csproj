@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Converts SPGN tapes to JSONL for replay.py. The tape reader and the payload decoder are compiled
-    from cairn-recorder and cairn-playback by path (read-only). Game assemblies are referenced from the
-    local install and never copied here (Private=false); Program.cs loads them from the game folder.
+    from cairn-recorder and cairn-playback by path (read-only). The JSONL rows are written by Playback's TapeRows.cs,
+    the one row writer (the mod's seek by simulation uses it too): fix rows there, not here. Game assemblies are
+    referenced from the local install and never copied here (Private=false); Program.cs loads them from the game folder.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -14,11 +15,14 @@
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
     <DevRoot>$(MSBuildThisFileDirectory)../../</DevRoot>
+    <!-- Another Playback checkout (a worktree) can be compiled against with -p:PlaybackRoot=PATH/. -->
+    <PlaybackRoot Condition="'$(PlaybackRoot)' == ''">$(DevRoot)cairn-playback/</PlaybackRoot>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$(DevRoot)cairn-playback/src/Spgn/Spgn.csproj" />
-    <Compile Include="$(DevRoot)cairn-playback/src/CairnPlayback/TapeDecoding.cs" Link="CairnPlayback/TapeDecoding.cs" />
-    <Compile Include="$(DevRoot)cairn-playback/src/CairnPlayback/JournalDecoding.cs" Link="CairnPlayback/JournalDecoding.cs" />
+    <ProjectReference Include="$(PlaybackRoot)src/Spgn/Spgn.csproj" />
+    <Compile Include="$(PlaybackRoot)src/CairnPlayback/TapeDecoding.cs" Link="CairnPlayback/TapeDecoding.cs" />
+    <Compile Include="$(PlaybackRoot)src/CairnPlayback/JournalDecoding.cs" Link="CairnPlayback/JournalDecoding.cs" />
+    <Compile Include="$(PlaybackRoot)src/CairnPlayback/TapeRows.cs" Link="CairnPlayback/TapeRows.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="sts2"><HintPath>$(GameDataPath)/sts2.dll</HintPath><Private>false</Private></Reference>

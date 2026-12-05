@@ -1,0 +1,297 @@
+using System.Collections;
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Reflection;
+using System.Text;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using Spgn;
+
+namespace CairnPlayback;
+
+/// <summary>
+/// Measurement prototype for rewind (docs/UNDO-VIA-SIMULATOR.md §8), off unless the game is started with
+/// <c>--cairn-measure-undo</c> (or that line is in <c>cairn-playback/undo-measure.txt</c>). It changes nothing in a replay except what the flags below ask for, and writes one TSV per
+/// launch to <c>cairn-playback/checks/undo-measure-TIME.tsv</c>:
+/// <list type="bullet">
+/// <item><c>load</c>: time to load a start save (<see cref="RunSetup.StartFromSave"/>, no profile writes).</item>
+/// <item><c>step</c>: every step with microseconds since the replay began (or since its save started loading).</item>
+/// <item><c>room</c>: at each room entry, <c>RunManager.ToSave(null)</c>: time, JSON bytes, gzip and Brotli bytes, and the
+/// managed heap.</item>
+/// <item>With <c>--cairn-measure-undo-memento</c>: before each decision in combat, an in-memory copy of the model graph
+/// (<see cref="Memento"/>); then the copy taken before the previous decision, and the one before the fight's first
+/// decision, are written back, the state checksum compared with the one taken with that copy, and the live state
+/// written back again (<c>snap</c> and <c>trial</c> lines). Copies are kept until the replay ends, to see the memory a
+/// copy per decision costs.</item>
+/// <item>With <c>--cairn-measure-undo-room</c>: a replay from a start file ends at the next room entry, so each room
+/// save is checked over its own room only.</item>
+/// </list>
+/// The copy is written for this measurement after reading UndoAndRedo's description of its in-place memento
+/// (luojiesi/SLS2Mods, no license: idea only, no code taken).
+/// </summary>
+internal static class UndoMeasure
+{
+    // The switches, from the command line or, one per line, from cairn-playback/undo-measure.txt in the user folder.
+    private static readonly string[] Args = OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).Concat(FileArgs()).ToArray();
+    private static IEnumerable<string> FileArgs()
+    {
+        try
+        {
+            string f = Path.Combine(TapeBrowser.WorkDir, "undo-measure.txt");
+            return File.Exists(f) ? File.ReadAllLines(f).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray() : Array.Empty<string>();
+        }
+        catch (Exception) { return Array.Empty<string>(); }
+    }
+    public static readonly bool Enabled = Args.Contains("--cairn-measure-undo");
+    public static readonly bool MementoOn = Enabled && Args.Contains("--cairn-measure-undo-memento");
+    public static readonly bool StopAtNextRoom = Enabled && Args.Contains("--cairn-measure-undo-room");
+
+    private static string? _file;
+    private static string _label = "";
+    private static long _originTicks;
+    private static int _roomEnters;
+    private static readonly List<Memento> Held = new();
+    private static Memento? _prev, _fightFirst, _prevFightFirst;
+    private static bool _wasInCombat;
+
+    private static void Write(string kind, params object?[] cols)
+    {
+        if (_file == null)
+        {
+            string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
+            Directory.CreateDirectory(dir);
+            _file = Path.Combine(dir, $"undo-measure-{DateTime.Now:yyyyMMdd-HHmmss}.tsv");
+        }
+        File.AppendAllText(_file, kind + "\t" + _label + "\t" + string.Join("\t", cols) + "\n");
+    }
+
+    private static double MsSince(long ticks) => (Stopwatch.GetTimestamp() - ticks) * 1000.0 / Stopwatch.Frequency;
+
+    public static void BeginReplay(string tapePath, int? startRecord)
+    {
+        if (!Enabled) return;
+        _label = Path.GetFileName(tapePath) + (startRecord is int r ? $"@{r}" : "");
+        _originTicks = Stopwatch.GetTimestamp();
+        _roomEnters = 0;
+        Held.Clear();
+        _prev = _fightFirst = _prevFightFirst = null;
+        _wasInCombat = false;
+    }
+
+    private static long _loadTicks;
+    public static void LoadStarted() { if (Enabled) _loadTicks = _originTicks = Stopwatch.GetTimestamp(); }
+    public static void LoadDone(int saveChars) { if (Enabled) Write("load", $"{MsSince(_loadTicks):F1}", saveChars); }
+
+    /// <summary>True when the replay should end before this step (a start-file replay reaching its second room entry).</summary>
+    public static bool ShouldStop(ReplayStep step, bool fromStart) =>
+        StopAtNextRoom && fromStart && step.Record is BoundaryRecord { Type: BoundaryType.RoomEnter } && _roomEnters >= 1;
+
+    public static void BeforeStep(ReplayStep step)
+    {
+        if (!Enabled) return;
+        bool inCombat = CombatManager.Instance.IsInProgress;
+        Write("step", step.Number, step.Record.Index, step.Role, step.IsDecision ? 1 : 0, inCombat ? 1 : 0, $"{MsSince(_originTicks):F1}");
+        if (!MementoOn) return;
+        if (!inCombat) { if (_wasInCombat) { _prevFightFirst = _fightFirst ?? _prevFightFirst; _fightFirst = null; _prev = null; } _wasInCombat = false; return; }
+        _wasInCombat = true;
+        if (!step.IsDecision) return;
+        try { MementoTrials(step); }
+        catch (Exception ex) { Write("error", step.Record.Index, ex.GetType().Name, ex.Message.Replace('\t', ' ').Replace('\n', ' ')); }
+    }
+
+    private static uint Checksum()
+    {
+        var rm = RunManager.Instance;
+        var state = NetFullCombatState.FromRun(rm.DebugOnlyGetState()!, null);
+        return rm.ChecksumTracker.GenerateChecksum(state);
+    }
+
+    private static void MementoTrials(ReplayStep step)
+    {
+        uint live = Checksum();
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        long t0 = Stopwatch.GetTimestamp();
+        var now = Memento.Capture(Memento.Roots(), live);
+        double captureMs = MsSince(t0);
+        long alloc = GC.GetAllocatedBytesForCurrentThread() - a0;
+        Write("snap", step.Record.Index, now.Objects, now.Arrays, $"{captureMs:F2}", alloc, now.EstimatedBytes);
+        void Trial(string kind, Memento? target)
+        {
+            if (target == null) return;
+            long r0 = Stopwatch.GetTimestamp();
+            int errors = target.Restore();
+            double restoreMs = MsSince(r0);
+            uint got = Checksum();
+            int backErrors = now.Restore();
+            uint back = Checksum();
+            Write("trial", step.Record.Index, kind, target.Record, $"{restoreMs:F2}", errors, got == target.Checksum ? 1 : 0,
+                backErrors, back == live ? 1 : 0);
+        }
+        now.Record = step.Record.Index;
+        Trial("prev", _prev);
+        if (_fightFirst != null && _fightFirst != _prev) Trial("fight", _fightFirst);
+        if (_fightFirst == null) Trial("prevfight", _prevFightFirst);
+        _fightFirst ??= now;
+        _prev = now;
+        Held.Add(now);
+    }
+
+    public static void OnRoomEntered()
+    {
+        if (!Enabled) return;
+        _roomEnters++;
+        try
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            var save = RunManager.Instance.ToSave(null);
+            string json = SaveManager.ToJson(save);
+            double ms = MsSince(t0);
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            Write("room", RunManager.Instance.DebugOnlyGetState()?.TotalFloor, $"{ms:F1}", bytes.Length, Compressed(bytes, false),
+                Compressed(bytes, true), GC.GetTotalMemory(false), Held.Count, Held.Sum(m => m.EstimatedBytes));
+        }
+        catch (Exception ex) { Write("error", "room", ex.GetType().Name, ex.Message.Replace('\t', ' ').Replace('\n', ' ')); }
+    }
+
+    public static void EndReplay(string status)
+    {
+        if (!Enabled) return;
+        Write("end", status.Replace('\t', ' '), $"{MsSince(_originTicks):F1}", GC.GetTotalMemory(false), Held.Count, Held.Sum(m => m.EstimatedBytes));
+        Held.Clear();
+        _prev = _fightFirst = _prevFightFirst = null;
+    }
+
+    private static int Compressed(byte[] data, bool brotli)
+    {
+        using var ms = new MemoryStream();
+        using (Stream z = brotli ? new BrotliStream(ms, CompressionLevel.SmallestSize, leaveOpen: true) : new GZipStream(ms, CompressionLevel.SmallestSize, leaveOpen: true))
+            z.Write(data, 0, data.Length);
+        return (int)ms.Length;
+    }
+}
+
+/// <summary>
+/// An in-place copy of the game's model graph: every instance field of every object reachable from the roots, and the
+/// elements of every array, written back later into the same instances. Godot objects, delegates, tasks, reflection,
+/// threading, logging and localization types and canonical (immutable) models are neither walked nor written.
+/// </summary>
+internal sealed class Memento
+{
+    private readonly List<(object Target, FieldInfo[] Fields, object?[] Values)> _objects = new();
+    private readonly List<(Array Target, Array Copy)> _arrays = new();
+    public int Objects => _objects.Count;
+    public int Arrays => _arrays.Count;
+    public long EstimatedBytes { get; private set; }
+    public uint Checksum { get; private init; }
+    public int Record { get; set; }
+
+    private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
+    private static readonly Dictionary<Type, bool> SkipCache = new();
+    private static readonly HashSet<object> Seen = new(ReferenceEqualityComparer.Instance);
+    private static readonly Stack<object> Pending = new();
+    private static readonly PropertyInfo? IsMutable = typeof(AbstractModel).GetProperty("IsMutable");
+
+    public static object?[] Roots()
+    {
+        var rm = RunManager.Instance;
+        var roots = new List<object?> { rm.DebugOnlyGetState(), CombatManager.Instance,
+            MegaCrit.Sts2.Core.GameActions.Multiplayer.NetCombatCardDb.Instance };
+        foreach (string name in new[] { "ActionQueueSet", "ActionExecutor", "ActionQueueSynchronizer", "PlayerChoiceSynchronizer",
+                     "RewardsSetSynchronizer", "ChecksumTracker", "CombatReplayWriter" })
+            roots.Add(typeof(RunManager).GetProperty(name)?.GetValue(rm));
+        return roots.ToArray();
+    }
+
+    private static bool IsLeaf(Type t) => t.IsPrimitive || t.IsEnum || t == typeof(string) || t == typeof(decimal)
+        || t == typeof(DateTime) || t == typeof(DateTimeOffset) || t == typeof(TimeSpan) || t == typeof(Guid);
+
+    private static bool Skip(Type t)
+    {
+        if (SkipCache.TryGetValue(t, out bool s)) return s;
+        string ns = t.Namespace ?? "";
+        s = typeof(GodotObject).IsAssignableFrom(t) || typeof(Delegate).IsAssignableFrom(t) || typeof(Task).IsAssignableFrom(t)
+            || typeof(MemberInfo).IsAssignableFrom(t) || typeof(CancellationTokenSource).IsAssignableFrom(t)
+            || t == typeof(CancellationToken) || t == typeof(ModelId) || t == typeof(ModelDb)
+            || ns.StartsWith("System.Threading") || ns.StartsWith("System.Reflection") || ns.StartsWith("System.Runtime")
+            || ns.StartsWith("Godot") || ns.StartsWith("MegaCrit.Sts2.Core.Logging") || ns.StartsWith("MegaCrit.Sts2.Core.Localization")
+            || t.Name.Contains("Logger") || t.Name.Contains("TaskCompletionSource") || t.Name is "PacketWriter" or "PacketReader";
+        return SkipCache[t] = s;
+    }
+
+    private static FieldInfo[] FieldsOf(Type t)
+    {
+        if (FieldCache.TryGetValue(t, out var f)) return f;
+        var list = new List<FieldInfo>();
+        for (var c = t; c != null && c != typeof(object); c = c.BaseType)
+            foreach (var fi in c.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                if (!Skip(fi.FieldType)) list.Add(fi);
+        return FieldCache[t] = list.ToArray();
+    }
+
+    private static void Push(object? o)
+    {
+        if (o == null) return;
+        var t = o.GetType();
+        if (IsLeaf(t) || Skip(t)) return;
+        if (t.IsValueType) { foreach (var fi in FieldsOf(t)) Push(fi.GetValue(o)); return; } // a boxed struct
+        if (o is AbstractModel m && IsMutable?.GetValue(m) is false) return; // canonical: immutable
+        if (Seen.Add(o)) Pending.Push(o);
+    }
+
+    public static Memento Capture(object?[] roots, uint checksum)
+    {
+        var m = new Memento { Checksum = checksum };
+        Seen.Clear();
+        Pending.Clear();
+        foreach (var r in roots) Push(r);
+        long bytes = 0;
+        while (Pending.Count > 0)
+        {
+            object o = Pending.Pop();
+            if (o is Array arr)
+            {
+                var copy = (Array)arr.Clone();
+                m._arrays.Add((arr, copy));
+                var et = arr.GetType().GetElementType()!;
+                bytes += 32 + (et.IsPrimitive ? Buffer.ByteLength(arr) : (et.IsValueType ? 16L : 8L) * arr.Length);
+                if (!IsLeaf(et)) foreach (var e in arr) Push(e);
+                continue;
+            }
+            var fields = FieldsOf(o.GetType());
+            var values = new object?[fields.Length];
+            for (int i = 0; i < fields.Length; i++)
+            {
+                object? v = values[i] = fields[i].GetValue(o);
+                if (v != null && v.GetType().IsValueType) bytes += 24;
+                Push(v);
+            }
+            bytes += 32 + 8L * fields.Length;
+            m._objects.Add((o, fields, values));
+        }
+        m.EstimatedBytes = bytes;
+        Seen.Clear();
+        return m;
+    }
+
+    /// <summary>Writes the copy back into the same instances; returns how many writes failed.</summary>
+    public int Restore()
+    {
+        int errors = 0;
+        foreach (var (target, fields, values) in _objects)
+            for (int i = 0; i < fields.Length; i++)
+            {
+                try { fields[i].SetValue(target, values[i]); }
+                catch (Exception) { errors++; }
+            }
+        foreach (var (target, copy) in _arrays)
+        {
+            try { Array.Copy(copy, target, copy.Length); }
+            catch (Exception) { errors++; }
+        }
+        return errors;
+    }
+}

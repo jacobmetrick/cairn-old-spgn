@@ -109,6 +109,7 @@ internal sealed class ReplayController
         StartPoint? start = null, bool replayAnyway = false, int? simSeekFloor = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
+        UndoMeasure.BeginReplay(tapePath, start?.Record);
         ReplayScript script;
         List<DecodedAction> actions = new();
         List<DecodedChoice> choices = new();
@@ -241,6 +242,7 @@ internal sealed class ReplayController
         // Cairn E13 part C: the player's own config values go back once the replay is over.
         if (DeclaredConfigReplay.Restore() is { } restored) Log.Line(restored);
         Log.Line($"Replay stopped: {reason}");
+        UndoMeasure.EndReplay("stopped: " + reason);
         Log.Flush();
         if (Active == this) Active = null;
         ReportToCheck();
@@ -538,6 +540,7 @@ internal sealed class ReplayController
         _loadedRoomEntered = true;
         _combatBegan = null;
         ModState?.OnRoomEntered();
+        UndoMeasure.OnRoomEntered();
         Observe(BoundaryType.RoomEnter, snapshot);
     }
     // The recorders write a combat end at CombatEnded. At normal speed nothing changes between CombatWon and it, but the
@@ -675,6 +678,7 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
+            if (UndoMeasure.ShouldStop(step, Script.StartRecord != null)) { Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index})."); break; }
             if (step.IsDecision && Seeking && SeekTargetReached())
                 EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
@@ -686,6 +690,7 @@ internal sealed class ReplayController
             try
             {
                 _driving++;
+                UndoMeasure.BeforeStep(step);
                 _timings.BeginStep();
                 CombatReplaySwitch.Apply();
                 try { ok = await ExecuteAsync(step); }
@@ -735,6 +740,7 @@ internal sealed class ReplayController
             _checksums?.Detach();
             _checksums = null;
             Log.Line(Status);
+            UndoMeasure.EndReplay(Status);
             Log.Flush();
             Changed?.Invoke();
             // A single-player in-progress tape ends where the saved run would resume: the player plays on from here.

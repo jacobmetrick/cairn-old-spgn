@@ -328,6 +328,7 @@ internal static class RunSetup
     /// </summary>
     public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, Spgn.RunCounters counters)
     {
+        UndoMeasure.LoadStarted();
         var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
         if (!read.Success || read.SaveData is not { } save)
             throw new InvalidDataException($"The start save could not be read: {read.Status} {read.ErrorMessage}");
@@ -350,6 +351,7 @@ internal static class RunSetup
         RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
+        UndoMeasure.LoadDone(start.SaveJson.Length);
         return state;
     }
 

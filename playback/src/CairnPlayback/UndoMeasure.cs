@@ -77,6 +77,7 @@ internal static class UndoMeasure
         _label = Path.GetFileName(tapePath) + (startRecord is int r ? $"@{r}" : "");
         _originTicks = Stopwatch.GetTimestamp();
         _roomEnters = 0;
+        _roomEnterSteps = 0;
         Held.Clear();
         _prev = _fightFirst = _prevFightFirst = null;
         _wasInCombat = false;
@@ -86,9 +87,17 @@ internal static class UndoMeasure
     public static void LoadStarted() { if (Enabled) _loadTicks = _originTicks = Stopwatch.GetTimestamp(); }
     public static void LoadDone(int saveChars) { if (Enabled) Write("load", $"{MsSince(_loadTicks):F1}", saveChars); }
 
-    /// <summary>True when the replay should end before this step (a start-file replay reaching its second room entry).</summary>
-    public static bool ShouldStop(ReplayStep step, bool fromStart) =>
-        StopAtNextRoom && fromStart && step.Record is BoundaryRecord { Type: BoundaryType.RoomEnter } && _roomEnters >= 1;
+    private static int _roomEnterSteps;
+    /// <summary>
+    /// True when the replay should end before this step: a start-file replay reaching the room entry after its loaded
+    /// room's own (records before the start are skipped, not replayed).
+    /// </summary>
+    public static bool ShouldStop(ReplayStep step, int? startRecord)
+    {
+        if (!StopAtNextRoom || startRecord is not int start || step.Record.Index < start) return false;
+        if (step.Record is not BoundaryRecord { Type: BoundaryType.RoomEnter }) return false;
+        return ++_roomEnterSteps >= 2;
+    }
 
     public static void BeforeStep(ReplayStep step)
     {

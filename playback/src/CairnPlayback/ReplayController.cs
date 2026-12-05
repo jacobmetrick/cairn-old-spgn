@@ -678,7 +678,7 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
-            if (UndoMeasure.ShouldStop(step, Script.StartRecord != null)) { Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index})."); break; }
+            if (UndoMeasure.ShouldStop(step, Script.StartRecord)) { Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index})."); break; }
             if (step.IsDecision && Seeking && SeekTargetReached())
                 EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))

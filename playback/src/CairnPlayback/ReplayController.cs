@@ -112,6 +112,25 @@ internal sealed class ReplayController
         List<DecodedAction> actions = new();
         List<DecodedChoice> choices = new();
         var (journal, tape) = Recording.Load(tapePath);
+        // Seek by simulation: let the engine make a save at the target floor. Any refusal or failure falls back to
+        // fast-forwarding from the start, so everything that can fail happens here, before the run is set up.
+        string? simNote = null;
+        if (tape != null && start == null && !check && seekFloor is int simFloor && simFloor > 1)
+        {
+            var (simStart, why) = await SimSeek.TryAsync(tape, tapePath, simFloor);
+            if (simStart != null)
+            {
+                try
+                {
+                    _ = ReplayScript.Build(tape, null).StartingAt(simStart.Record);
+                    _ = MegaCrit.Sts2.Core.Saves.SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(simStart.SaveJson);
+                    start = simStart;
+                    simNote = $"Seek by simulation: the engine made a save at floor {simFloor} (record #{simStart.Record})" + (why.Length > 0 ? $"; {why}" : "") + ".";
+                }
+                catch (Exception ex) { why = $"its save could not be used: {ex.Message}"; }
+            }
+            simNote ??= $"Seek by simulation not used, fast-forwarding instead: {why}.";
+        }
         if (tape == null)
         {
             script = CodexScript.Build(journal!);
@@ -135,6 +154,7 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        if (simNote != null) controller.Log.Line(simNote);
         if (replayAnyway) controller.Log.Line("Warning: replaying anyway, without a mod the tape needs. Its entries on the tape are skipped where they cannot be applied.");
         foreach (var f in modFindings) controller.Log.Line((f.Severity == ModBuildSeverity.Note ? "Note: " : "Warning: ") + f.Text);
         controller.ModState = ModStateReplay.For(script);

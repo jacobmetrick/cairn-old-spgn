@@ -7,7 +7,7 @@ yet. The Workshop's 25 most-subscribed mods are surveyed in spgn-spec `design/wo
 
 | Mod | Workshop ID | Checked | Affected runs | Why |
 |---|---|---|---|---|
-| ARAM: Mayhem | 3747501308 | source `s1f102500012/HextechRunes` `dd79723`; a recorded run (2026-12-03) | single-player runs recorded before Cairn Recorder 0.4.7; later runs not yet confirmed | Before Recorder 0.4.7 its rune picks never reached the tape. Since 0.4.7 they do (ModChoice, below), but a faithful replay of a run with rerolls is not yet seen. |
+| ARAM: Mayhem | 3747501308 | source `s1f102500012/HextechRunes` `dd79723`; a recorded run (2026-12-03) | single-player runs recorded before Cairn Recorder 0.5.2; later runs not yet confirmed | Before Recorder 0.5.2 its rune picks never reached the tape. Since 0.5.2 they do (ModChoice, below), but a faithful replay of a run with rerolls is not yet seen. |
 | Auto-Anthonyology | 3786611028 | source `mewcodex/AutoAnthony` `6518a31` | single-player runs that use Card Tinkering (the Training Room, or card editing from the deck view) | Its card edits never reach the tape (below). |
 
 Probably affected, not checked: **ARAM: Mayhem: Extra Expansion Pack** (3749708876), which adds runes and forges that are
@@ -20,7 +20,7 @@ picked on ARAM: Mayhem's screens.
 treasure synchronizers). The game uses these in single player too. A mod that shows its own screen and, in single player,
 applies the result directly, leaves no record, and Playback has nothing to answer that screen with.
 
-**ARAM: Mayhem** (confirmed from source and a tape). **Since Cairn Recorder 0.4.7 and Cairn Playback 0.9.42** the pick is recorded as a ModChoice record (spgn-spec E13 part E, kind 16) and replayed by completing the screen's task, with the RNG counters the screen's rerolls moved; nothing in either mod names ARAM: Mayhem. A tape recorded before 0.4.7 (one pick, with rerolls) now replays past the pick to its end, but its mod state and combat checksums differ afterwards: the mod keeps the screen's history (rerolls, options shown, enemy hexes) in saved properties and saves the run right after the pick [source], and that tape has no ModState change records. A run recorded with 0.4.7 has them [inferred: should replay; not yet checked]. Before 0.4.7: In single player, `HextechRuneSelectionCoordinator.SelectRune` opens
+**ARAM: Mayhem** (confirmed from source and a tape). **Since Cairn Recorder 0.5.2 and Cairn Playback 0.9.48** the pick is recorded as a ModChoice record (spgn-spec E13 part E, kind 16) and replayed by completing the screen's task, with the RNG counters the screen's rerolls moved; nothing in either mod names ARAM: Mayhem. A tape recorded before 0.5.2 (one pick, with rerolls) now replays past the pick to its end, but its mod state and combat checksums differ afterwards: the mod keeps the screen's history (rerolls, options shown, enemy hexes) in saved properties and saves the run right after the pick [source], and that tape has no ModState change records. A run recorded with 0.5.2 has them [inferred: should replay; not yet checked]. Before 0.5.2: In single player, `HextechRuneSelectionCoordinator.SelectRune` opens
 the mod's own `HextechRuneSelectionScreen` and applies the pick when the screen completes. Only the co-op path
 (`SelectRuneMultiplayer`) sends the pick through `PlayerChoiceSynchronizer`. Rerolls are not recorded either. In the
 recorded run, the tape has nothing between the Neow option and the first map move, and the replay stops at floor 1 with

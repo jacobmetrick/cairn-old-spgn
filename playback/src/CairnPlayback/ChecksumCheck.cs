@@ -78,7 +78,11 @@ internal sealed class ChecksumCheck
         _tracker = null;
     }
 
-    private static string Normalize(string? context) => ObjectHash.Replace(context ?? "", "").Trim();
+    // A player creature is named by its character in single player and by "PlayerId N" otherwise
+    // (Creature.LogName); under the replay-mode prototype (CombatReplayMode) the game is not single player in combat.
+    private static readonly Regex CreatureName = new(@"\(Creature [^)]*\)", RegexOptions.Compiled);
+
+    private static string Normalize(string? context) => CreatureName.Replace(ObjectHash.Replace(context ?? "", ""), "(Creature)").Trim();
 
     private void OnChecksum(NetChecksumData data, string context, NetFullCombatState _)
     {

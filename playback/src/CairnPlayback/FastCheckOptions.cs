@@ -36,6 +36,9 @@ internal sealed record FastCheckOptions
     /// <summary>No preloading of a combat room's assets (<c>PreloadManager.LoadRoomCombatAssets</c>).</summary>
     public bool SkipCombatPreload { get; init; } = true;
 
+    /// <summary>PROTOTYPE: single-player combat under <c>NetGameType.Replay</c> (<see cref="CombatReplayMode"/>).</summary>
+    public bool ReplayMode { get; init; }
+
     /// <summary>A fast-forward watched in the window: the check's switches were measured headless only, so only hit stop is off.</summary>
     public static FastCheckOptions Watched { get; } =
         new() { TimeScale = FastSeek.TimeScale, NonInteractive = false, NoCombatReplays = false, SkipCombatPreload = false };
@@ -66,7 +69,7 @@ internal sealed record FastCheckOptions
 
     public string Describe() =>
         $"game time x{TimeScale}, non-interactive {OnOff(NonInteractive)}, hit stop {OnOff(!NoHitStop)}, "
-        + $"combat replay files {OnOff(!NoCombatReplays)}, combat preload {OnOff(!SkipCombatPreload)}";
+        + $"combat replay files {OnOff(!NoCombatReplays)}, combat preload {OnOff(!SkipCombatPreload)}, replay mode {OnOff(ReplayMode)}";
 
     private static string OnOff(bool on) => on ? "on" : "off";
 }

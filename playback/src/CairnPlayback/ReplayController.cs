@@ -247,7 +247,11 @@ internal sealed class ReplayController
     private void Issue(GameAction action)
     {
         _issuing++;
-        try { RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(action); }
+        try
+        {
+            if (CombatReplayMode.Active) CombatReplayMode.Enqueue(action);
+            else RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(action);
+        }
         finally { _issuing--; }
     }
 
@@ -913,6 +917,18 @@ internal sealed class ReplayController
         if (step.Record is ShopBuyRecord teammates && Script.IsTeammates(teammates)) return true;
         if (step.Record is ShopBuyRecord buy) return await UiDriver.WaitForAutomaticPurchaseAsync(this, step, buy);
         if (step.Record is not ActionRecord record) return true;
+        // Under Replay the game does not queue the ready-to-begin-enemy-turn signal (CombatManager): the replay does,
+        // once the end of the turn's first phase is over.
+        if (CombatReplayMode.Active && record.TypeName == nameof(NetReadyToBeginEnemyTurnAction)
+            && _actions.TryGetValue(record.Index, out var ready) && ready.Ok && Me is { } local)
+        {
+            await WaitUntilAsync(() => !CombatManager.Instance.EndingPlayerTurnPhaseOne, 10);
+            Log.Line($"#{record.Index} step {step.Number}: [replay mode] {record.TypeName}");
+            Issue(ready.Action!.ToGameAction(local));
+            if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;
+            Diverge(step, record.TypeName, "the game did not execute it");
+            return false;
+        }
         Waiting = $"Waiting for the game to issue {record.TypeName}";
         Changed?.Invoke();
         if (await WaitForObservedActionAsync(step, record.TypeName, 8)) return true;
@@ -1177,6 +1193,18 @@ internal sealed class ReplayController
         // site Smith, a shop card removal. Start that input now so the game asks.
         bool Asking() => _broker.HasPending || UiDriver.FindPendingCardReward() != null || UiDriver.FindPendingRelicSelection() != null
             || UiDriver.FindPendingBundleSelection() != null || ScreenAnswer.FindPending() != null;
+
+        // Under Replay a card or relic selection in combat waits for a "remote" choice instead of asking the selector.
+        if (CombatReplayMode.Wanted && Me is { } local)
+        {
+            if (CombatReplayMode.Active) await WaitUntilAsync(() => CombatReplayMode.WaitingChoiceId(local.NetId) != null || Asking(), 10);
+            if (!Asking() && CombatReplayMode.WaitingChoiceId(local.NetId) is uint waiting)
+            {
+                Log.Line($"#{step.Record.Index} step {step.Number}: [replay mode] choice {Summarize(recorded)} (choice {waiting})");
+                RunManager.Instance.PlayerChoiceSynchronizer.ReceiveReplayChoice(local, waiting, recorded);
+                return true;
+            }
+        }
         // The input's screen may not be up yet (Brain Leech's card reward appears after its damage), so keep trying until
         // the game asks or one input has been started, within the same 10 seconds.
         var deadline = Time.GetTicksMsec() + 10000;

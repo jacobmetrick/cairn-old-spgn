@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CairnPlayback;
+using Spgn;
 using Xunit;
 
 namespace CairnPlayback.Tests;
@@ -16,8 +17,8 @@ public class RunHistoryLookupTests
          "schema_version":10,"seed":"{{seed}}","start_time":{{start}},"win":true}
         """;
 
-    private static RunHistoryLookup.RunKey Key(string seed = "3Y1JJ59BFHV1", DateTimeOffset? at = null) =>
-        new(seed, "v0.111.0", 1, new[] { "CHARACTER.NECROBINDER" }, at);
+    private static RunHistoryLookup.RunKey Key(string seed = "3Y1JJ59BFHV1", DateTimeOffset? at = null, long? start = null) =>
+        new(seed, "v0.111.0", 1, new[] { "CHARACTER.NECROBINDER" }, at, start);
 
     [Fact]
     public void PicksTheFileWithTheTapesSeedAndPassesItAsIs()
@@ -91,5 +92,45 @@ public class RunHistoryLookupTests
             Assert.Equal(before, Directory.GetFiles(dir).Select(f => (f, File.GetLastWriteTimeUtc(f))).ToList());
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void TheTapesStartTimePicksThatRunOverTheHeuristic()
+    {
+        // The same seed played three times; the tape says which run it is (E16), here not the one the heuristic takes.
+        var files = new[]
+        {
+            ("1791409887.run", History("3Y1JJ59BFHV1", 1791409887)),
+            ("1792000000.run", History("3Y1JJ59BFHV1", 1792000000)),
+            ("1791000000.run", History("3Y1JJ59BFHV1", 1791000000)),
+        };
+        var at = RunHistoryLookup.RecordedAt("3Y1JJ59BFHV1_20261008T025313Z_victory.spgn");
+        Assert.Equal("1791000000.run", RunHistoryLookup.Pick(files, Key(at: at, start: 1791000000))!.FileName);
+        Assert.Equal("1792000000.run", RunHistoryLookup.Pick(files, Key(start: 1792000000))!.FileName);
+        // The exact run still has to be the tape's run (seed, build, ascension, characters).
+        var other = new[] { ("1791000000.run", History("3Y1JJ59BFHV1", 1791000000, ascension: 5)) };
+        Assert.Null(RunHistoryLookup.Pick(other, Key(start: 1791000000)));
+    }
+
+    [Fact]
+    public void NoFileWithTheTapesStartTimeFallsBackToTheHeuristic()
+    {
+        var files = new[]
+        {
+            ("1791409887.run", History("3Y1JJ59BFHV1", 1791409887)),
+            ("1792000000.run", History("3Y1JJ59BFHV1", 1792000000)),
+        };
+        var at = RunHistoryLookup.RecordedAt("3Y1JJ59BFHV1_20261008T025313Z_victory.spgn");
+        Assert.Equal("1791409887.run", RunHistoryLookup.Pick(files, Key(at: at, start: 1234))!.FileName);
+        Assert.Equal("1791409887.run", RunHistoryLookup.Pick(new[] { files[0] }, Key(start: 1234))!.FileName);
+    }
+
+    [Fact]
+    public void RunParamsKey9IsTheStartTimeOnCairnTapesOnly()
+    {
+        var raw = new Dictionary<object, object?> { [1L] = new List<object?> { "CHARACTER.NECROBINDER" }, [9L] = 1791409887L };
+        Assert.Equal(1791409887L, new RunParams(new CborMap(raw), ours: true).StartTime);
+        Assert.Null(new RunParams(new CborMap(raw), ours: false).StartTime);
+        Assert.Null(new RunParams(new CborMap(new Dictionary<object, object?>()), ours: true).StartTime);
     }
 }

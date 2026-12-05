@@ -16,8 +16,10 @@ namespace CairnPlayback;
 /// <para>
 /// Read-only: files are only read, never written, moved or migrated (the game's own loader may rewrite an old schema).
 /// The match is the one mentor-accuracy's <c>history_start.py</c> makes, by seed, narrowed by what the tape's header
-/// also says (build, ascension, characters); several runs of one seed are told apart by their start time, the latest
-/// one that began before the tape was written.
+/// also says (build, ascension, characters). A tape that records the run's start time (run params key 9, spgn-spec E16,
+/// Cairn Recorder 0.4.6 and later) takes the matching file with that exact <c>start_time</c>. Otherwise, or when no file
+/// has it, several runs of one seed are told apart by their start time, the latest one that began before the tape was
+/// written.
 /// </para>
 /// </summary>
 internal static class RunHistoryLookup
@@ -25,8 +27,12 @@ internal static class RunHistoryLookup
     /// <summary>The refusal when no file matches.</summary>
     public const string NotFound = "the run history for this run isn't on this computer";
 
-    /// <summary>What the tape says about its run, to match a history file against.</summary>
-    public sealed record RunKey(string Seed, string? Build, int Ascension, IReadOnlyList<string> Characters, DateTimeOffset? RecordedAt);
+    /// <summary>
+    /// What the tape says about its run, to match a history file against. <paramref name="StartTime"/> is the run's
+    /// <c>start_time</c> when the tape records it (E16), else null.
+    /// </summary>
+    public sealed record RunKey(string Seed, string? Build, int Ascension, IReadOnlyList<string> Characters, DateTimeOffset? RecordedAt,
+        long? StartTime = null);
 
     /// <summary>A history file that matched: its file name, its start time and its JSON, as is.</summary>
     public sealed record Match(string FileName, long StartTime, JsonObject History);
@@ -41,7 +47,8 @@ internal static class RunHistoryLookup
     public static RunKey KeyOf(SpgnTape tape, string tapePath)
     {
         var h = tape.Header;
-        return new RunKey(h.Seed, h.GameVersion, h.RunParams.Ascension, h.RunParams.Characters, RecordedAt(Path.GetFileName(tapePath)));
+        return new RunKey(h.Seed, h.GameVersion, h.RunParams.Ascension, h.RunParams.Characters, RecordedAt(Path.GetFileName(tapePath)),
+            h.RunParams.StartTime);
     }
 
     /// <summary>The UTC time in a recorder file name, <c>SEED_20261008T025313Z_victory.spgn</c>, or null.</summary>
@@ -77,6 +84,7 @@ internal static class RunHistoryLookup
             long start = Int(root["start_time"]) ?? StartFromName(name) ?? 0;
             found.Add(new Match(name, start, root));
         }
+        if (key.StartTime is { } exact && found.FirstOrDefault(m => m.StartTime == exact) is { } same) return same;
         if (found.Count <= 1) return found.FirstOrDefault();
         var before = key.RecordedAt is { } at ? found.Where(m => m.StartTime <= at.ToUnixTimeSeconds()).ToList() : found;
         return (before.Count > 0 ? before : found).OrderByDescending(m => m.StartTime).First();

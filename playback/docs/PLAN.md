@@ -327,7 +327,8 @@ the simulator side was first mentor-accuracy's `seek.py` (Python).
 
 **Since 0.9.34 (2026-12-05)** the simulator side ships inside the mod: `cairn-sim`, a Rust crate in the
 jacobmetrick/spire-mentor fork (`cairn/modifiers`), replaces `tape_replay.py`, `save_export.py` and `seek.py` (all
-deleted from mentor-accuracy). Playback writes the engine's input rows itself (`TapeRows.cs`) and calls the native
+deleted from mentor-accuracy). Playback writes the engine's input rows itself (`TapeRows.cs`, the one row writer:
+mentor-accuracy's tape-convert compiles this file since 0.9.42, so fix rows here) and calls the native
 library (`cairn_sim.dll`, `.so`, `.dylib`) in-process; the same crate's `cairn-sim seek` CLI serves mentor-accuracy and
 sts2-envs (`check -SimSeek FLOOR`). See README "Fast-forward to floor" and mentor-accuracy `RUST-DRIVER.md`. The text
 below describes the start-file design, which still holds.

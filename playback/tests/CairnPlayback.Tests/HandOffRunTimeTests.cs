@@ -45,3 +45,28 @@ public class HandOffRunTimeTests
         Assert.InRange(r.Ms, 1, 3_600_000 - 1);
     }
 }
+
+/// <summary>The time the game's timer shows during a replay: a function of the last performed record.</summary>
+public class ReplayClockTests
+{
+    private static SpgnTape Vector() =>
+        SpgnTape.Load(Path.Combine(AppContext.BaseDirectory, "Vectors", "cairn-timing.spgn"));
+
+    [Fact]
+    public void ClockMatchesPlayedMsAtEveryRecord()
+    {
+        var tape = Vector();
+        var clock = HandOffRunTime.ClockFor(tape);
+        Assert.Same(clock, HandOffRunTime.ClockFor(tape));
+        Assert.Equal(0, clock.MsAt(-1));
+        long previous = 0;
+        foreach (var r in tape.Records)
+        {
+            long ms = clock.MsAt(r.Index);
+            Assert.Equal(HandOffRunTime.PlayedMs(tape.Records, r.Index).Ms, ms);
+            Assert.True(ms >= previous);
+            previous = ms;
+        }
+        Assert.Equal(previous, clock.MsAt(int.MaxValue));
+    }
+}

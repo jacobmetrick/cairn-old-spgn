@@ -11,7 +11,7 @@ review.
 | E14 | Console commands stay their own extension; they are unrelated to mods. | `cairn.md` E14 intro corrected |
 | Header keys 130 and 131 (F4) | Dropped, with no fingerprint in their place. The other Cairn header keys keep their numbers (120, 121, 132 mirror preamble keys 20, 21, 32, and every key from 24 to 255 costs the same 2 bytes in CBOR). | Spec and CDDL; Cairn Recorder main b0291de (0.4.1 and earlier tapes still have the copies) |
 | E10 and ModState (F6) | Nothing to remove: the overlap is in values, and the spec already says ModState skips the E10 duplicate. | — |
-| Mid-room state (F1, F2) | No key 33. Occasion 3 holds only the changes since the built-up state (new key 7 lists what disappeared), is on by default, and is written after any save whose mod state changed, with no size threshold (`mid-room-saves.md`). | `cairn.md` E13 part B, `schema/spgn.cddl`; Recorder and Playback in progress |
+| Mid-room state (F1, F2) | No key 33. Occasion 3 holds only the changes since the built-up state (new key 7 lists what disappeared), is on by default, and is written after any save whose mod state changed, with no size threshold (`mid-room-saves.md`). | `cairn.md` E13 part B, `schema/spgn.cddl`; Cairn Recorder 0.4.5, Cairn Playback 0.9.32 |
 
 Not decided yet: the debug patch map key (F5). Recommendation: drop it and keep no number until a real case needs it.
 

@@ -653,7 +653,7 @@ nothing left out. **[tests]** In a running game (2026-12-03, two played runs in 
 quit and Continue, tape `BC4CTTQ7JP0D`): occasion 1 at the run's first save with mod state, in the Neow room;
 occasion 2 right after the reload's room entry, equal to the walker's output on the save the game loaded; boundary key
 30 on every later room entry, equal to that save's digest; no faults. The modifier was `/modifiers/0` in these runs.
-Occasion 3 (changes only, on by default, since 2026-12-04) is not yet built. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
+Occasion 3 (changes only, on by default, since 2026-12-04) is built in Cairn Recorder 0.4.5 and Cairn Playback 0.9.32, and so far seen only in their tests. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
 
 **Why.** A mod that survives save and quit has already put its state in the run save, so recording the mod-owned parts
 of that save needs no work from the mod and no registry of IDs. Reading the file the game wrote, not serializing the

@@ -716,7 +716,9 @@ reference to Cairn.
 is set from the recorded string through the same converter. It puts the player's own values back when the replay
 ends and before the game quits, ahead of BaseLib's quit-time config save (`NGameQuitModConfigSavePatch`), so the
 replayed values never reach the player's file. A file value is compared with the live file and reported, never
-written.
+written. Key 4 holds the recording player's config: a replayer that shows a co-op run from another player's seat
+does not apply it to the local game, whose player is then that teammate (their own config is not on the tape), and
+says so.
 
 **Seen in the game** (2026-12-04, v0.114.0, Downfall 0.1.28 with `"spgn": {"config": ["PrismaticOption"]}` added to
 its manifest in the test environment, the part C code of Recorder 0.4.3 and Playback 0.9.29, built before their version labels were settled): a played run (tape `R0JWRL121DGQ`, to floor 5,
@@ -953,7 +955,9 @@ E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on C
 - **Part C** (0.9.29, `DeclaredConfigTests`): the first key 4 is applied before the run starts, a later one (a resume)
   at its place; BaseLib properties are set in memory and the player's values put back when the tape ends, the replay
   stops, or the game quits (a `NGame.Quit` prefix that runs before BaseLib's). A value the player changed during the
-  replay is left as they set it. File values are compared and reported, not applied.
+  replay is left as they set it. File values are compared and reported, not applied. From 0.9.31, a co-op tape
+  watched from a teammate's seat applies no key 4 value: one log line says the config belongs to the recording
+  player and was not applied (`E0TVEN98PAA9` replayed as player 2).
 - **Not tried, the full resume-path restore:** reloading the run from its own patched save (design 7.1 step 4).
 - **In the game** (ARAM: Mayhem tape `BC4CTTQ7JP0D`, headless): the run-start record found the modifier already as
   recorded. The replay stops at floor 1, because ARAM's act-1 rune choice happens in the mod's own screen and leaves no

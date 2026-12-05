@@ -51,8 +51,11 @@ Nothing: no bug found.
   player 2, who played with `VanillaOnly`; that value is on the tape only inside player 2's own (Info) messages. The
   host's own setting is not on the joiner's tape at all: a co-op client records no mod state, and a player's own
   messages are never recorded. The replays stayed clean; whether anything in these two rooms depended on the value was
-  not checked. Suggestion for Playback: when watching as a teammate, do not apply the recording player's
-  declared config to the local seat (or say in the log that it belongs to another player).
+  not checked. **Fixed in Cairn Playback 0.9.31** (cairn-playback `54e909e`): watching as a teammate, Playback no
+  longer applies the recording player's declared config, and logs one line instead: "the recorded config belongs to
+  player 1, who recorded the tape, not to player 2, whose seat this replay is seen from; not applied". Rerun of
+  `sts2env.ps1 check e1-modnet -NoSim` with 0.9.31: 4 of 4 clean; the host tape from its own seat still applies
+  `DownfallOnly`, and the joiner's tape carries no key 4.
 - Key 6 (a deferred message) was still not seen; no game message was held for a location in this run.
 - What Downfall does with the received mode (which characters' cards Kaleidoscope offers to each player) was not
   observed in the game.

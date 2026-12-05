@@ -583,16 +583,17 @@ unknown kind.
 | Key | Type | Content |
 |---|---|---|
 | 1 | uint | Anchor. |
-| 2 | uint | Occasion: 1 = run start, 2 = resume, 3 = changed since the last ModState, at a room entry. |
-| 3 | array of save-entry | *opt* The mod-owned parts of the run save. |
+| 2 | uint | Occasion: 1 = run start, 2 = resume, 3 = changes since the state built up from earlier ModState records. |
+| 3 | array of save-entry | *opt* The mod-owned parts of the run save. In occasion 3, only what changed (see Occasion 3). |
 | 4 | map text → map text → any | *opt*, occasions 1 and 2 only: part C, the declared config values, by mod ID, then by declared entry (see Part C below). |
 | 5 | | *reserved* (part D, code contract). Not written. |
 | 6 | array of text | *opt* What was left out, by location only, never by value: `"<pointer>: private name"`, `"<pointer>: local path"`, `"<pointer>: too large (<n> bytes)"`; for part C, `"<mod ID> config <entry>: <reason>"` with the same reasons; and, in occasions 1 and 2, `"<mod ID>: excluded"` for each loaded mod the recorder config `mod_state_exclude` names. |
+| 7 | array of removed-member | *opt*, occasion 3 only: what disappeared since the built-up state. `[pointer]` = the whole entry; `[pointer, member]` = one member; `[pointer, "props", name]` = one saved property. |
 
 A save-entry is a map: **1** a JSON Pointer (RFC 6901) to the object in the save (`""` for the run), **2** *opt* the
 owning mod's manifest ID (only for a mod-added model), **3** the object's mod-owned members, JSON as CBOR by RFC 8949
 section 6.2 (text-keyed maps in the save's member order, integers, 64-bit floats for other numbers). A record is
-written only when key 3, key 4 or key 6 is non-empty. Records also carry E12's keys 22–28.
+written only when key 3, 4, 6 or 7 is non-empty. Records also carry E12's keys 22–28.
 
 - **Source.** The run save as the game wrote it: after `RunSaveManager.SaveRun` writes `current_run.save`
   (`current_run_mp.save` when hosting co-op) and raises `SaveManager.Saved`, the recorder reads the file back through
@@ -611,8 +612,18 @@ written only when key 3, key 4 or key 6 is non-empty. Records also carry E12's k
   wrote for that modifier (run params key 8, same encoding) is left out of this record, not stored twice. The same
   skip applies to occasion 2.
 - **Occasion 2:** on a resume, from the save the game loaded, written right after the reload's room-entry boundary.
-- **Occasion 3:** only with the recorder config `mod_state_changes` (default off): the whole mod state again, after a
-  room-entry boundary whose digest differs from the mod state of the last ModState record. Each record stands alone.
+- **Built-up state.** The state of the last occasion 1 or 2 record, with every later occasion 3 record applied in
+  order. Occasions 1 and 2 are complete and stand alone; occasion 3 is not, so a reader that starts mid-tape applies
+  the changes from the last occasion 1 or 2 record forward.
+- **Occasion 3**, on by default: after any run save, at a room entry or in the middle of a room, whose mod state
+  differs from the built-up state. It holds only the difference: in key 3, each save-entry that is new or changed,
+  with only its new or changed members, and inside `props` only the new or changed saved properties; in key 7, what
+  disappeared. A save that changes nothing writes nothing. There is no size threshold; the size cap and privacy
+  rules apply as for any record. Applying the record to the built-up state gives the save's mod state, except what
+  key 6 names. Occasion 3 records are how a replay gets back state a mod changes without an input on the tape
+  (Auto-Anthonyology's Training Room); some of them repeat what a replay rebuilds by itself (ARAM: Mayhem's act state),
+  which a replayer finds already equal. Measurements: [`../../design/mid-room-saves.md`](../../design/mid-room-saves.md)
+  (about 4 KB per ARAM: Mayhem run).
 - **Branched tapes (E11):** no ModState is written at the hand-off; the copied records keep theirs.
 - **Boundary key 30**, room-entry boundaries only: uint32, CRC-32C of one line per save-entry,
   `<pointer>` + tab + the members as compact JSON with the game's escaping (`JavaScriptEncoder.UnsafeRelaxedJsonEscaping`,
@@ -632,8 +643,8 @@ written only when key 3, key 4 or key 6 is non-empty. Records also carry E12's k
   mod IDs whose entries and declared config are left out (and out of the digest); each such mod that is loaded is
   named in key 6 of the occasion 1 and 2 records as `"<mod ID>: excluded"`, so a reader can tell "not recorded on
   purpose" from "no state", and leaves that mod's entries out of its own digest the same way. A loaded mod whose
-  ID is excluded makes those records be written even when nothing else is in them. `mod_state_changes` adds
-  occasion 3. A failure while reading mod
+  ID is excluded makes those records be written even when nothing else is in them. `mod_state_changes` (default on) set
+  to false turns occasion 3 off. A failure while reading mod
   state writes one Fault record and stops mod state for that session; the rest is recorded.
 
 **Seen so far.** On a run save written by v0.114.0 with ARAM: Mayhem 0.10.3 (test environment), the walker finds
@@ -642,7 +653,7 @@ nothing left out. **[tests]** In a running game (2026-12-03, two played runs in 
 quit and Continue, tape `BC4CTTQ7JP0D`): occasion 1 at the run's first save with mod state, in the Neow room;
 occasion 2 right after the reload's room entry, equal to the walker's output on the save the game loaded; boundary key
 30 on every later room entry, equal to that save's digest; no faults. The modifier was `/modifiers/0` in these runs.
-Occasion 3 has run only in tests. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
+Occasion 3 (changes only, on by default, since 2026-12-04) is not yet built. **[inferred]**: `Saved` runs on the game thread, after the awaited file write.
 
 **Why.** A mod that survives save and quit has already put its state in the run save, so recording the mod-owned parts
 of that save needs no work from the mod and no registry of IDs. Reading the file the game wrote, not serializing the

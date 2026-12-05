@@ -350,16 +350,21 @@ unattributed-patches = [+ [owner: tstr, methods: uint, non-ui: uint, digest: bst
 ; spec/extensions/cairn.md E13.
 mod-state = {
   0 => 14, 1 => anchor,
-  2 => 1 / 2 / 3 / uint,        ; occasion: run start / resume / changed at a room entry
+  2 => 1 / 2 / 3 / uint,        ; occasion: run start / resume / changes since the state built from earlier records
   ? 3 => [+ save-entry],
   ? 4 => { + tstr => { + tstr => any } },   ; E13 part C, occasions 1 and 2: mod ID -> declared entry -> value
                                 ; (BaseLib property: its invariant string; mod:/user: file pointer: the JSON value)
   ? 5 => { + tstr => [uint, any] },         ; reserved (E13 part D): mod ID -> [schema version, value]
+  ? 7 => [+ removed-member],    ; occasion 3 only: what disappeared since the built-up state
   ? 6 => [+ tstr],              ; left out: "<pointer>: private name" / "local path" / "too large (<n> bytes)",
                                 ; "<mod ID> config <entry>: <same reasons>", "<mod ID>: excluded" (occasions 1 and 2)
   record-timing,                ; cairn (E12)
   * int => any
 }
+
+; occasion 3: [pointer] = the whole entry is gone; [pointer, member] = a member is gone;
+; [pointer, "props", name] = a saved property is gone
+removed-member = [tstr] / [tstr, tstr] / [tstr, "props", tstr]
 
 save-entry = {
   1 => tstr,                    ; JSON Pointer (RFC 6901) into the run save; "" for the run

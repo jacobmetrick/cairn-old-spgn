@@ -36,6 +36,17 @@ public class DeclaredConfigTests
     }
 
     [Fact]
+    public void RecordedConfigIsNotAppliedFromATeammatesSeat()
+    {
+        // E0TVEN98PAA9: the host (player 1) recorded DownfallOnly; replayed as player 2, who played with VanillaOnly.
+        Assert.Equal("Mod config declared by the mods (2 value(s)): the recorded config belongs to player 1, who recorded the tape, "
+                     + "not to player 2, whose seat this replay is seen from; not applied (the local game keeps its own config).",
+            DeclaredConfigReplay.OtherSeatLine(viewsAnotherPlayer: true, recordingSlot: 0, localSlot: 1, values: 2));
+        // From the recording player's own seat the values are applied as before.
+        Assert.Null(DeclaredConfigReplay.OtherSeatLine(viewsAnotherPlayer: false, recordingSlot: 0, localSlot: 0, values: 2));
+    }
+
+    [Fact]
     public void ExcludedModsAreToldFromOtherLeftOutEntries()
     {
         var left = new[]

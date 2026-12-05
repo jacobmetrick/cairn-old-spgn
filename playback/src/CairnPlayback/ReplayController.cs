@@ -143,7 +143,8 @@ internal sealed class ReplayController
             controller.Log.Line($"Note: this tape keeps mod state (Cairn E13): {modState.Records} ModState record(s), put back at their place by saved properties, and {modState.Digests} room-entry digest(s), checked against the replay.");
             if (modState.Excluded.Count > 0)
                 controller.Log.Line($"Note: the recorder left out the state of {string.Join(", ", modState.Excluded)} on purpose (its mod_state_exclude); not recorded, not applied and not in the digests.");
-            if (modState.ConfigValues > 0)
+            if (modState.OtherSeatLine is { } otherSeat) controller.Log.Line(otherSeat);
+            else if (modState.ConfigValues > 0)
             {
                 // Before the run starts: mods read their config when the run launches.
                 controller.Log.Line($"Mod config declared by the mods ({modState.ConfigValues} value(s)), applied in memory for the replay:");

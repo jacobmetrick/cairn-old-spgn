@@ -17,6 +17,8 @@ namespace CairnPlayback;
 /// replayed value never reaches the player's config file.</item>
 /// <item>A <c>mod:</c> or <c>user:</c> file value is compared with the file and reported; Playback never writes the
 /// player's files, and has no general way to hand a file value to a mod.</item>
+/// <item>The values are the recording player's. A co-op tape watched from another player's seat applies none of them:
+/// the local seat is that teammate's, whose config the tape does not hold (<see cref="OtherSeatLine"/>).</item>
 /// </list>
 /// </summary>
 internal static class DeclaredConfigReplay
@@ -26,6 +28,16 @@ internal static class DeclaredConfigReplay
     // Properties set by the replay, with the player's own values; one per property, the first value kept.
     private static readonly List<Applied> AppliedValues = new();
     private static readonly object Lock = new();
+
+    /// <summary>
+    /// The one log line for declared config not applied because the replay is seen from a seat other than the recording
+    /// player's; null from the recording player's own seat, where the values are applied.
+    /// </summary>
+    internal static string? OtherSeatLine(bool viewsAnotherPlayer, int recordingSlot, int localSlot, int values) =>
+        viewsAnotherPlayer
+            ? $"Mod config declared by the mods ({values} value(s)): the recorded config belongs to player {recordingSlot + 1}, who recorded the tape, "
+              + $"not to player {localSlot + 1}, whose seat this replay is seen from; not applied (the local game keeps its own config)."
+            : null;
 
     /// <summary>Applies the recorded values; one log line per value.</summary>
     public static List<string> Apply(IEnumerable<DeclaredValue> values)

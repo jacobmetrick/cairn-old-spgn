@@ -268,7 +268,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.5.1";
+    public const string Version = "0.5.2";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -486,6 +486,32 @@ public static class TapeRecords
         map.AddIf(7, debugOnly);
         return map;
     }
+
+    /// <summary>
+    /// Kind 16, Cairn E13 part E: the result of a screen a mod showed itself (spgn-spec <c>cairn.md</c>). Key 6 (the
+    /// field) only when the screen has more than one task; key 8 (the result) only when it completed; key 10 (the
+    /// outcome) only when it did not; keys 9 and 11 only the RNG streams that moved while the screen was open; key 4
+    /// (the call site) only under a debug option.
+    /// </summary>
+    public static CMap ModChoice(long anchor, ulong owner, string screen, string? field, CMap? result, int? outcome,
+        IReadOnlyDictionary<int, long>? runRng, IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>>? playerRng,
+        string? callSite = null)
+    {
+        var map = Start(RecordKind.ModChoice, anchor);
+        map.Add(2, owner);
+        map.AddIf(4, callSite);
+        map.Add(5, screen);
+        map.AddIf(6, field);
+        map.AddIf(8, result);
+        if (runRng is { Count: > 0 }) map.Add(9, RngMap(runRng));
+        map.AddIf(10, outcome);
+        if (playerRng is { Count: > 0 }) map.Add(11, PlayerRngMap(playerRng));
+        return map;
+    }
+
+    /// <summary>A ModChoice result (key 8): value type in key 1, the value in key 2, for type 99 its text in key 3.</summary>
+    public static CMap ModChoiceResult(int valueType, object? value = null, string? text = null) =>
+        new CMap { { 1, valueType } }.AddIf(2, value).AddIf(3, text);
 
     public static CMap Fault(long anchor, string message) => new() { { 0, (int)RecordKind.Fault }, { 1, anchor }, { 2, message } };
 

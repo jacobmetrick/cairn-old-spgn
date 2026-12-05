@@ -366,10 +366,19 @@ internal static class PausedPatch
 internal static class OverlayPatches
 {
     [HarmonyPostfix, HarmonyPatch(nameof(NOverlayStack.Push))]
-    private static void Pushed() => RecordingSession.Current?.MarkReady();
+    private static void Pushed(IOverlayScreen screen)
+    {
+        RecordingSession.Current?.MarkReady();
+        // E13 part E: watch a screen a mod opened for its pick.
+        ModScreenWatch.OnPush(screen);
+    }
 
     [HarmonyPostfix, HarmonyPatch(nameof(NOverlayStack.Remove))]
-    private static void Removed() => RecordingSession.Current?.MarkReady();
+    private static void Removed(IOverlayScreen screen)
+    {
+        RecordingSession.Current?.MarkReady();
+        if (screen != null) RecordingSession.Current?.OnModScreenRemoved(screen);
+    }
 }
 
 /// <summary>

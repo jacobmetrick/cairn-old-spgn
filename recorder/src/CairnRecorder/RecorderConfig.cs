@@ -118,6 +118,12 @@ internal sealed class RecorderConfig
     /// </summary>
     [JsonPropertyName("config_version")] public int ConfigVersion { get; set; } = CurrentConfigVersion;
 
+    /// <summary>
+    /// Debug option: also write the call site (the first mod frame when the screen was pushed) as key 4 of each
+    /// ModChoice record (spgn-spec E13 part E). Off by default to keep tapes small.
+    /// </summary>
+    [JsonPropertyName("mod_choice_call_site")] public bool ModChoiceCallSite { get; set; }
+
     public static void Load()
     {
         FormerFolder.CopyOnce();

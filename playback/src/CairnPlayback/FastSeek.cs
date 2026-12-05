@@ -15,11 +15,13 @@ namespace CairnPlayback;
 /// v0.114.0 code fast mode only changes timing and effects (and a card's attack delay), never game logic or a random
 /// draw. The game turns Instant into Fast at every launch, so it is not offered in its settings;</item>
 /// <item>game time runs <see cref="TimeScale"/> times faster (<see cref="CheckTimeScale"/> in an unattended check) (tweens, timers and animations the waits do not cover),
-/// and the frame rate is uncapped (the replay waits frame by frame).</item>
+/// and the frame rate is uncapped (the replay waits frame by frame);</item>
+/// <item>the switches of <see cref="FastCheckOptions"/>: in an unattended check also the game's
+/// <c>NonInteractiveMode</c>, no combat replay files and no combat asset preload; always no hit stop.</item>
 /// </list>
-/// Not used: <c>NonInteractiveMode</c> (the AutoSlayer's), which also changes how actions run and throws where the game
-/// otherwise logs, and <c>TestMode</c>, which picks rewards and card selections by itself. Every boundary is still
-/// checked during a seek, so a seek that changed the run would show divergences.
+/// Not used: <c>TestMode</c>, which picks rewards and card selections by itself and builds no room nodes, and
+/// <c>NetGameType.Replay</c>, under which the game drops the inputs the replay makes (docs/FAST-HEADLESS.md). Every
+/// boundary is still checked during a seek, so a seek that changed the run would show divergences.
 /// <para>The player's settings come back when the seek ends, however it ends. Should the game save its preferences
 /// meanwhile, it saves the player's own fast mode, not Instant (<see cref="PrefsGuard"/>).</para>
 /// </summary>
@@ -28,8 +30,9 @@ internal sealed class FastSeek
     /// <summary>Game time multiplier of a fast-forward watched in the window.</summary>
     public const double TimeScale = 4;
 
-    /// <summary>Game time multiplier of an unattended check (<see cref="BulkCheck"/>), where nothing is watched.</summary>
-    public const double CheckTimeScale = 4;
+    /// <summary>Game time multiplier of an unattended check (<see cref="BulkCheck"/>), where nothing is watched: x25, as
+    /// UndoAndRedo replays a room (x4 until 0.9.33; docs/FAST-HEADLESS.md).</summary>
+    public const double CheckTimeScale = 25;
 
     private readonly FastModeType _fastMode;
     private readonly double _timeScale;
@@ -44,9 +47,13 @@ internal sealed class FastSeek
     /// <summary>The player's own fast mode, which preferences are saved with while a seek runs.</summary>
     public FastModeType PlayersFastMode => _fastMode;
 
-    private FastSeek(int targetFloor)
+    /// <summary>The speed switches of this fast-forward (<see cref="FastCheckOptions"/>).</summary>
+    public FastCheckOptions Options { get; }
+
+    private FastSeek(int targetFloor, FastCheckOptions options)
     {
         TargetFloor = targetFloor;
+        Options = options;
         StartedMsec = Time.GetTicksMsec();
         _fastMode = SaveManager.Instance.PrefsSave.FastMode;
         _timeScale = Engine.TimeScale;
@@ -54,15 +61,16 @@ internal sealed class FastSeek
         _vsync = DisplayServer.WindowGetVsyncMode();
     }
 
-    public static FastSeek Begin(int targetFloor, double timeScale)
+    public static FastSeek Begin(int targetFloor, FastCheckOptions options)
     {
         Current?.End();
-        var seek = new FastSeek(targetFloor);
+        var seek = new FastSeek(targetFloor, options);
         Current = seek;
         SaveManager.Instance.PrefsSave.FastMode = FastModeType.Instant;
-        Engine.TimeScale = timeScale;
+        Engine.TimeScale = options.TimeScale;
         Engine.MaxFps = 0;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        if (options.NonInteractive) NonInteractiveSwitch.Install();
         return seek;
     }
 
@@ -71,6 +79,7 @@ internal sealed class FastSeek
     {
         if (Current != this) return;
         Current = null;
+        CombatReplaySwitch.Restore();
         SaveManager.Instance.PrefsSave.FastMode = _fastMode;
         Engine.TimeScale = _timeScale;
         Engine.MaxFps = _maxFps;

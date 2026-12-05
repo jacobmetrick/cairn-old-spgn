@@ -356,10 +356,10 @@ internal sealed class ReplayController
 
     private void BeginSeek(int floor)
     {
-        _seek = FastSeek.Begin(floor, CheckMode ? FastSeek.CheckTimeScale : FastSeek.TimeScale);
+        _seek = FastSeek.Begin(floor, CheckMode ? FastCheckOptions.ForCheck() : FastCheckOptions.Watched);
         Mode = PlaybackMode.Playing;
         string target = floor == int.MaxValue ? "the end of the tape" : $"floor {floor}";
-        Log.Line($"Fast-forwarding to {target}: fast mode Instant, game time x{Engine.TimeScale}, frame rate uncapped; every check stays on.");
+        Log.Line($"Fast-forwarding to {target}: fast mode Instant, {_seek.Options.Describe()}, frame rate uncapped; every check stays on.");
         Changed?.Invoke();
     }
 
@@ -620,6 +620,7 @@ internal sealed class ReplayController
 
     private void OnBeforeActionExecuted(GameAction action)
     {
+        if (_executor != null) NonInteractiveSwitch.BeforeAction(_executor, action);
         string? name = null;
         try { name = action.ToNetAction().GetType().Name; }
         catch { /* Hook actions have no net form; Spirebird records them as aux hook_action. */ }
@@ -661,6 +662,7 @@ internal sealed class ReplayController
             {
                 _driving++;
                 _timings.BeginStep();
+                CombatReplaySwitch.Apply();
                 try { ok = await ExecuteAsync(step); }
                 finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; _timings.EndStep(step); }
             }

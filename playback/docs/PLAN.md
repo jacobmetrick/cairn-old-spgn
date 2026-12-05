@@ -233,6 +233,10 @@ The Rewind mod and its co-op companion QuickLink (Nexus 211 and 280, decompiled 
   the power-card fly effect stubbed.
 - It checks no checksum.
 
+0.9.33: the rest of UndoAndRedo's replay switches, measured one by one in unattended checks (game time x25,
+non-interactive mode, no combat preload, no combat replay files, no hit stop; `NetGameType.Replay` and `TestMode`
+rejected): [FAST-HEADLESS.md](FAST-HEADLESS.md).
+
 ## 5. Checking every v0.114 tape (0.9.12 to 0.9.15, 2026-12-02)
 
 Every v0.114 tape the user had (23, copied into `tapes/v114/`) went through unattended headless checks. Of the 20

@@ -346,6 +346,18 @@ RewardClaim or ShopBuy record.
 
 **Without it.** A reader sees an ordinary run. That is correct for replaying: the records are one consistent run.
 
+**The game's run after a hand-off.** A replayer drives the run with saving off, and a hand-off does not turn it on,
+so the game writes no run save, run history or progress for a branched run (v0.114.0 `RunManager.OnEnded` and
+`RunSaveManager` write only when `ShouldSave`) **[decompile]**: a branch cannot overwrite the source run's history
+file. The live run's start time is the replayer's own (a new run's set-up time, or "now" in a save Cairn Playback's
+engine wrote for seek by simulation), not the source's (**[decompile]**; the engine's `save.rs`). Its run timer would show the replay's wall
+time, fast-forward included; Cairn Playback 0.9.43 sets it at the hand-off to the source's play time up to the last
+performed record (E12: key 23 summed within segments, less key 25), so the game's timer and score count the original
+player's time plus the new player's **[run]** (`sts2-envs` `runtime-handoff`; Cairn Playback `docs/RUN-TIME.md`).
+Run params key 9 (E16) of a branched tape is the source run's start time, because the preamble is copied: it names
+the source run's history file, which holds the floors before the hand-off **[source]**. A branched tape's own run time,
+for a reader, is its E12 segments: the copied ones and the one from the hand-off.
+
 ## E12. Decision timing: record keys 22–28
 
 **What.** How long the player took over each decision, and when every record was written. From Cairn Recorder 0.3.0
@@ -926,6 +938,11 @@ played more than once.
 
 **Cost.** The key byte and a 5-byte uint: 6 bytes in the preamble and 6 in the header, 12 per tape.
 
+**Replays and branches.** The start time of a run a replayer drives is not the tape's key 9: a replay is a new run
+(start time at its set-up) or starts from a save the replayer chose. On a branched tape (E11) key 9 stays the source
+run's, copied with the preamble. Neither collides with the source's history file: a replay, and a run it hands over,
+saves nothing (E11) **[decompile]**.
+
 **Without it.** Ignored (unknown key, core 9.2). A reader that knows E16 SHOULD pick the history file whose
 `start_time` equals key 9 (normally the file `<key 9>.run`), and MAY fall back to matching by run params for tapes
 without key 9 or when no file has that start time.
@@ -961,8 +978,8 @@ Confirmed in Cairn Playback's reader (`f6dbae2`, `ProducerTests`): the producer 
 producers, kind 13 is an unknown record, result 3 reads as no result, and the E2–E6 keys read as absent. E9 is read
 (each player starts with their recorded unlocks). E10 is read on branch `claude/modifier-props`: the settings are
 applied to each modifier, before the run-history file is consulted. E7 and E8 are written but not yet read. E11 needs
-no reader support: a branched tape replays as an ordinary run. E12 is not read by Cairn Playback yet; the shared
-reader library (`src/Spgn/TapeTiming.cs` in Cairn Recorder, to be copied to Cairn Playback) exposes each record's time,
+no reader support: a branched tape replays as an ordinary run. E12 is read by Cairn Playback 0.9.43 only for the run timer at a hand-off (E11, `HandOffRunTimeTests`); the shared
+reader library (`src/Spgn/TapeTiming.cs`, the same file in both mods) exposes each record's time,
 segment, think time, pauses, lag and game speed, and reads the keys only on Cairn tapes.
 
 E14 is read on Cairn Playback branch `claude/console-commands` (0.9.18): kind 15 only on Cairn tapes; a record with

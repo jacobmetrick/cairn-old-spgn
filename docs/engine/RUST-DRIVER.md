@@ -59,6 +59,18 @@ there is one copy.
 **Parity.** `cairn-sim replay TAPE` prints the same result JSON as `tape_replay.py` (status, floor, last record,
 decisions, plays, checks, divergences). `parity.py` runs both on every tape in `work/tapes/jsonl` and diffs.
 
+**Result (fork 13fc94e, mentor-accuracy 7b4f700).** `cairn-sim replay` gives the same result as `tape_replay.py` on all
+90 tapes `tape_run_all` runs (89 to the end, 1 diverged), every field identical, divergence details and the three
+mid-run tapes' start reports included. `cairn-sim run-all` reproduces all 124 rows of `tape-results.json`.
+Time over the 90 tapes: Python 40.7 s, Rust 34.0 s (one process per tape), 23 s for `run-all` in one process; a whole
+48-floor tape takes about 0.6 s. That's only slightly faster than Python, which the split above doesn't explain
+(engine stepping is about 5% of the Python run): the port probably still builds dict-shaped views (state as JSON)
+where Python did. Fast enough for an in-game seek, so left as a follow-up.
+
+`sim_check.py` (sts2-envs' simulator step) now replays tapes with `cairn-sim` when it's built
+(`.cache/spire-mentor/sts2-rs/target/replay/cairn-sim.exe`, or `CAIRN_SIM`), and with `tape_replay.py` otherwise or with
+`--driver python`.
+
 ## 3. Should the Python driver go? (the user asked, 2026-12-05)
 
 Yes, once the Rust driver matches it on every tape:

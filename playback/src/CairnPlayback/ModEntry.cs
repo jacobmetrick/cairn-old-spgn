@@ -29,6 +29,7 @@ public static class ModEntry
             return;
         }
         new Harmony(HarmonyId).PatchAll(typeof(ModEntry).Assembly);
+        SimSeek.Register();
         Enabled = true;
         LiveModBuilds.StartHashing();
         GD.Print($"{LogPrefix} {BuildLabel}.x loaded on game {running}. Open the main menu and choose \"Replay tape\".");

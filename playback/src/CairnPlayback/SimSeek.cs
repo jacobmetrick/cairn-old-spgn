@@ -1,0 +1,131 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Spgn;
+
+namespace CairnPlayback;
+
+/// <summary>
+/// Seek by simulation: Spire Mentor's engine (the native library <c>cairn_sim</c> in the mod folder, built from the
+/// jacobmetrick/spire-mentor fork, MIT) runs the tape up to the map move into the target floor and writes the game
+/// save there. The replay then starts from that save instead of fast-forwarding through every earlier floor.
+/// <para>
+/// Every failure is a refusal: no library, a co-op tape, a tape from another game build than the running one, a
+/// modifier or game mode the engine doesn't model, a divergence between the engine and the tape before the target,
+/// or an engine panic (caught in the library). The caller then fast-forwards as before.
+/// </para>
+/// </summary>
+internal static class SimSeek
+{
+    public const string LibraryName = "cairn_sim";
+
+    /// <summary>Why the library can't be used, or null once it loaded.</summary>
+    private static string? _unavailable;
+    private static bool _resolverSet;
+
+    /// <summary>Points <c>[DllImport("cairn_sim")]</c> at the mod's own folder. Called once from ModEntry.</summary>
+    public static void Register()
+    {
+        if (_resolverSet) return;
+        _resolverSet = true;
+        try
+        {
+            NativeLibrary.SetDllImportResolver(typeof(SimSeek).Assembly, Resolve);
+        }
+        catch (Exception ex)
+        {
+            _unavailable = $"could not register the engine library resolver: {ex.Message}";
+        }
+    }
+
+    private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? path)
+    {
+        if (name != LibraryName) return IntPtr.Zero;
+        string? file = LibraryPath();
+        return file != null && NativeLibrary.TryLoad(file, out var handle) ? handle : IntPtr.Zero;
+    }
+
+    /// <summary>The library's file next to CairnPlayback.dll for this OS, or null when the mod folder is unknown.</summary>
+    public static string? LibraryPath()
+    {
+        string? dir = Path.GetDirectoryName(typeof(SimSeek).Assembly.Location);
+        if (string.IsNullOrEmpty(dir)) return null;
+        string file = OperatingSystem.IsWindows() ? "cairn_sim.dll"
+            : OperatingSystem.IsMacOS() ? "libcairn_sim.dylib" : "libcairn_sim.so";
+        return Path.Combine(dir, file);
+    }
+
+    [DllImport(LibraryName, EntryPoint = "cairn_sim_call", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeCall([MarshalAs(UnmanagedType.LPUTF8Str)] string method, byte[] request, UIntPtr requestLen,
+        out IntPtr response, out UIntPtr responseLen);
+
+    [DllImport(LibraryName, EntryPoint = "cairn_sim_free", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void NativeFree(IntPtr response, UIntPtr responseLen);
+
+    /// <summary>One engine call: 0 = ok, 1 = refused or failed (the JSON has "error"), 2 = the engine panicked.</summary>
+    public static (int Code, string Json) Call(string method, string request)
+    {
+        if (_unavailable != null) return (1, ErrorJson(_unavailable));
+        byte[] req = Encoding.UTF8.GetBytes(request);
+        try
+        {
+            int code = NativeCall(method, req, (UIntPtr)req.Length, out var resp, out var len);
+            string json = resp == IntPtr.Zero ? "{}" : Marshal.PtrToStringUTF8(resp, checked((int)len.ToUInt64())) ?? "{}";
+            if (resp != IntPtr.Zero) NativeFree(resp, len);
+            return (code, json);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            _unavailable = $"the engine library is not usable ({LibraryPath() ?? LibraryName}): {ex.Message}";
+            return (1, ErrorJson(_unavailable));
+        }
+    }
+
+    private static string ErrorJson(string message) => new JsonObject { ["error"] = message }.ToJsonString();
+
+    /// <summary>The engine's version answer (commit, builds, modifiers), or null when the library can't be loaded.</summary>
+    public static string? Version()
+    {
+        var (code, json) = Call("version", "{}");
+        return code == 0 ? json : null;
+    }
+
+    /// <summary>
+    /// A start point at the map move into <paramref name="floor"/>, made by the engine, or null with the reason the
+    /// seek falls back to fast-forwarding. Runs off the game thread.
+    /// </summary>
+    public static async Task<(StartPoint? Start, string Note)> TryAsync(SpgnTape tape, string tapePath, int floor)
+    {
+        var h = tape.Header;
+        if (h.Multiplayer || h.RunParams.PlayerCount > 1) return (null, "co-op tapes are not simulated");
+        string? running = GameBuild.RunningVersion;
+        if (!string.Equals(h.GameVersion, running, StringComparison.OrdinalIgnoreCase))
+            return (null, $"the tape is from game {h.GameVersion}, this game is {running ?? "unknown"}");
+        if (tape.NetIds == null) return (null, "the tape has no net-ID table, so its actions can't be decoded");
+        try
+        {
+            return await Task.Run(() =>
+            {
+                string rows = TapeRows.ToJsonl(tape, tapePath);
+                var req = new JsonObject { ["rows"] = rows, ["floor"] = floor, ["game_version"] = running };
+                var (code, json) = Call("seek", req.ToJsonString());
+                var resp = JsonNode.Parse(json) as JsonObject;
+                if (code != 0 || resp == null)
+                    return ((StartPoint?)null, (code == 2 ? "the engine failed: " : "") + (resp?["error"]?.GetValue<string>() ?? $"engine code {code}"));
+                int record = resp["record"]?.GetValue<int>() ?? throw new InvalidDataException("engine answer has no record");
+                var save = resp["save"] as JsonObject ?? throw new InvalidDataException("engine answer has no save");
+                string source = resp["source"]?.GetValue<string>() ?? "Spire Mentor's engine";
+                string note = resp["note"]?.GetValue<string>() ?? "";
+                return (new StartPoint(record, save.ToJsonString(), source), note);
+            });
+        }
+        catch (Exception ex)
+        {
+            return (null, $"the engine's answer could not be used: {ex.Message}");
+        }
+    }
+}

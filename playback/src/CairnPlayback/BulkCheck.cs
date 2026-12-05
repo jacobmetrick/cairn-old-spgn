@@ -40,6 +40,17 @@ internal static class BulkCheck
     public const double HandOffSeconds = 5;
     public static bool HandOff => OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).Contains(HandOffArgument);
 
+    /// <summary>
+    /// Opt-in with <c>--cairn-check-simseek=FLOOR</c>: each single-player tape (not a start file) first asks the engine
+    /// for a save at FLOOR (seek by simulation, <see cref="SimSeek"/>) and is checked from there. A refusal is written
+    /// to the results and the tape is checked from its start. Lets the in-game seek by simulation be tested headless.
+    /// </summary>
+    public const string SimSeekArgument = "--cairn-check-simseek";
+    public static int? SimSeekFloor => OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())
+        .Where(a => a.StartsWith(SimSeekArgument + "=", StringComparison.Ordinal))
+        .Select(a => int.TryParse(a[(SimSeekArgument.Length + 1)..], out int f) ? f : (int?)null)
+        .FirstOrDefault(f => f != null);
+
     /// <summary>The paths given after <see cref="Argument"/>, or null when the game was not started to check tapes.</summary>
     private static string? RequestedPaths()
     {
@@ -143,7 +154,8 @@ internal static class BulkCheck
                 _currentDamage = damage.Summary;
                 _flagged++;
             }
-            await ReplayController.StartAsync(copy, viewSlot: slot, check: true, start: start);
+            var controller = await ReplayController.StartAsync(copy, viewSlot: slot, check: true, start: start, simSeekFloor: start == null ? SimSeekFloor : null);
+            if (controller.SimNote is { } simNote) Write($"simseek\t-\t-\t{label}\t{simNote}\t-");
         }
         catch (Exception ex)
         {

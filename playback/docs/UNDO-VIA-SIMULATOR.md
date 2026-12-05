@@ -4,6 +4,22 @@ Status: design only. Nothing here is built. It extends `PLAN.md` §1 (stepping b
 written alongside the simulator-backed seek being built in `mentor-accuracy` (Spire Mentor's Rust engine drives a tape to
 a point, then exports a game save the game loads).
 
+**Update 2026-12-05.** The seek this builds on now ships (Playback 0.9.34–0.9.39), which changes some premises below:
+- **Where the engine runs:** in-process, through `cairn_sim.dll` (Rust crate `cairn-sim` in the spire-mentor fork).
+  `save_export` and the Python driver are gone; read "`save_export`" below as cairn-sim's save writer, and "Python
+  `copy`/`deepcopy`" (§5.2) as a Rust `clone()` inside `cairn-sim`. The per-room cache (§5.2) belongs in that crate, held
+  in the game's memory between calls.
+- **Speed:** a whole 48-floor tape takes about 0.3 s in the Rust driver (measured), so the tables' "ms to ~1 s, inferred" estimate holds.
+- **§5.4 is out of date:**
+  - Modifiers: Flight, Terminal, All Star and Deadly Events, dailies and SealedDeck are now modelled.
+  - Export gaps: card and relic props, `max_energy` and per-floor stats are now written. What's left (relic skins, some
+    relics' contents, floor-history choices) is listed in each start file.
+  - Builds: v0.111 saves are written in v0.111's format. Mid-run tapes seek from the game's run history.
+- **Open:** in about two thirds of hand-offs the first state checksum after loading differs, while every decision still
+  matches (mentor-accuracy `sweep-results.md`). Undo built on E anchors inherits this until it's fixed.
+
+Undo itself is still not built.
+
 **Marks used below.**
 - **Confirmed (code):** read in the v0.114.0 `sts2.dll` decompile (ilspycmd 9.1, 2026-12-03), in this repo, in Cairn
   Recorder, or in the Spire Mentor clone at `mentor-accuracy/.cache/spire-mentor`.

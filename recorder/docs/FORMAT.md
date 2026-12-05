@@ -387,7 +387,7 @@ and the difference together take 2.4 ms on a 54 KB ARAM: Mayhem save and 3.1–5
 (`ModStateChangeTests.CostOfReadingTheSaveAfterEverySave`, a desktop CPU, outside the game): about 75–180 ms per run of
 about 31 saves, spread over the run.
 
-## Picks on a mod's own screens (extension, spgn-spec E13 part E, 0.4.5)
+## Picks on a mod's own screens (extension, spgn-spec E13 part E, 0.5.2)
 
 For a mod that opens its own screen and applies the result itself, so the pick never reaches
 `PlayerChoiceSynchronizer` (ARAM: Mayhem's rune picks in single player).

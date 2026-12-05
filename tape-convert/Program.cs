@@ -1,6 +1,9 @@
 // tape-convert: SPGN tapes to JSONL for mentor-accuracy's replay driver.
 //   tape-convert inventory <dir>...        one JSON line per tape: seed, build, character, mode, modifiers
 //   tape-convert convert <tape> <out.jsonl> header line, then one line per record with payloads decoded
+//   tape-convert convert-many <list|->      many conversions in one process (the game's DLL loads once): each list
+//                                           line is "<tape>\t<out.jsonl>"; one JSON status line per tape on stdout
+// inventory also takes single .spgn files.
 // Player net IDs are never written: in co-op they can be Steam IDs. Owners become player indexes.
 using System.Collections;
 using System.Reflection;
@@ -19,11 +22,12 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
 
 PropertyNames.Fill();
 
-if (args.Length < 2) { Console.Error.WriteLine("usage: tape-convert inventory <dir>... | convert <tape> <out.jsonl>"); return 2; }
+if (args.Length < 2) { Console.Error.WriteLine("usage: tape-convert inventory <dir|tape>... | convert <tape> <out.jsonl> | convert-many <list|->"); return 2; }
 return args[0] switch
 {
     "inventory" => Converter.Inventory(args.Skip(1)),
     "convert" => Converter.Convert(args[1], args[2]),
+    "convert-many" => Converter.ConvertMany(args[1] == "-" ? Console.In : new StreamReader(args[1])),
     _ => 2,
 };
 
@@ -63,12 +67,44 @@ static class Converter
     public static int Inventory(IEnumerable<string> dirs)
     {
         foreach (var dir in dirs)
-            foreach (var f in Directory.GetFiles(dir, "*.spgn").OrderBy(x => x))
+            foreach (var f in File.Exists(dir) ? new[] { dir } : Directory.GetFiles(dir, "*.spgn").OrderBy(x => x).ToArray())
             {
                 try { Console.WriteLine(JsonSerializer.Serialize(HeaderOf(SpgnTape.Load(f), f), Json)); }
                 catch (Exception ex) { Console.WriteLine(JsonSerializer.Serialize(new { t = "tape_header", file = Path.GetFileName(f), error = ex.Message })); }
             }
         return 0;
+    }
+
+    /// <summary>
+    /// Convert each "tape\tout" line of the list, one status line per tape: {"in","out","ok":true} or {"in","out","error"}.
+    /// A bad tape is reported, its partial output removed, and the rest go on. Exit code 1 if any tape failed.
+    /// </summary>
+    public static int ConvertMany(TextReader list)
+    {
+        // Status lines only on stdout: anything else the game's code prints goes to stderr.
+        var status = Console.Out;
+        Console.SetOut(Console.Error);
+        void Report(object o) { status.WriteLine(JsonSerializer.Serialize(o, Json)); status.Flush(); }
+        int failed = 0;
+        for (string? line; (line = list.ReadLine()) != null;)
+        {
+            if (line.Trim().Length == 0) continue;
+            var parts = line.Split('\t');
+            if (parts.Length != 2) { failed++; Report(new { @in = line, error = "expected <tape>\\t<out.jsonl>" }); continue; }
+            var (input, output) = (parts[0], parts[1]);
+            try
+            {
+                Convert(input, output);
+                Report(new { @in = input, @out = output, ok = true });
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                try { File.Delete(output); } catch { }
+                Report(new { @in = input, @out = output, error = ex.Message });
+            }
+        }
+        return failed == 0 ? 0 : 1;
     }
 
     public static int Convert(string path, string outPath)

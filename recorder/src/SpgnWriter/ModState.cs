@@ -240,18 +240,22 @@ public static class ModStateRecord
     /// The record, or null when there is nothing to write (no entry, no declared config and nothing left out). Entries
     /// are cut to <see cref="MaxValueBytes"/> here; <paramref name="left"/> holds what the privacy rules dropped (and, at
     /// a run start or resume, the excluded mods and the declared config left out), and what the cap drops is added to
-    /// it. <paramref name="config"/> is key 4, from <see cref="DeclaredConfig.Read"/>.
+    /// it. <paramref name="config"/> is key 4, from <see cref="DeclaredConfig.Read"/>. <paramref name="removed"/> is key 7
+    /// (occasion 3); <paramref name="whole"/> gives, for an occasion 3 entry, the save's whole entry, so a saved property
+    /// the cap leaves out is named by its index there.
     /// </summary>
-    public static CMap? Build(long anchor, int occasion, IEnumerable<SaveEntry> entries, List<string> left, TMap? config = null)
+    public static CMap? Build(long anchor, int occasion, IEnumerable<SaveEntry> entries, List<string> left, TMap? config = null,
+        IReadOnlyList<string[]>? removed = null, Func<string, SaveEntry?>? whole = null)
     {
         var kept = new List<object?>();
         foreach (var entry in entries)
-            if (Cap(entry, left) is { } capped) kept.Add(capped.ToCbor());
-        if (kept.Count == 0 && left.Count == 0 && config is not { Count: > 0 }) return null;
+            if (Cap(entry, left, whole?.Invoke(entry.Pointer)) is { } capped) kept.Add(capped.ToCbor());
+        if (kept.Count == 0 && left.Count == 0 && config is not { Count: > 0 } && removed is not { Count: > 0 }) return null;
         var map = new CMap { { 0, Kind }, { 1, anchor }, { 2, occasion } };
         if (kept.Count > 0) map.Add(3, kept);
         if (config is { Count: > 0 }) map.Add(4, config);
         if (left.Count > 0) map.Add(6, left);
+        if (removed is { Count: > 0 }) map.Add(7, removed.Select(r => (object?)r.Cast<object?>().ToList()).ToList());
         return map;
     }
 
@@ -259,8 +263,17 @@ public static class ModStateRecord
     /// A copy of the entry without members or saved properties over <see cref="MaxValueBytes"/> of CBOR, each named in
     /// <paramref name="omitted"/> as <c>"&lt;pointer&gt;: too large (&lt;n&gt; bytes)"</c>; null when nothing is left.
     /// </summary>
-    public static SaveEntry? Cap(SaveEntry entry, List<string> omitted)
+    public static SaveEntry? Cap(SaveEntry entry, List<string> omitted, SaveEntry? whole = null)
     {
+        // A change record's entry holds only some saved properties: one left out is named by its index in the save's entry.
+        int IndexInSave(string group, JsonNode? item, int i)
+        {
+            if (whole?.Members["props"]?[group] is not JsonArray all || item?["name"] is not JsonValue n) return i;
+            string name = n.ToString();
+            for (int k = 0; k < all.Count; k++)
+                if (all[k]?["name"] is JsonValue m && m.ToString() == name) return k;
+            return i;
+        }
         var members = (JsonObject)entry.Members.DeepClone();
         foreach (string name in members.Select(kv => kv.Key).ToList())
         {
@@ -272,10 +285,10 @@ public static class ModStateRecord
                 {
                     if (props[group] is not JsonArray list) continue;
                     var sizes = list.Select(item => CborEncoder.Encode(ModStateJson.ToCbor(item)).Length).ToList();
+                    for (int i = 0; i < sizes.Count; i++)
+                        if (sizes[i] > MaxValueBytes) omitted.Add($"{at}/{ModStateJson.Escape(group)}/{IndexInSave(group, list[i], i)}: too large ({sizes[i]} bytes)");
                     for (int i = list.Count - 1; i >= 0; i--)
                         if (sizes[i] > MaxValueBytes) list.RemoveAt(i);
-                    for (int i = 0; i < sizes.Count; i++)
-                        if (sizes[i] > MaxValueBytes) omitted.Add($"{at}/{ModStateJson.Escape(group)}/{i}: too large ({sizes[i]} bytes)");
                     if (list.Count == 0 && sizes.Count > 0) props.Remove(group);
                 }
                 if (props.Count == 0) members.Remove(name);
@@ -322,5 +335,200 @@ public static class ModStateRecord
         {
             return null;
         }
+    }
+}
+
+/// <summary>
+/// ModState occasion 3 (spgn-spec E13 part B): the difference between the built-up state and a save's mod state, and
+/// applying such a difference. A save-entry is compared member by member, and a <c>props</c> object (groups of
+/// <c>{name, value}</c> saved properties) saved property by saved property, by name.
+/// </summary>
+public static class ModStateChanges
+{
+    /// <summary>
+    /// What changed from <paramref name="before"/> to <paramref name="after"/>: each entry that is new or changed, with
+    /// only its new or changed members (inside <c>props</c> only the new or changed saved properties), and what
+    /// disappeared as key 7 items (<c>[pointer]</c>, <c>[pointer, member]</c>, <c>[pointer, "props", name]</c>). Both
+    /// are empty when nothing changed. Computed on the walked state, before the size cap.
+    /// </summary>
+    public static (List<SaveEntry> Changed, List<string[]> Removed) Diff(IEnumerable<SaveEntry> before, IEnumerable<SaveEntry> after)
+    {
+        var changed = new List<SaveEntry>();
+        var removed = new List<string[]>();
+        var beforeBy = new Dictionary<string, SaveEntry>(StringComparer.Ordinal);
+        foreach (var e in before) beforeBy[e.Pointer] = e;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in after)
+        {
+            seen.Add(a.Pointer);
+            if (!beforeBy.TryGetValue(a.Pointer, out var b))
+            {
+                changed.Add(new SaveEntry(a.Pointer, a.Mod, (JsonObject)a.Members.DeepClone()));
+                continue;
+            }
+            var members = new JsonObject();
+            foreach (var (name, value) in a.Members)
+            {
+                var old = b.Members[name];
+                if (name == "props" && IsProps(value) && IsProps(old))
+                {
+                    var (props, gone) = DiffProps((JsonObject)value!, (JsonObject)old!);
+                    if (props.Count > 0) members[name] = props;
+                    removed.AddRange(gone.Select(n => new[] { a.Pointer, "props", n }));
+                }
+                else if (!b.Members.ContainsKey(name) || !JsonNode.DeepEquals(value, old))
+                {
+                    members[name] = value?.DeepClone();
+                }
+            }
+            foreach (var (name, _) in b.Members)
+                if (!a.Members.ContainsKey(name)) removed.Add(new[] { a.Pointer, name });
+            if (members.Count > 0) changed.Add(new SaveEntry(a.Pointer, a.Mod, members));
+        }
+        foreach (var b in beforeBy.Values)
+            if (!seen.Contains(b.Pointer)) removed.Add(new[] { b.Pointer });
+        return (changed, removed);
+    }
+
+    /// <summary>
+    /// The state <paramref name="state"/> with an occasion 3 record's removals (key 7) and changes (key 3) applied, in
+    /// that order. New entries, members and saved properties go at the end; changed ones keep their place. The input is
+    /// not changed.
+    /// </summary>
+    public static List<SaveEntry> Apply(IEnumerable<SaveEntry> state, IEnumerable<SaveEntry> changed, IEnumerable<IReadOnlyList<string>> removed)
+    {
+        var list = state.Select(e => new SaveEntry(e.Pointer, e.Mod, (JsonObject)e.Members.DeepClone())).ToList();
+        int Find(string pointer) => list.FindIndex(e => e.Pointer == pointer);
+        foreach (var r in removed)
+        {
+            if (r.Count == 0 || Find(r[0]) is var i && i < 0) continue;
+            var members = list[i].Members;
+            if (r.Count == 1) list.RemoveAt(i);
+            else if (r.Count == 2) members.Remove(r[1]);
+            else if (r.Count == 3 && r[1] == "props" && members["props"] is JsonObject props)
+            {
+                RemoveProp(props, r[2]);
+                if (props.Count == 0) members.Remove("props");
+            }
+            if (r.Count > 1 && members.Count == 0) list.RemoveAt(i);
+        }
+        foreach (var c in changed)
+        {
+            int i = Find(c.Pointer);
+            if (i < 0)
+            {
+                list.Add(new SaveEntry(c.Pointer, c.Mod, (JsonObject)c.Members.DeepClone()));
+                continue;
+            }
+            var members = list[i].Members;
+            foreach (var (name, value) in c.Members)
+            {
+                if (name == "props" && IsProps(value) && IsProps(members[name]))
+                    MergeProps((JsonObject)members[name]!, (JsonObject)value!);
+                else
+                    members[name] = value?.DeepClone();
+            }
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// A <c>props</c> object as the game writes saved properties: groups (<c>ints</c>, <c>strings</c>, ...), each an array
+    /// of <c>{name, value}</c> with a text name. Anything else is compared as one member.
+    /// </summary>
+    public static bool IsProps(JsonNode? node) =>
+        node is JsonObject groups && groups.All(g => g.Value is JsonArray items
+            && items.All(i => i is JsonObject p && p["name"] is JsonValue n && n.GetValueKind() == JsonValueKind.String && p.ContainsKey("value")));
+
+    private static IEnumerable<(string Group, string Name, JsonObject Item)> Items(JsonObject props) =>
+        props.SelectMany(g => ((JsonArray)g.Value!).Select(i => (g.Key, i!["name"]!.GetValue<string>(), (JsonObject)i!)));
+
+    private static (JsonObject Props, List<string> Gone) DiffProps(JsonObject after, JsonObject before)
+    {
+        var old = new Dictionary<string, (string Group, JsonObject Item)>(StringComparer.Ordinal);
+        foreach (var (group, name, item) in Items(before)) old.TryAdd(name, (group, item));
+        var diff = new JsonObject();
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (group, name, item) in Items(after))
+        {
+            present.Add(name);
+            if (old.TryGetValue(name, out var o) && o.Group == group && JsonNode.DeepEquals(o.Item["value"], item["value"])) continue;
+            if (diff[group] is not JsonArray list) diff[group] = list = new JsonArray();
+            list.Add(item.DeepClone());
+        }
+        return (diff, old.Keys.Where(n => !present.Contains(n)).ToList());
+    }
+
+    private static void RemoveProp(JsonObject props, string name)
+    {
+        foreach (var (group, node) in props.ToList())
+        {
+            if (node is not JsonArray items) continue;
+            for (int i = items.Count - 1; i >= 0; i--)
+                if (items[i] is JsonObject p && p["name"] is JsonValue n && n.GetValueKind() == JsonValueKind.String && n.GetValue<string>() == name)
+                    items.RemoveAt(i);
+            if (items.Count == 0) props.Remove(group);
+        }
+    }
+
+    private static void MergeProps(JsonObject into, JsonObject changes)
+    {
+        foreach (var (group, name, item) in Items(changes).ToList())
+        {
+            if (into[group] is JsonArray same && same.FirstOrDefault(i => i is JsonObject p && p["name"]?.GetValue<string>() == name) is { } existing)
+            {
+                same[same.IndexOf(existing)] = item.DeepClone();
+                continue;
+            }
+            RemoveProp(into, name); // the property may have moved to another group
+            if (into[group] is not JsonArray list) into[group] = list = new JsonArray();
+            list.Add(item.DeepClone());
+        }
+    }
+}
+
+/// <summary>
+/// The recorder's side of occasion 3: the built-up state (the last occasion 1 or 2 record's state, with every later
+/// occasion 3 record applied), kept in memory, and the change record for each save whose mod state differs from it.
+/// The built-up state is the walked state before the size cap and the E10 skip, as a reader that treats skipped
+/// modifiers as present with E10's values rebuilds it.
+/// </summary>
+public sealed class ModStateChangeTracker
+{
+    private List<SaveEntry>? _builtUp;
+    private HashSet<string> _omitted = new(StringComparer.Ordinal);
+
+    /// <summary>True once an occasion 1 or 2 record (or a resumed session's start) gave the state to build on.</summary>
+    public bool HasBase => _builtUp != null;
+
+    /// <summary>
+    /// Starts the built-up state again from a save's whole mod state: at an occasion 1 or 2 record, or at a resume with
+    /// no mod state. <paramref name="omitted"/> is what the privacy rules left out of that save.
+    /// </summary>
+    public void Reset(IEnumerable<SaveEntry> entries, IEnumerable<string> omitted)
+    {
+        _builtUp = entries.ToList();
+        _omitted = new HashSet<string>(omitted, StringComparer.Ordinal);
+    }
+
+    /// <summary>Forgets the built-up state: no change record is written until the next <see cref="Reset"/>.</summary>
+    public void Clear() => _builtUp = null;
+
+    /// <summary>
+    /// The occasion 3 record for a save whose mod state is <paramref name="entries"/> (after the privacy rules), or null
+    /// when it is the built-up state (or there is none yet). Key 6 names what the size cap leaves out of the changes and
+    /// what the privacy rules leave out that they did not at the last save. The built-up state becomes the save's.
+    /// </summary>
+    public CMap? Next(long anchor, IReadOnlyList<SaveEntry> entries, IReadOnlyList<string> omitted)
+    {
+        if (_builtUp == null) return null;
+        var (changed, removed) = ModStateChanges.Diff(_builtUp, entries);
+        var left = omitted.Where(o => !_omitted.Contains(o)).ToList();
+        var after = entries.ToDictionary(e => e.Pointer, StringComparer.Ordinal);
+        _builtUp = entries.ToList();
+        _omitted = new HashSet<string>(omitted, StringComparer.Ordinal);
+        if (changed.Count == 0 && removed.Count == 0 && left.Count == 0) return null;
+        return ModStateRecord.Build(anchor, ModStateRecord.OccasionChanged, changed, left, removed: removed,
+            whole: p => after.GetValueOrDefault(p));
     }
 }

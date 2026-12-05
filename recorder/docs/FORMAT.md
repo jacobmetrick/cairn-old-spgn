@@ -88,7 +88,7 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 | 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. **Extension: key 20** = each player's own unlocks as the resumed save holds them (below). | `RunStarted` on a resumed run with a journal |
 | 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). **Extensions:** `hook_action` carries key 8 = `GameAction.Id`, key 9 = `GenericHookGameAction.HookId` (absent for other unrecordable actions) and key 10 = the `GameActionType` name; new type `action_resumed` (key 8 = the resumed action's ID, owner = that action's owner) for each `ActionQueueSet.ActionResumed`, which the game's own `CombatReplayEvent` stream also records. Key 3 of `shop_purchase` is now the buyer (it was always the local player). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked`, `ActionQueueSet.ActionResumed` |
 | 13 | NetMessage | **Extension.** A message from another player, written when the game hands it to its handlers. Key 2 = sender net ID, 3 = message class name, 4 = the message's own `PacketWriter` serialization (no message-bus header), 5 = the build's message type ID (`MessageTypes.ToId`; prefer the name), 6 = `true` when the game had held the message until the local player reached its location (absent otherwise), 7 = the owning mod's manifest ID on a message type a mod declares (`""` when no loaded mod owns it; absent on game types), 8 = `true` when the game handed it to its handlers before the run started (released inside `RunManager.Launch`; written right after the session's start records). See "Co-op" below. | `RunLocationTargetedMessageBuffer.CallHandlersOfType` (private), `OnLocationChanged`; mods' types: `NetMessageBus.SendMessageToAllHandlers`, `RunManager.Launch` | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
-| 14 | ModState | **Extension (spgn-spec E13).** The mod-owned parts of the run save, at the first save of a run with mod state and after a resume; with it, **boundary key 30** on room entries = their digest. See "Mod state" below. | `SaveManager.Saved` |
+| 14 | ModState | **Extension (spgn-spec E13).** The mod-owned parts of the run save, at the first save of a run with mod state, after a resume, and after each later save that changed it (only the changes); with it, **boundary key 30** on room entries = their digest. See "Mod state" below. | `SaveManager.Saved` |
 | 6 | Fault | Yes. A handler exception writes one fault and stops recording for that session; the tape is marked incomplete. Also written when a run resumes without a journal and when a truncated journal tail is cut on resume. | |
 | 7 | Checksum | Checksum values: yes, when the game's `ChecksumTracker` is enabled (`record_checksums`, on by default). Full `NetFullCombatState` dumps: **off by default** (`dump_combat_states`), because they make tapes many times larger. | `ChecksumTracker.ChecksumGenerated` |
 | 8 | RewardClaim | Yes: gold, relic, potion, special card on claim; card rewards once the index choice arrives; card removal once the deck choice arrives; skips. Key 2 is the game's own `Reward.RewardsSetIndex`, a fixed sort order per reward type (gold 1, potion 2, relic 3, special card 4, card 5, card removal 7; v0.113 adds card upgrade 8). Key 3 is the format's reward type (1 card, 2 gold, 3 potion, 4 relic, 5 card removal, 6 special card), mapped from the reward's class. **Extension: type 7 = card upgrade** (v0.113's `CardUpgradeReward`, v0.113 build only), written once the deck pick arrives, with its deck indices, like card removal; skips are written too. **Extension: key 9** = the reward owner's net ID. In co-op, teammates' claims are written too (see "Co-op"). | `RewardsSetSynchronizer.SelectLocalReward`, `RewardsSetSynchronizer.SelectRewardForPlayer` (teammates), `Reward.OnSkipped` |
@@ -309,8 +309,9 @@ Saved properties are not walked further (a card inside a mod relic's props is pa
 `{1: JSON Pointer to the object ("" for the run), 2: owning mod ID (rule 1 only), 3: the kept members as CBOR}`;
 JSON becomes CBOR as RFC 8949 section 6.2 says (text-keyed maps in the save's order, integers, 64-bit floats for other
 numbers). Key 6 what was left out, by location only: `"<pointer>: private name"`, `"<pointer>: local path"`,
-`"<pointer>: too large (<n> bytes)"`. Keys 4, 5 and 7 (declared config, code contract, patch map) are not written yet.
-A record is written only when key 3 or key 6 has anything.
+`"<pointer>: too large (<n> bytes)"`. Key 4 is part C's declared config (occasions 1 and 2); key 5 (code contract) is
+not written. Key 7, occasion 3 only, lists what disappeared: `[pointer]` for a whole entry, `[pointer, member]` for one
+member, `[pointer, "props", name]` for one saved property. A record is written only when key 3, 4, 6 or 7 has anything.
 
 - **Occasion 1:** the first save of a new run that has mod state (after the privacy rules and `mod_state_exclude`).
   ARAM: Mayhem adds its modifier after the run's first save, so this can be a later save than the first room's. A
@@ -318,8 +319,19 @@ A record is written only when key 3 or key 6 has anything.
   left out of this record.
 - **Occasion 2:** on a resume, from the save the game loaded (read when the session starts), written right after the
   reload's room-entry boundary.
-- **Occasion 3:** only with `mod_state_changes: true` (default off): the whole mod state again after a room-entry
-  boundary whose digest differs from the last ModState's.
+- **Built-up state:** the last occasion 1 or 2 record's state with every later occasion 3 record applied in order. The
+  recorder keeps it in memory: the whole walked state of that save, before the size cap and with the modifiers the E10
+  skip left out of the record (a reader takes those as present with E10's values). It starts again at each occasion 1
+  or 2 record; a resume whose save has no mod state (no occasion 2) starts it empty.
+- **Occasion 3** (since 0.4.5, on by default; `mod_state_changes: false` turns it off): after every run save, at a
+  room entry or in the middle of a room, whose mod state differs from the built-up state. Only the difference: in key
+  3 each entry that is new or changed, with only its new or changed members, and inside `props` only the new or
+  changed saved properties (compared by name; one that moves to another group counts as changed); in key 7 what
+  disappeared. A save that changes nothing writes nothing; there is no size threshold. The difference is taken before
+  the size cap, so applying the record to the built-up state gives the save's mod state except what key 6 names; a
+  saved property the cap leaves out is named by its index in the save's entry. Key 6 also names what the privacy rules
+  drop that they did not drop at the previous save. Before a resume's occasion 2 is written (at the reload's room
+  entry), saves are only kept; a save in between would be written as occasion 3 right after it.
 - **Branched tapes:** nothing is written at the hand-off; later saves still give digests.
 
 **Boundary key 30**, room entries only: a uint32, CRC-32C of the lines `<pointer>\t<members as compact JSON>`
@@ -340,7 +352,10 @@ with many saved properties (ARAM: Mayhem's) keeps the ones that fit.
 
 **Config** (`cairn-recorder/config.json`): `mod_state` (default `true`) turns all of it off; `mod_state_exclude`
 lists mod IDs whose entries are left out (entries without a mod, such as `save_dict_*`, are not affected);
-`mod_state_changes` (default `false`) adds occasion-3 records. A failure while reading mod state writes one Fault record
+`mod_state_changes` (default `true`) writes occasion-3 records; `false` turns them off. Before 0.4.5 this key meant
+"also write the whole state at room entries", off by default, and the first launch wrote `false` into `config.json`;
+a file without `config_version` (written since 0.4.5) is taken to hold that old default, so the recorder sets the key to
+`true` and rewrites the file once. A failure while reading mod state writes one Fault record
 (`mod state …; mod state not recorded from here`, which marks the tape incomplete like every fault) and stops mod state
 for the session; the rest of the recording goes on.
 
@@ -352,7 +367,15 @@ in a test environment (v0.114.0, copied into `tapes/saves/`), the walker finds e
 (2026-12-03, two played runs in the same environment, one with a save and quit and Continue): occasion 1 at the
 first save (in the Neow room), occasion 2 right after the reload's room entry, equal to what the walker gives on the
 save the game loaded, and boundary key 30 on every later room entry, equal to that save's digest; no faults. Occasion
-3 (off by default) has run only in tests.
+3 as changes only (0.4.5) has run only in tests (`ModStateChangeTests`): a difference with added, changed and removed
+entries, members and saved properties that, applied to the built-up state, gives the save's state; no record when
+nothing changed; the cap inside a difference; a modifier left out for E10 that changes later.
+
+**Cost of reading the save after every save.** `SaveManager.Saved` already led to a read of the run save after every
+save since 0.4.0 (for the digest), so 0.4.5 adds only the difference. Reading, walking, the privacy rules, the digest
+and the difference together take 2.4 ms on a 54 KB ARAM: Mayhem save and 3.1–5.8 ms on 84 KB late-run saves
+(`ModStateChangeTests.CostOfReadingTheSaveAfterEverySave`, a desktop CPU, outside the game): about 75–180 ms per run of
+about 31 saves, spread over the run.
 
 ## Deliberate differences from Spirebird tapes
 - Recorder name and version in preamble key 6 and header key 6.

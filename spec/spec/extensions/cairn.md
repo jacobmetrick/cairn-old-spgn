@@ -50,6 +50,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
 | E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); config values a mod declares in its manifest (part C); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
+| E16 | key **9** | run params | the run's start time (the game's `start_time`, which names its run-history file) | ignores it; finds the run-history file by seed and other run params, which can be ambiguous |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -902,6 +903,33 @@ diverged at that play's state checksum, hence the waiting rule above. **Not yet 
 
 ---
 
+## E16. Run params key 9: run start time
+
+(E15 is the proposed number of [`../../design/mod-screen-choices.md`](../../design/mod-screen-choices.md).)
+
+**What.** Uint, Unix seconds: the run's start time as the game keeps it (`RunManager._startTime`), the value the run
+save and the run-history file write as `start_time`. The game names the history file of a finished run
+`saves/history/<start_time>.run`. In header key 5 and preamble key 5; left out when the producer cannot read it. A
+reader ignores it on tapes from other producers. **[decompile]** of v0.111.0 and v0.114.0, **[tests]**.
+
+**Where the data comes from.** `RunManager.InitializeShared` sets the field before `RunStarted`, which starts the
+recording: to the current time for a new run, and to the save's `start_time` for a continued save (single player, a
+co-op host, and a co-op client, which loads the host's save from the lobby). So a tape recorded from a continued save
+carries the original run's start time, not the time of the resume. `RunHistoryUtilities` copies the save's
+`StartTime` into the history, and `RunHistorySaveManager` names the file from it. **[decompile]**; a played resume
+has not been recorded with it yet (**[inferred]** for that path).
+
+**Why.** A tape recorded from a continued save starts at a later floor. A replayer that simulates the earlier floors
+(Cairn Playback's seek by simulation) needs the run's history file. Before E16 it could only match by seed, build,
+ascension and characters, and pick among several matches by time, which can choose the wrong run when one seed was
+played more than once.
+
+**Cost.** The key byte and a 5-byte uint: 6 bytes in the preamble and 6 in the header, 12 per tape.
+
+**Without it.** Ignored (unknown key, core 9.2). A reader that knows E16 SHOULD pick the history file whose
+`start_time` equals key 9 (normally the file `<key 9>.run`), and MAY fall back to matching by run params for tapes
+without key 9 or when no file has that start time.
+
 ## Differences in values (no new numbers)
 
 These use core numbers with values that differ from Spirebird's on the same run. Readers comparing producers should
@@ -941,6 +969,9 @@ E14 is read on Cairn Playback branch `claude/console-commands` (0.9.18): kind 15
 key 6 true and no key 5 is an input, run through `DevConsole.ProcessNetCommand` for the player in key 4; every other
 kind-15 record is logged at its step and not run; the replay log opens with a note when header key 132 shows console
 use.
+
+E16 is written by Cairn Recorder 0.4.6 and read by Cairn Playback 0.9.37 (`RunHistoryLookupTests`): seek by
+simulation takes the history file whose `start_time` equals key 9, and falls back to the seed match when there is none.
 
 E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on Cairn tapes.
 - **Refusal:** a tape whose ModState names a mod the game has not loaded is refused.

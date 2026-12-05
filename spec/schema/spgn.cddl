@@ -51,6 +51,7 @@ run-params = {
   6 => uint,                    ; player count
   ? 7 => bool,                  ; cairn: custom-run flag
   ? 8 => [* (modifier-props / null)],   ; cairn: settings of each modifier in key 4, same order
+  ? 9 => uint,                  ; cairn: run start time, Unix seconds (the game's start_time)
   * int => any
 }
 

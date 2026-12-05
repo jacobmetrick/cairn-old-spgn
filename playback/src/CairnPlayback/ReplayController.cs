@@ -97,6 +97,11 @@ internal sealed class ReplayController
 
     public event Action? Changed;
 
+    /// <summary>The option "Show attention" (spgn-spec E17).</summary>
+    internal AttentionShow Attention { get; } = new();
+    internal void NotifyChanged() => Changed?.Invoke();
+    internal bool IsStopped => _stopped;
+
     // ---------------------------------------------------------------- lifecycle
 
     /// <param name="viewSlot">Co-op tapes: the slot of the player whose view to show (default: the recording player).</param>
@@ -682,6 +687,7 @@ internal sealed class ReplayController
             {
                 if (!await GateAsync()) break;
             }
+            if (!_preExecuted.Contains(step.Record.Index)) await Attention.ShowBeforeAsync(this, step.Record.Index);
             Waiting = null;
             bool ok;
             try
@@ -727,6 +733,7 @@ internal sealed class ReplayController
         {
             EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
             Finished = true;
+            if (AttentionShow.Enabled) Log.Line($"attention: {Attention.EntriesShown} entries shown, {Attention.ViewsOpened} views opened");
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
             // An in-progress tape ends at the room the run would resume from; what was recorded after it is undone
             // by a resume, so it was skipped.

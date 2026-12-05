@@ -106,12 +106,21 @@ internal static class SimSeek
         if (!string.Equals(h.GameVersion, running, StringComparison.OrdinalIgnoreCase))
             return (null, $"the tape is from game {h.GameVersion}, this game is {running ?? "unknown"}");
         if (tape.NetIds == null) return (null, "the tape has no net-ID table, so its actions can't be decoded");
+        // A tape that starts mid-run needs the run's history, from this computer's save folder (read-only).
+        RunHistoryLookup.Match? history = null;
+        if (RunHistoryLookup.StartsMidRun(tape))
+        {
+            try { history = await Task.Run(() => RunHistoryLookup.FindInGame(RunHistoryLookup.KeyOf(tape, tapePath))); }
+            catch (Exception ex) { return (null, $"the run history could not be read: {ex.Message}"); }
+            if (history == null) return (null, RunHistoryLookup.NotFound);
+        }
         try
         {
             return await Task.Run(() =>
             {
                 string rows = TapeRows.ToJsonl(tape, tapePath);
                 var req = new JsonObject { ["rows"] = rows, ["floor"] = floor, ["game_version"] = running };
+                if (history != null) req["history"] = history.History; // the game's file, as is
                 var (code, json) = Call("seek", req.ToJsonString());
                 var resp = JsonNode.Parse(json) as JsonObject;
                 if (code != 0 || resp == null)
@@ -120,6 +129,7 @@ internal static class SimSeek
                 var save = resp["save"] as JsonObject ?? throw new InvalidDataException("engine answer has no save");
                 string source = resp["source"]?.GetValue<string>() ?? "Spire Mentor's engine";
                 string note = resp["note"]?.GetValue<string>() ?? "";
+                if (history != null) note = $"floors before the tape from run history {history.FileName}" + (note.Length > 0 ? "; " + note : "");
                 return (new StartPoint(record, save.ToJsonString(), source), note);
             });
         }

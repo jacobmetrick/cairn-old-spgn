@@ -109,13 +109,42 @@ internal static class ScreenAnswer
             SetFlag(screen, "_relicSelected", true);
         }
         completion.TrySetResult(result);
-        // The game's screens close themselves once their result is taken; a mod's screen may close only from its own
-        // buttons (Downfall's gem screen). Close it if it is still on top after a few frames.
+        await CloseIfStillUpAsync(controller, screen);
+        return null;
+    }
+
+    /// <summary>
+    /// Completes one <c>TaskCompletionSource&lt;T&gt;</c> of the screen, of any <c>T</c>, with <paramref name="value"/>, as its
+    /// own buttons do, and closes the screen if it is still on top a few frames later (the ModChoice record, kind 16,
+    /// whose result type is known only at run time). Null when done, else what went wrong.
+    /// </summary>
+    public static async Task<string?> CompleteTaskAsync(ReplayController controller, object screen, object completion, object? value)
+    {
+        string name = screen.GetType().Name;
+        bool set;
+        try
+        {
+            set = (bool)completion.GetType().GetMethod(nameof(TaskCompletionSource<object>.TrySetResult))!.Invoke(completion, new[] { value })!;
+        }
+        catch (Exception ex)
+        {
+            return $"completing {name}'s task failed: {(ex.InnerException ?? ex).Message}";
+        }
+        if (!set) return $"{name}'s task was already finished when Playback answered it";
+        await CloseIfStillUpAsync(controller, screen);
+        return null;
+    }
+
+    /// <summary>
+    /// The game's screens close themselves once their result is taken; a mod's screen may close only from its own
+    /// buttons. Closes it if it is still on top after a few frames.
+    /// </summary>
+    private static async Task CloseIfStillUpAsync(ReplayController controller, object screen)
+    {
         for (int i = 0; i < CloseFrames && ReferenceEquals(NOverlayStack.Instance?.Peek(), screen); i++)
             await controller.NextFrameAsync();
         if (ReferenceEquals(NOverlayStack.Instance?.Peek(), screen) && screen is IOverlayScreen overlay)
             NOverlayStack.Instance!.Remove(overlay);
-        return null;
     }
 
     // ---------------------------------------------------------------- the answer from a choice record

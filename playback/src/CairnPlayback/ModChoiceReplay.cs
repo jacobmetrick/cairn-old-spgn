@@ -21,7 +21,6 @@ namespace CairnPlayback;
 internal static class ModChoiceReplay
 {
     private const double TimeoutSeconds = 10;
-    private const int CloseFrames = 10;
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
     public static async Task<bool> AnswerAsync(ReplayController c, ReplayStep step, ModChoiceRecord record)
@@ -35,14 +34,13 @@ internal static class ModChoiceReplay
         string shortName = record.Screen[(record.Screen.LastIndexOf('.') + 1)..];
         c.SetWaiting($"Waiting for {shortName}");
         var deadline = Time.GetTicksMsec() + (ulong)(TimeoutSeconds * 1000);
-        string? lastError = null;
         bool leftForMap = false;
         while (true)
         {
-            // A mod may open its screen only once the player heads for the map: ARAM: Mayhem's first rune screen of a
-            // run waits until the map is open with travel enabled after Neow [source]. The pick is recorded before the
-            // map vote, so if the screen has not come within a second and the next input is that vote, leave the room
-            // for the map as the vote would (it stops as soon as a mod's screen waits).
+            // A mod may open its screen only once the player heads for the map (seen: a screen that waits until the map
+            // is open with travel enabled after the opening event [source]). The pick is then recorded before the map
+            // vote, so if the screen has not come within a second and the next input is that vote, leave the room for the
+            // map as the vote would (it stops as soon as a mod's screen waits).
             var found = await WaitForScreenAsync(c, record, leftForMap ? Left(deadline) : Math.Min(1, Left(deadline)));
             if (found == null && !leftForMap && NextInputIsMapVote(c))
             {
@@ -54,7 +52,7 @@ internal static class ModChoiceReplay
             if (found == null && !leftForMap && Left(deadline) > 0) continue;
             if (found is not { } f)
             {
-                c.Diverge(step, "mod screen", lastError ?? $"the tape has a pick on {shortName} ({record.Result}) but no such screen waits for one");
+                c.Diverge(step, "mod screen", $"the tape has a pick on {shortName} ({record.Result}) but no such screen waits for one");
                 return false;
             }
             var (value, error, offTape) = Resolve(f.Screen, f.ResultType, record);
@@ -65,26 +63,11 @@ internal static class ModChoiceReplay
             }
             if (offTape != null) c.Diverge(step, shortName, offTape, pause: false);
             if (RestoreRng(record) is { } rngNote) c.Diverge(step, shortName, rngNote, pause: false);
-            bool set;
-            try
+            if (await ScreenAnswer.CompleteTaskAsync(c, f.Screen, f.Tcs, value) is { } failed)
             {
-                set = (bool)f.Tcs.GetType().GetMethod(nameof(TaskCompletionSource<object>.TrySetResult))!.Invoke(f.Tcs, new[] { value })!;
-            }
-            catch (Exception ex)
-            {
-                c.Diverge(step, shortName, $"completing {f.Field.Name} failed: {ex.InnerException?.Message ?? ex.Message}");
+                c.Diverge(step, shortName, failed);
                 return false;
             }
-            if (!set)
-            {
-                lastError = $"{shortName}.{f.Field.Name} was already finished when Playback answered it";
-                continue;
-            }
-            // A mod's screen may close only from its own buttons; close it if it is still on top after a few frames.
-            for (int i = 0; i < CloseFrames && ReferenceEquals(NOverlayStack.Instance?.Peek(), f.Screen); i++)
-                await c.NextFrameAsync();
-            if (ReferenceEquals(NOverlayStack.Instance?.Peek(), f.Screen) && f.Screen is IOverlayScreen overlay)
-                NOverlayStack.Instance!.Remove(overlay);
             c.Log.Line($"{where}: {record.Describe()} answered.");
             return true;
         }
@@ -141,7 +124,7 @@ internal static class ModChoiceReplay
     /// <summary>The top screen when it is of the recorded type and its task (the recorded field, or its only one) is pending.</summary>
     private static Found? Find(ModChoiceRecord record)
     {
-        if (NOverlayStack.Instance?.Peek() is not { } screen || screen.GetType().FullName != record.Screen) return null;
+        if (ScreenAnswer.FindWaiting() is not { } screen || screen.GetType().FullName != record.Screen) return null;
         var pending = new List<Found>();
         for (var t = screen.GetType(); t != null && t != typeof(object); t = t.BaseType)
             foreach (var f in t.GetFields(Members))
@@ -183,8 +166,8 @@ internal static class ModChoiceReplay
                         missing.Add(id);
                         try { model = ModelDb.GetByIdOrNull<AbstractModel>(ModelId.Deserialize(id)); }
                         catch { /* reported below */ }
-                        // The screen offers its own copies (ARAM: Mayhem's runes are mutable, and the mod throws on a
-                        // canonical one): give a copy of the same kind.
+                        // The screen offers its own mutable copies (a mod may throw on a canonical model): give a
+                        // copy of the same kind.
                         if (model is { IsCanonical: true } && OffersMutable(screen, element)) model = model.MutableClone();
                     }
                     if (model == null) return (null, $"the recorded model {id} does not exist in this build", null);
@@ -296,8 +279,8 @@ internal static class ModChoiceReplay
     // ---------------------------------------------------------------- RNG
 
     /// <summary>
-    /// Moves each recorded stream forward to its counter (rolls inside the screen, such as ARAM: Mayhem's reroll on
-    /// <c>Rng.Niche</c>). A stream ahead of the tape cannot be put back; that is returned as a note.
+    /// Moves each recorded stream forward to its counter (rolls inside the screen, such as a reroll button
+    /// that draws from a seeded stream). A stream ahead of the tape cannot be put back; that is returned as a note.
     /// </summary>
     private static string? RestoreRng(ModChoiceRecord record)
     {

@@ -174,9 +174,9 @@ For scale, `29DK4U7SKR7L` (a 51-room run without mods) is 166 KB.
      is last, though, and writing at the next room entry gives up the mid-room point that §4.3 asks for.
    - Not worth it at these sizes. Revisit if a mod saves often within one room.
 5. **Cost outside the tape.**
-   - The Recorder now reads `current_run.save` back only at room entries.
-   - Default-on means reading it after about 31 more saves per run, each a JSON read and walk. This needs a timing check
-     in the Recorder (E12 keys 22–28 already show the record's time).
+   - Corrected 2026-12-04: the Recorder has read `current_run.save` back after every save since 0.4.0, for the digest, so
+     default-on adds only the diff. Measured outside the game for Recorder 0.4.5: read, walk, digest and diff take 2.4 ms
+     on a 54 KB save and 3.1–5.8 ms on 84 KB saves, so 75–180 ms per run over about 31 saves.
 
 **Some of these records repeat what a replay would rebuild by itself.**
 

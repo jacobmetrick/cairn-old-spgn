@@ -4,6 +4,8 @@
 //   tape-convert convert-many <list|->      many conversions in one process (the game's DLL loads once): each list
 //                                           line is "<tape>\t<out.jsonl>"; one JSON status line per tape on stdout
 // inventory also takes single .spgn files.
+// A combat state read with another build's layout can ask for gigabytes (a list length read from the wrong bits), so the
+// heap is capped (runtimeconfig.template.json) and a tape's conversion ends at its first failed allocation.
 // Player net IDs are never written: in co-op they can be Steam IDs. Owners become player indexes.
 using System.Collections;
 using System.Reflection;
@@ -26,8 +28,8 @@ if (args.Length < 2) { Console.Error.WriteLine("usage: tape-convert inventory <d
 return args[0] switch
 {
     "inventory" => Converter.Inventory(args.Skip(1)),
-    "convert" => Converter.Convert(args[1], args[2]),
-    "convert-many" => Converter.ConvertMany(args[1] == "-" ? Console.In : new StreamReader(args[1])),
+    "convert" => Converter.ConvertOne(args[1], args[2], gameDir),
+    "convert-many" => Converter.ConvertMany(args[1] == "-" ? Console.In : new StreamReader(args[1]), gameDir),
     _ => 2,
 };
 
@@ -79,7 +81,7 @@ static class Converter
     /// Convert each "tape\tout" line of the list, one status line per tape: {"in","out","ok":true} or {"in","out","error"}.
     /// A bad tape is reported, its partial output removed, and the rest go on. Exit code 1 if any tape failed.
     /// </summary>
-    public static int ConvertMany(TextReader list)
+    public static int ConvertMany(TextReader list, string gameDir)
     {
         // Status lines only on stdout: anything else the game's code prints goes to stderr.
         var status = Console.Out;
@@ -94,7 +96,7 @@ static class Converter
             var (input, output) = (parts[0], parts[1]);
             try
             {
-                Convert(input, output);
+                Convert(input, output, gameDir);
                 Report(new { @in = input, @out = output, ok = true });
             }
             catch (Exception ex)
@@ -107,9 +109,50 @@ static class Converter
         return failed == 0 ? 0 : 1;
     }
 
-    public static int Convert(string path, string outPath)
+    public static int ConvertOne(string path, string outPath, string gameDir)
     {
-        var tape = SpgnTape.Load(path);
+        try { Convert(path, outPath, gameDir); return 0; }
+        catch (InvalidDataException ex) { Console.Error.WriteLine("tape-convert: " + ex.Message); return 4; }
+    }
+
+    /// <summary>The version in the game folder's release_info.json, or null if there is none to read.</summary>
+    static string? GameVersionOf(string gameDir)
+    {
+        try
+        {
+            var info = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameDir)))!, "release_info.json");
+            using var doc = JsonDocument.Parse(File.ReadAllText(info));
+            return doc.RootElement.GetProperty("version").GetString();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException) { return null; }
+    }
+
+    /// <summary>Writes outPath only when the whole tape converted.</summary>
+    static void Convert(string path, string outPath, string gameDir)
+    {
+        var partial = outPath + ".part";
+        string? built = null, loaded = GameVersionOf(gameDir);
+        try
+        {
+            var tape = SpgnTape.Load(path);
+            built = tape.Header.GameVersion;
+            // Not refused: v0.113.1 tapes decode with the v0.114.0 game. v0.111.0 tapes do not.
+            if (loaded != null && built != loaded)
+                Console.Error.WriteLine($"tape-convert: warning: the tape was recorded on {built} but the loaded game is {loaded}");
+            Write(tape, path, partial);
+            File.Move(partial, outPath, overwrite: true);
+        }
+        catch (OutOfMemoryException)
+        {
+            GC.Collect(); // convert-many goes on to the next tape
+            throw new InvalidDataException($"out of memory decoding a {built} tape with the {loaded ?? "unknown"} game; " +
+                $"set STS2_DATA to the {built} data_sts2_windows_x86_64 folder");
+        }
+        finally { File.Delete(partial); }
+    }
+
+    static void Write(SpgnTape tape, string path, string outPath)
+    {
         var owners = new Dictionary<ulong, int>();
         int Owner(ulong id) => owners.TryGetValue(id, out var i) ? i : owners[id] = owners.Count;
         using var w = new StreamWriter(outPath);
@@ -169,9 +212,9 @@ static class Converter
                     if (r.GetType().GetProperty("Owner")?.GetValue(r) is ulong o) row["owner"] = Owner(o);
                     break;
             }
+            if (row.GetValueOrDefault("error") is string e && e.Contains(nameof(OutOfMemoryException))) throw new OutOfMemoryException();
             w.WriteLine(JsonSerializer.Serialize(row, Json));
         }
-        return 0;
     }
 
     /// <summary>A JSON-friendly copy of an object: primitives, strings, lists and public fields/properties.</summary>
@@ -218,6 +261,7 @@ static class Converter
         }
         catch (Exception ex)
         {
+            if ((ex.InnerException ?? ex) is OutOfMemoryException oom) throw oom; // ends this tape: see Convert
             error = (ex.InnerException ?? ex).Message;
             return null;
         }

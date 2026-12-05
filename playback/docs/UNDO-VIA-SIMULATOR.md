@@ -15,8 +15,10 @@ a point, then exports a game save the game loads).
   - Export gaps: card and relic props, `max_energy` and per-floor stats are now written. What's left (relic skins, some
     relics' contents, floor-history choices) is listed in each start file.
   - Builds: v0.111 saves are written in v0.111's format. Mid-run tapes seek from the game's run history.
-- **Open:** in about two thirds of hand-offs the first state checksum after loading differs, while every decision still
-  matches (mentor-accuracy `sweep-results.md`). Undo built on E anchors inherits this until it's fixed.
+- **Fixed in 0.9.40:** the first state checksum after loading an engine save used to differ in about two thirds of
+  hand-offs. §8 re-checks every room of three tapes.
+- **Measured 2026-12-05 (§8):** whether a state for every decision of a run is affordable, and what a state inside a
+  room can be. §6 now follows those numbers.
 
 Undo itself is still not built.
 
@@ -374,26 +376,36 @@ How each case plays out:
 
 ## 6. Recommended order of work
 
-Each step stands on its own and fits next to the seek work without touching the seek session's files.
+Revised 2026-12-05 from the measurements in §8. The design is: **a room save for every room, made by the engine when
+the tape opens, plus an in-memory copy (M) at every decision of the room the cursor is in.** Moving to any room is one
+load; moving inside the room is a swap. Nothing goes to disk.
 
-1. **No-save reload path in Playback** (§1.3): reload a `SerializableRun` with `shouldSave: false` under the right
-   `INetGameService`, plus id-counter fast-forward (§1.2). Test it on a G anchor taken in the same session. Seek needs
-   this path too, to load E anchors without touching the profile, so it is the shared foundation. **Do first.**
-2. **G anchors and "back to room entry / back one room"**: capture `ToSave(null)` and the cursor state at each
-   `RoomEntered`, and add the step-back UI. There are no engine dependencies. This alone gives undo for every run type,
-   co-op and modifiers included.
-3. **In-room step-back** (B): re-feed from the room's G anchor to a record index. Measure it (§2's prototype) and run
-   §1.2's checksum prototype.
-4. **Seek hand-off by record index** (§5.1), in coordination with the seek session: the seek returns a
-   `SerializableRun` + anchor index, Playback loads it via step 1 and runs the post-load check (§5.3).
-5. **Engine snapshot / export cache** (§5.2): one engine pass exports every room, so E anchors behave like G anchors.
-6. **Undo after Take over** (§3): keep capturing G after hand-off, read the branch tape for the re-feed, and add the
-   `Rewound` event so Recorder starts a new branch.
-7. **Mementos (M) as a cache** for the last N decisions, only if step 3's measured latency is not good enough.
-8. **Shared replay mode** (§4.2), after the two-instance test.
+1. **No-save reload path from a running replay** (§1.3, §1.2). `RunSetup.StartFromSave` already loads without touching
+   the profile, but only from the main menu. Add the tear-down from a live run, and reset what a refused load leaves
+   behind (§8.5: a stale relic-picking session broke the next run). **Do first.**
+2. **Room saves for the whole tape at open.** One `cairn-sim seek --all` pass through the C ABI (0.5–1.2 s for 45 rooms,
+   §8.3), kept in memory: about 1.1 MB, or 0.25 MB gzipped. Replace a room's engine save with the game's own
+   `ToSave(null)` when the replay enters that room (0.7 ms, §8.1). Fall back to G and S where the engine refuses
+   (modifier and co-op runs, act Ancients, and the treasure-room load failure of §8.5).
+3. **Step to any room** (back or forward): load that room's save, then pause before its first decision. Measured: load
+   p50 1.6 s, p95 4.6 s headless (§8.4).
+4. **M for the current room.** Before each decision of the room the cursor is in, take an in-place copy of the model
+   graph (§8.2: p50 2–6 ms, about 1–2 MB). Stepping inside the room restores a copy (p50 0.3–1 ms) and rebuilds the
+   combat screen, as UndoAndRedo does. A room the cursor jumps into gets its copies by one fast re-feed from its save
+   (p50 1.4 s, worst 7.3 s measured, §8.4). Drop the copies when the cursor leaves the room; keep only its save.
+   Still to prototype: the screen rebuild, and replaying on from a restored copy (§8.6).
+5. **Seek by record index** (§5.1): steps 2–4 give it at no extra cost. A floor is one way to pick an index.
+6. **Undo after Take over** (§3): keep taking G after the hand-off, read the branch tape for the re-feed, and add the
+   `Rewound` event so Recorder starts a new branch. M works unchanged.
+7. **Shared replay mode** (§4.2), after the two-instance test.
 
-Engine-side work that would widen E coverage, in order of payoff for the user's own runs: modifiers (sealed deck first),
-relic props in the export, then co-op runs.
+**Not recommended: M for every decision of the run.** It needs one in-game replay of the whole run first (the engine
+can't make it), costs 0.7–1.4 GB of managed heap per run, made that replay 3–4x slower through garbage collection,
+and can't be written to disk (§8.2). The room-save-plus-current-room design reaches every decision for about 1 MB of
+saves and at most about 150 MB of copies.
+
+Engine-side work that would widen E coverage, in order of payoff for the user's own runs: the treasure-room load
+failure (§8.5), co-op runs, then the act Ancient floors (no map move, so no save).
 
 ---
 
@@ -413,3 +425,132 @@ relic props in the export, then co-op runs.
 | Export gaps, post-load boundary match, modifiers unmodelled, builds supported | mentor-accuracy README / RESEARCH (confirmed run by that work, not re-run) |
 | Rewind and QuickLink internals | mod-research `rewind/FINDINGS.md` (decompile by another session; reported) |
 | UndoAndRedo's two paths and timings; ing-gom, kefangc, Yummn mods | Brief for this doc and PLAN §4; **not re-checked** |
+
+---
+
+## 8. Measurements: a state for every decision? (2026-12-05)
+
+Question: can rewind and redo keep a state for every decision of the run, so that moving anywhere is a swap? All
+numbers are **confirmed (run)** unless marked. Setup:
+- Tapes: 0VSKKWZQY9D2 (48 floors; its final boss is the longest fight, 77 decisions over 20 turns), ER0ZY92QYFGU
+  (48 floors, the most decisions) and LHDBKP9JATAT (48 floors). All v0.114.0 victories, copied in.
+- Headless checks in sts2-envs `undo-mem` and `undo-rooms` (lean, Playback 0.9.40 plus the prototype).
+- Engine: `cairn-sim` at 313ea5f, `pyext` profile.
+- Prototype: `UndoMeasure.cs` on branch `claude/undo-measure`, off unless `--cairn-measure-undo` is given or written in
+  `cairn-playback/undo-measure.txt`. It writes `checks/undo-measure-*.tsv`. The in-memory copy was written after reading
+  UndoAndRedo's description; SLS2Mods has no license, so no code was taken.
+
+### 8.1 Size: decisions per run and room saves
+
+| Tape | Records | Decisions | In combat | Fights | Longest fight |
+|---|---:|---:|---:|---:|---|
+| 0VSKKWZQY9D2 | 2,084 | 754 | 529 | 29 | 77 decisions, 20 turns (floor 48) |
+| ER0ZY92QYFGU | 3,446 | 1,458 | 1,213 | 30 | 63 (floors 33 and 48) |
+| LHDBKP9JATAT | 2,945 | 1,027 | 799 | 30 | 58 (floor 48) |
+
+A decision here is a player input: a card play, end turn, potion, map vote, event option, reward, shop buy, rest
+option or choice. The enemy-turn handshake and the move after a map vote are not counted.
+
+| Room save | JSON | gzip | Brotli | Make |
+|---|---:|---:|---:|---:|
+| Engine (E), 45 per tape | 15–34 KB, mean 25 | mean 5.5 KB | – | 0.5–1.2 s for all 45 (§8.3) |
+| Game `ToSave(null)` (G), 322 room entries | 28–130 KB, mean 73 | mean 8.2 KB | mean 6.6 KB | p50 0.7 ms |
+
+- One run's 45 engine saves: 1.1 MB as JSON, 0.25 MB gzipped one by one, **15 KB** xz-compressed together (each save
+  repeats most of the last one).
+- A save per decision would cost 19–36 MB raw per run, 4–8 MB gzipped. But the game can only load a save at room
+  entry (§2), so a save per decision would not give a state per decision anyway.
+
+### 8.2 States inside a room: the in-memory copy (option b)
+
+Before every combat decision, the prototype copied the model graph in place: every instance field of every object
+reachable from the run state, `CombatManager`, `NetCombatCardDb` and the action, choice, reward and checksum
+synchronizers. Godot objects, delegates, tasks and canonical models were left out, as UndoAndRedo does. It then:
+1. wrote back the copy taken before the previous decision;
+2. wrote back the one taken before the fight's first decision;
+3. at a fight's first decision, wrote back the previous fight's first copy.
+
+After each write-back it compared the state checksum (`NetFullCombatState.FromRun`, as the tape's kind-7 records) with
+the checksum taken with that copy. Then it wrote the live state back and replayed on.
+
+| Tape | Copies | Objects + arrays | Capture ms p50 / p95 | Allocated per copy | Restore ms p50 / p95 | Checksums equal |
+|---|---:|---:|---:|---:|---:|---:|
+| 0VSKKWZQY9D2 | 529 | 4,900 + 1,500 (max 7,900 + 3,100) | 6.1 / 52 | 1.9 MB (max 3.0) | 0.85–1.0 / 2.6–3.1 | 999 of 999 |
+| ER0ZY92QYFGU | 1,173 | 4,600 + 1,700 | 4.9 / 34 | 1.8 MB | 0.66–0.79 / 1.5 | 2,285 of 2,285 |
+| LHDBKP9JATAT | 319 | 3,100 + 1,400 | 2.5 / 21 | 1.3 MB | 0.31–0.41 / 0.8–0.9 | 613 of 613 |
+
+- **Fidelity (model): exact.** 3,897 of 3,897 write-backs gave the checksum taken with the copy, with 0 failed field
+  writes. That includes jumps back to the start of the fight, and to the previous fight in another room. Writing the
+  live state back was exact too: all three tapes then replayed to the end with every recorded state checksum equal
+  (701/701, 1354/1354 and 948/948 steps, clean).
+- **Memory: too much for a whole run.** Keeping every copy until the end of the run left 0.70 GB of managed heap on
+  0VSKKWZQY9D2 (529 copies) and 1.41 GB on ER0ZY92QYFGU (1,173). The copies also keep the old fights' objects alive,
+  and objects per copy grow through the run (1,200 at floor 1, 7,900 at floor 48). Garbage collection made those
+  checks 3–4x slower than without copies (0VSKKWZQY9D2 264 s against 66 s).
+- **Inferred:** storing only the fields that changed since the previous copy would shrink this a lot, because most of
+  the graph doesn't change between two decisions. Not measured.
+- **Limits:** a copy holds references to live objects, so it exists only in the game session that made it. It can't
+  go to disk, and the engine can't make one. It covers the model only: the screen must be rebuilt after a restore
+  (UndoAndRedo's `VisualRebuild`, reported ~0.1 s). Replaying on from a restored earlier copy (not just from the live
+  state written back) was not tested; §8.6.
+
+### 8.3 Simulator speed
+
+`cairn-sim seek TAPE --all DIR` makes the save at every map move in one pass, including writing 45 pretty-printed
+start files: 0.47 s (0VSKKWZQY9D2), 0.67 s (ER0ZY92QYFGU), 1.18 s (LHDBKP9JATAT). It covers 45 of 48 floors; each
+act's Ancient floor has no map move, so it has no save.
+
+It can't make anything finer that the game can load. The engine can clone its own state at every decision
+(`RunManager` is `Clone`), but the game has no reader for a mid-room state (§2).
+
+### 8.4 Restore speed and re-feed (option a)
+
+All 135 room saves of the three tapes were loaded through `RunSetup.StartFromSave` (no profile writes, from the main
+menu). Each room was then replayed to the next room entry with every check on (`--cairn-measure-undo-room`):
+
+| | p50 | p95 | max |
+|---|---:|---:|---:|
+| Load (save parsed to room ready), 129 loads | 1.6 s | 4.6 s | 6.7 s |
+| Re-feed only, from room ready to a decision, 2,871 decisions | 1.4 s | 4.0 s | 7.3 s |
+| Load + re-feed to a decision | 3.1 s | 7.6 s | 10.9 s |
+
+- Worst rooms: the ER0ZY92QYFGU floor-48 boss, 9.3 s to its last decision (7.3 s of it re-feed); the floor-7 fight on
+  the same tape, 10.9 s with a slow load.
+- The longest fight, the 0VSKKWZQY9D2 final boss, reached its last decision 6.2 s after the load began.
+- These are headless times, where a frame costs 10–20 ms with no rendering (PLAN §4). The load times vary a lot
+  between runs.
+
+So option (a) alone misses §2's 3 s target for half the decisions. It is the right tool to make a room's copies once,
+not to answer every step.
+
+### 8.5 Fidelity of each room save
+
+Of the 135 room saves:
+- **128 replayed their room with every state checksum equal.** That includes all three floor-48 bosses.
+- **1 checksum difference:** 0VSKKWZQY9D2 floor 36, record #1298, leaving the RELIC_TRADER event. This is the
+  event-room-exit kind of difference from the earlier sweep.
+- **6 loads refused:** the treasure rooms of floors 26 and 41, on all three tapes, with "Attempted to start new relic
+  picking session while one was already occurring!".
+  - Inferred: the engine's save for an act 2 or act 3 treasure room carries a relic pick in progress.
+  - Worse, the failed load left that session behind. The next fresh run in the same game (ER0ZY92QYFGU and
+    LHDBKP9JATAT from their start) got stuck at `RunStart` with the TreasureRoomRelics counter one ahead.
+  - In a run with no failed load, the same full tapes were clean.
+  - So the reload path must reset `TreasureRoomRelicSynchronizer`, and the engine's treasure-room save needs a fix.
+
+### 8.6 What is not measured yet
+
+- Replaying on from a restored earlier copy with the screen rebuilt. This is the real in-room undo; the checks above
+  only restored the model and wrote the live state back.
+- Loading a room save from inside a running replay, with its tear-down. Only loads from the main menu were timed.
+- Windowed times. Everything above is headless.
+- Delta-encoded copies (§8.2).
+- Co-op and modifier runs. The engine refuses them, so they get only G saves and copies.
+
+### 8.7 Memory per run of the recommended design (§6)
+
+| Part | Size |
+|---|---|
+| Room saves, all rooms | E: 1.1 MB (0.25 MB gzipped). With G replacing E as rooms are entered: up to 3.7 MB (0.4 MB gzipped) |
+| Copies for the current room | Average fight, 18–40 decisions: about 35–75 MB. Longest measured, 77 decisions at 1.9 MB: about 150 MB. Freed on leaving the room |
+| Disk | None. Optional per-tape cache of the engine saves: about 15 KB xz |
+

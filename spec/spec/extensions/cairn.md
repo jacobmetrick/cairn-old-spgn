@@ -257,6 +257,11 @@ copy lets a reader of a resumed journal check that.
 resume. Every machine in a co-op run has every player's state, so a joiner's tape carries the same map as the host's.
 **[inferred]** from the v0.114.0 game code; not yet seen on a tape.
 
+**Number of runs and seen encounters.** Key 3 is what turns on the game's first-run rules for each player (core 4.5,
+"The first run"); a value of 0 marks a first-run tape more exactly than header key 106, which has only the run's
+merged count. Key 2 also chooses each act's boss in a standard, non-custom run: the first boss in the act's discovery
+order that the run's merged state has not seen (`ActModel.ApplyDiscoveryOrderModifications`). **[decompile]**
+
 **Without it.** Ignored (unknown key, core 9.2). The reader is left with core 4.5's gap.
 
 ## E10. Run params key 8: modifier settings

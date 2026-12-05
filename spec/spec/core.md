@@ -111,7 +111,7 @@ The header is a map with integer keys. **[tape]** for keys and value types; mean
 | 103 | vocabulary | text | `"net:" + game version`, e.g. `"net:v0.111.0"`. Names the ID vocabulary of the payloads **[inferred]**. |
 | 104 | locked epochs | array of text | OPTIONAL. Present when non-empty. Of the run's merged unlock state, not each player's (4.5). **[decompile]** |
 | 105 | unseen encounters | array of text | OPTIONAL. Present when non-empty. Merged, as key 104 (4.5). **[decompile]** |
-| 106 | first-run profile | bool | OPTIONAL. Present only when `true`. **[decompile]** |
+| 106 | first-run profile | bool | OPTIONAL. Present only when `true`: the run is the profile's first run, the game's tutorial run (4.5). **[decompile]** |
 | 107 | Autoslay | bool | OPTIONAL. Flags runs played with an autoplay mod. **[decompile]**; not seen on a tape. |
 
 Key 8 is unused on every tape seen. Keys 1–7, 9 and 100–103 are always present on Spirebird tapes. **[tape]**
@@ -230,6 +230,26 @@ code, not Spirebird's: `StartRunLobby.GeneratePlayers`, `Player.CreateForNewRun`
 
 A replayer of a tape without per-player unlocks SHOULD say which unlocks it assumed and that card offers can differ.
 
+**The first run.** A run whose unlock state has number of runs 0 is the profile's **first run**, the game's tutorial
+run. It is a standard run: the game has no tutorial mode, seed or game-mode value, and no screen is skipped or added.
+What makes it different is rules keyed on the number of runs (from the v0.114.0 game's code):
+
+- in a standard, non-custom game, Act 1's normal fights, events and elites come in a fixed order
+  (`Overgrowth.ApplyActDiscoveryOrderModifications`);
+- the first two unknown (`?`) rooms are events and the third a fight (`UnknownMapPointOdds.Roll`);
+- an Ironclad player with 0 runs and no revealed epochs gets fixed card, potion and relic rewards from the first
+  normal fights, the first two elites and the first boss (`RewardsSet.TryGenerateTutorialRewards`);
+- in single player, the first chest holds Gorget (`TreasureRoomRelicSynchronizer.TryGetRelicForTutorial`).
+
+Some rules read the run's merged state and some a player's own, so in co-op they can apply to one player and not
+another. The number of runs counts finished runs (wins plus losses), so the rules last through a Save & Quit and end
+only when the run ends. Turning off the game's tutorial popups, or resetting them, does not change these rules.
+
+A replayer MUST give each player the recorded number of runs: E9 where present, otherwise 0 when key 106 is set. A
+simulator that does not model these rules MUST NOT simulate a first-run tape. The tutorial popups are profile
+interface, not run state or decisions; a tape does not record them, and a replayer SHOULD keep them from waiting for
+input. **[decompile]**
+
 ## 5. Records
 
 The body array holds the records in the order they were written. Each record is **one CBOR map** with integer keys:
@@ -315,7 +335,7 @@ the game.
 | 11 | bool | Unaudited game version. |
 | 12 | array of text | *opt* Locked epochs, as header key 104 (4.5). **[decompile]** |
 | 13 | array of text | *opt* Unseen encounters. **[decompile]** |
-| 14 | bool | *opt* First-run profile. **[decompile]** |
+| 14 | bool | *opt* First-run profile, as header key 106 (4.5). **[decompile]** |
 
 ### 6.2 NetIdTable (kind 11)
 

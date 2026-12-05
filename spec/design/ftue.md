@@ -96,7 +96,8 @@ and apply `ApplyDiscoveryOrderModifications`.
 
 ## 5. Spec wording
 
-No new header flag or game-mode value: the first run is a standard run, and key 106 plus E9 already carry what makes
+Applied in core 4.5 ("The first run", keys 106 and 14) and E9 (2026-12-05). No new header flag or game-mode value: the
+first run is a standard run, and key 106 plus E9 already carry what makes
 it different. Proposed text:
 
 **core.md 4.5, after the key list:**

@@ -124,7 +124,9 @@ internal sealed class ReplayController
                 try
                 {
                     _ = ReplayScript.Build(tape, null).StartingAt(simStart.Record);
-                    _ = MegaCrit.Sts2.Core.Saves.SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(simStart.SaveJson);
+                    // FromJson reports a save this game can't read in its result instead of throwing.
+                    var read = MegaCrit.Sts2.Core.Saves.SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(simStart.SaveJson);
+                    if (!read.Success || read.SaveData == null) throw new System.IO.InvalidDataException($"this game can't read it ({read.Status} {read.ErrorMessage})");
                     start = simStart;
                     simNote = $"Seek by simulation: the engine made a save at floor {simFloor} (record #{simStart.Record})" + (why.Length > 0 ? $"; {why}" : "") + ".";
                 }

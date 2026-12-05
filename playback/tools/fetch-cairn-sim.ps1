@@ -1,24 +1,26 @@
 <#
 .SYNOPSIS
-  Download the Linux and macOS builds of cairn_sim (seek by simulation) for the engine commit native\cairn-sim.lock
-  pins, from the fork's GitHub Actions run.
+  Download the Windows, Linux and macOS builds of cairn_sim (seek by simulation) for the engine commit
+  native\cairn-sim.lock pins, from the fork's GitHub Actions run.
 
 .DESCRIPTION
   The fork's workflow .github/workflows/cairn-sim-native.yml builds, tests and load-checks the library on every push
   to a cairn/* branch, and uploads per commit:
-    cairn-sim-<commit>-linux-x64       -> native\linux-x64\libcairn_sim.so       (x86_64, glibc >= 2.28)
+    cairn-sim-<commit>-win-x64         -> native\win-x64\cairn_sim.dll           (x86_64, static C runtime)
+    cairn-sim-<commit>-linux-x64      -> native\linux-x64\libcairn_sim.so       (x86_64, glibc >= 2.28)
     cairn-sim-<commit>-osx-universal   -> native\osx-universal\libcairn_sim.dylib (arm64 + x86_64, macOS >= 11)
   each with commit.txt, which must match the lock. build.ps1 packages whichever libraries native\ holds.
   Needs the GitHub CLI (gh), signed in. Artifacts expire after 90 days: re-run the workflow for the commit
   (gh workflow run cairn-sim-native.yml --ref <a cairn/* branch at that commit>) if the download finds none.
-  Windows' cairn_sim.dll is still built locally by tools\build-cairn-sim.ps1.
+  tools\build-cairn-sim.ps1 builds the same cairn_sim.dll locally (same flags) as an alternative to the CI one; the
+  CI one is also load-checked in Nano Server, a Windows without the Visual C++ redistributable.
 
 .PARAMETER Platform
-  Which to fetch; default both.
+  Which to fetch; default all three.
 #>
 param(
-    [ValidateSet('linux-x64', 'osx-universal')]
-    [string[]]$Platform = @('linux-x64', 'osx-universal')
+    [ValidateSet('win-x64', 'linux-x64', 'osx-universal')]
+    [string[]]$Platform = @('win-x64', 'linux-x64', 'osx-universal')
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -37,7 +39,7 @@ if (-not $runs) { throw "No successful cairn-sim-native run in $repo for $commit
 $run = $runs[0].databaseId
 Write-Host "Run $run ($($runs[0].headBranch)) for engine $commit"
 
-$files = @{ 'linux-x64' = 'libcairn_sim.so'; 'osx-universal' = 'libcairn_sim.dylib' }
+$files = @{ 'win-x64' = 'cairn_sim.dll'; 'linux-x64' = 'libcairn_sim.so'; 'osx-universal' = 'libcairn_sim.dylib' }
 foreach ($p in $Platform) {
     $tmp = Join-Path $root ".scratch\cairn-sim-$p"
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

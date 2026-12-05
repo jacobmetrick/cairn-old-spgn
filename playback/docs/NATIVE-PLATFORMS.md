@@ -7,7 +7,7 @@ in the mod folder:
 
 | OS the game runs as | File in `mods/CairnPlayback/` | Built by | Kept in |
 |---|---|---|---|
-| Windows (and Linux under Proton) | `cairn_sim.dll` (x64, MSVC) | `tools/build-cairn-sim.ps1`, locally | `native/win-x64/` |
+| Windows (and Linux under Proton) | `cairn_sim.dll` (x64, MSVC, static C runtime) | the fork's CI, `tools/fetch-cairn-sim.ps1`; or `tools/build-cairn-sim.ps1`, locally | `native/win-x64/` |
 | Linux, native build | `libcairn_sim.so` (x86_64, glibc >= 2.28) | the fork's CI, `tools/fetch-cairn-sim.ps1` | `native/linux-x64/` |
 | macOS (Apple Silicon and Intel) | `libcairn_sim.dylib` (universal: arm64 + x86_64, macOS >= 11) | the fork's CI, `tools/fetch-cairn-sim.ps1` | `native/osx-universal/` |
 
@@ -40,19 +40,27 @@ Inferences:
   Ubuntu 20.04 (2.31), SteamOS 3 (newer), and the Steam Linux Runtime containers (sniper: Debian 11, 2.31; soldier:
   Debian 10, 2.28). The library needs only libc, libm, libgcc_s and the dynamic loader (see the CI's `readelf` step).
 - **Proton is already covered.** Under Proton the game is the Windows build running in Wine: .NET reports Windows, so
-  SimSeek loads `cairn_sim.dll` through Wine's loader. The DLL imports only KERNEL32, ntdll, bcryptprimitives,
-  `VCRUNTIME140.dll` and the `api-ms-win-crt-*` sets, all of which Wine/Proton provide as built-ins. Not run under
-  Proton here.
-- **A Windows machine without the Visual C++ runtime** would fail to load `cairn_sim.dll` (it imports
-  `VCRUNTIME140.dll`; the game's own .NET runtime does not need it, and the game folder has no copy). Seek then falls
-  back to fast-forwarding. Building with the static CRT (`-C target-feature=+crt-static`) would remove that
-  dependency; not done yet.
+  SimSeek loads `cairn_sim.dll` through Wine's loader. The DLL imports only KERNEL32, ntdll, bcryptprimitives and
+  `api-ms-win-core-synch-l1-2-0`, all of which Wine/Proton provide as built-ins. Not run under Proton here.
+- **No Visual C++ redistributable needed** (since 0.9.39, engine b2ed246). The game ships no copy of
+  `VCRUNTIME140.dll` and its own .NET runtime does not need one, so up to 0.9.38, whose DLL imported it (and the
+  `api-ms-win-crt-*` sets), seek fell back to fast-forwarding on a PC without the redistributable. The DLL is now
+  built with the static C runtime (`-C target-feature=+crt-static`): `dumpbin /dependents` lists only
+  `bcryptprimitives.dll`, `KERNEL32.dll`, `ntdll.dll` and `api-ms-win-core-synch-l1-2-0.dll`, all part of every
+  Windows 10 and 11. Checked in a Nano Server container, which has no `vcruntime140.dll` (see Load checks).
 
 ## Builds
 
 The fork's workflow `.github/workflows/cairn-sim-native.yml` (jacobmetrick/spire-mentor, cairn/* branches only; it
 never runs on the fork's main or upstream) does, for each pushed commit:
 
+- **win-x64** (windows-latest, Windows Server 2025): `cargo nextest run -p cairn-sim`; `cargo build -p cairn-sim --lib
+  --profile pyext --target x86_64-pc-windows-msvc` with `RUSTFLAGS=-C target-feature=+crt-static` (the explicit
+  `--target` keeps the flag off build scripts and proc macros; the rest of the fork's workspace, the sts2-py Python
+  module included, keeps the dynamic runtime); fails if `dumpbin /dependents` shows any `VCRUNTIME*`, `MSVCP*`,
+  `ucrtbase` or `api-ms-win-crt-*` import; checks the exports; then the .NET load check on the runner and again,
+  published self-contained, inside a `mcr.microsoft.com/windows/nanoserver` container (process isolation), which has
+  no Visual C++ runtime.
 - **linux-x64** (ubuntu-24.04): `cargo nextest run -p cairn-sim`; `cargo zigbuild -p cairn-sim --lib --profile pyext
   --target x86_64-unknown-linux-gnu.2.28`; checks the exports (`nm -D`), the needed libraries and that no symbol needs
   a glibc newer than 2.28; then the load checks below, including one inside a `debian:buster-slim` container (glibc
@@ -61,7 +69,8 @@ never runs on the fork's main or upstream) does, for each pushed commit:
   `x86_64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=11.0`, joins them with `lipo`, checks the exports per
   architecture (`nm -gU -arch`), install name and signature; then the load checks on macos-15 (arm64) and
   macos-15-intel (x86_64).
-- Artifacts `cairn-sim-<commit>-linux-x64` and `cairn-sim-<commit>-osx-universal`, each the library plus
+- Artifacts `cairn-sim-<commit>-win-x64`, `cairn-sim-<commit>-linux-x64` and `cairn-sim-<commit>-osx-universal`, each
+  the library plus
   `commit.txt`, kept 90 days. `CAIRN_SIM_COMMIT` is set, so the library's `version` reports the commit without running
   git.
 
@@ -72,8 +81,11 @@ Local cross-compiling from this Windows machine was not set up: there is no WSL 
 need Apple's SDK and linker. CI is the simpler path.
 
 `tools/fetch-cairn-sim.ps1` (needs `gh`, signed in) finds the successful run for the commit in
-`native/cairn-sim.lock`, downloads both artifacts, checks their `commit.txt` against the lock and fills
-`native/linux-x64/` and `native/osx-universal/`. `build.ps1` packages every library present (warning on one from
+`native/cairn-sim.lock`, downloads the three artifacts, checks their `commit.txt` against the lock and fills
+`native/win-x64/`, `native/linux-x64/` and `native/osx-universal/`. `tools/build-cairn-sim.ps1` remains the local
+alternative for the Windows DLL: it sets the same flag for its own build only (`CARGO_ENCODED_RUSTFLAGS`, with
+`--target x86_64-pc-windows-msvc`, output in `target/x86_64-pc-windows-msvc/pyext/`, so it neither invalidates nor
+changes the workspace's other builds) and needs Rust plus the MSVC build tools. Release 0.9.39 ships the CI DLL. `build.ps1` packages every library present (warning on one from
 another commit); `build.ps1 -RequireSim` fails unless all three are present and from the locked commit. An expired
 artifact needs the workflow re-run (push a `cairn/*` branch at that commit, or `gh workflow run`).
 
@@ -95,6 +107,18 @@ Results for engine 1d327fc (run 47511884722, 2026-12-05), all passing:
 | debian:buster-slim (glibc 2.28) | dlopen check ok |
 | macos-15 (arm64) | nextest -p cairn-sim 37/37; universal (x86_64 + arm64), both slices export `_cairn_sim_call`/`_cairn_sim_free`, links only libSystem, minos 11.0, ad-hoc signature; dlopen check ok; .NET 9 `TryLoad` = True, version and seek ok |
 | macos-15-intel (x86_64) | dlopen check ok; .NET 9 `TryLoad` = True, version and seek ok |
+
+Results with the Windows job added, all passing: engine bd49da5 (1d327fc plus the job; run 47515172860, 2026-12-05)
+below, and engine b2ed246 (b19b3f5 plus the job, the one 0.9.39 ships; run 47516511165) with the same results:
+
+| Where | What |
+|---|---|
+| windows-latest (Server 2025, 26100) | nextest -p cairn-sim 37/37 (39/39 on b2ed246); `cairn_sim.dll` imports api-ms-win-core-synch-l1-2-0, bcryptprimitives, KERNEL32, ntdll only, exports `cairn_sim_call`/`cairn_sim_free`; .NET 9 `TryLoad` = True, version and seek ok |
+| nanoserver:ltsc2025 (no `vcruntime140.dll`: `dir` says File Not Found) | self-contained .NET harness: `TryLoad` = True, version and seek ok |
+| ubuntu-24.04, debian:buster-slim, macos-15, macos-15-intel | as for 1d327fc |
+| This PC (Windows 11, 26300) | the locally built static DLL (`build-cairn-sim.ps1`, same imports) through the .NET harness: ok. Playback with the CI DLL in a lean sts2-envs v0.114.0 environment, headless `check -NoSim -SimSeek 20` on one single-player tape: the engine made the floor-20 save, replay clean 844/844 (bd49da5; 0.9.39 with b2ed246: the same) |
+
+Windows Sandbox is not available on this PC (Windows 11 Home), so the clean-Windows check is the Nano Server one.
 
 The seek answers record 143 with a save on every platform, as on Windows. (The dylib's install name is the CI build
 path; harmless, since it is loaded by full path and nothing links against it.)

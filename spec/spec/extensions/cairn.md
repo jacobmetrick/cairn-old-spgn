@@ -11,8 +11,8 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.5.0` added E17; `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E17 from 0.9.44 (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
+| Producer version | `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -51,7 +51,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); config values a mod declares in its manifest (part C); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 | E16 | key **9** | run params | the run's start time (the game's `start_time`, which names its run-history file) | ignores it; finds the run-history file by seed and other run params, which can be ambiguous |
-| E17 | keys **34**, **35** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
+| E17 | keys **33**, **34** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -953,19 +953,19 @@ saves nothing (E11) **[decompile]**.
 `start_time` equals key 9 (normally the file `<key 9>.run`), and MAY fall back to matching by run params for tapes
 without key 9 or when no file has that start time.
 
-## E17. Attention and offers: record keys 34 and 35
+## E17. Attention and offers: record keys 33 and 34
 
-**What.** What the players looked at and signalled (key 34), and what the game offered the recording player (key 35),
-between one record and the next. Neither changes the run. Cairn Recorder 0.5.0. **[source]**, **[tests]**; **not
+**What.** What the players looked at and signalled (key 33), and what the game offered the recording player (key 34),
+between one record and the next. Neither changes the run. Cairn Recorder 0.5.1. **[source]**, **[tests]**; **not
 yet seen in a played run.** The design, the hooks and the size estimates are in
 [`../../design/more-data.md`](../../design/more-data.md).
 
 Both keys **ride on the next record written**, of any kind, and describe the gap before it: they add no records, so
-record indices, anchors and E12's record times stay what they would be without them. A record carries key 34 only
-when something ended in the gap, key 35 only when something was offered. Key 33 is not used (it was proposed for
-E13's patch map and dropped).
+record indices, anchors and E12's record times stay what they would be without them. A record carries key 33 only
+when something ended in the gap, key 34 only when something was offered. Key 33 was once proposed for kind 14 (E15) and
+for E13's patch map; both were dropped before any tape used it, and E17 takes it.
 
-### Key 34: attention
+### Key 33: attention
 
 An array of entries, each an array `[type, ago, ...]`. `ago` is the ms from the start of the entry's event to the
 record that carries it, on E12's clock: the event started at the record's segment time (E12) minus `ago`, which can
@@ -996,7 +996,7 @@ on 14 the slot of the player viewed; on 20 and 21 the model.
   Heart, 7 ThumbUp, 8 HappyCultist.
 - A game name these tables lack (a later build) is written as text in place of the number.
 
-### Key 35: offers
+### Key 34: offers
 
 An array of entries, each `[type, ...]`, for the recording player's own screens. A **model** is its entry net ID,
 resolved against the tape's own net-ID table (core 6.2, section `ENTRIES`), or the entry name as text when the table
@@ -1016,8 +1016,8 @@ lacks it. A **card** is a model, or `[model, upgrades]` when upgraded.
 
 A reader MUST NOT treat either key as an input: a replay is correct without them. They describe the recording machine:
 a teammate's screens and hovers arrive with network latency (E12, 4), and an offer to a teammate is not recorded.
-A record that is copied into a branched tape (E11) keeps its keys. Two recordings of the same run differ in key 34
-and may carry key 35 on different records; a tool comparing tapes treats both as expected differences.
+A record that is copied into a branched tape (E11) keeps its keys. Two recordings of the same run differ in key 33
+and may carry key 34 on different records; a tool comparing tapes treats both as expected differences.
 
 ### Size
 
@@ -1030,7 +1030,7 @@ Hovers are the largest part; the recorder's `min_hover_ms` trades them for space
 
 ### Without it
 
-A reader ignores keys 34 and 35 (unknown keys, core 9.2) and reads every record as before.
+A reader ignores keys 33 and 34 (unknown keys, core 9.2) and reads every record as before.
 ---
 
 ## Differences in values (no new numbers)
@@ -1097,7 +1097,7 @@ E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on C
   recorded. The replay stops at floor 1, because ARAM's act-1 rune choice happens in the mod's own screen and leaves no
   record. So the digest has been compared only in tests: Playback's digest of the resumed save equals the recorded
   key 30.
-- **Attention and offers, E17** (0.9.44, `AttentionTests` on `vectors/cairn-attention.spgn`): keys 34 and 35 are read
+- **Attention and offers, E17** (0.9.47, `AttentionTests` on `vectors/cairn-attention.spgn`): keys 33 and 34 are read
   by `src/Spgn/TapeSideData.cs` and never become steps. The option "Show attention" (off by default) shows them before
   each step: the recording player's pile and deck views open as the game's own screens for their recorded time scaled
   by the replay speed (at most 3 s) and close before the step; the rest are panel and log lines. Checked headless on

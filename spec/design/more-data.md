@@ -1,7 +1,7 @@
 # More of the run than its decisions: attention and offers (E17)
 
-Status: specified as [E17](../spec/extensions/cairn.md#e17-attention-and-offers-record-keys-34-and-35), written by
-Cairn Recorder 0.5.0, read by Cairn Playback 0.9.44 (replay option "Show attention"). **Not yet seen in a played run.**
+Status: specified as [E17](../spec/extensions/cairn.md#e17-attention-and-offers-record-keys-33-and-34), written by
+Cairn Recorder 0.5.1, read by Cairn Playback 0.9.47 (replay option "Show attention"). **Not yet seen in a played run.**
 Game code read: `sts2.dll` v0.114.0 (decompiled with ilspycmd), checked by name in v0.111.0.
 
 ## Goal and rules
@@ -53,7 +53,7 @@ the game. Attention and co-op signals cannot be rebuilt at all.
    avoids both: no index or anchor changes, no extra E12 timing, and the gap a key describes is exactly the one E12
    already times. Each entry carries `ago` (ms before the carrying record) and, for views, a duration, so a reader
    places it on the E12 timeline. A view open when a record is written is written when it closes.
-2. **Two keys**: 34 attention (players), 35 offers (the game). A reader can take one without the other, and the
+2. **Two keys**: 33 attention (players), 34 offers (the game). A reader can take one without the other, and the
    recorder can turn either off (`record_attention`, `record_offers`).
 3. **Compact values.** Models are entry net IDs from the tape's own net-ID table (1–3 bytes, versus 15–25 for a text
    ID); screens, piles and emotes are small numbers from tables in the spec, with the game's name as text for a value
@@ -98,7 +98,7 @@ rates with real ones; hovers are the part to tune.
 ## Replay mode
 
 Cairn Playback's option "Show attention" (off by default; a panel toggle, `--cairn-show-attention` on the command
-line, or `CAIRN_SHOW_ATTENTION=1`). Before performing a record, the replay shows that record's key-34 entries in the order they
+line, or `CAIRN_SHOW_ATTENTION=1`). Before performing a record, the replay shows that record's key-33 entries in the order they
 started: it opens the recording player's pile and deck views (the game's own `NCardPileScreen` and `NDeckViewScreen`)
 for the recorded duration scaled by the replay speed (capped at 3 s), and puts emotes and pings on the overlay as
 lines ("player 1 reacted ThumbUp", "player 1 pinged map node 3,4"). Teammates' screens and hovers, and offers, are shown as
@@ -107,14 +107,14 @@ performed, and is off during seeks (a headless check shows it only when asked, t
 `docs/ATTENTION.md`.
 
 **Checked headless** (sts2-envs `e17-attention`, 2026-12-05): a single-player v0.114 tape and a co-op host tape, each
-as recorded and with keys 34 and 35 injected (re-encoded byte for byte otherwise), replayed with "Show attention" on:
+as recorded and with keys 33 and 34 injected (re-encoded byte for byte otherwise), replayed with "Show attention" on:
 6 of 6 replays clean with the same step counts, 10 pile and deck views opened in each co-op replay, and cairn-sim
 reached the same end on both single-player tapes. Recorder: 167 tests (`SideDataTests`), builds for v0.111 and v0.114.
 
 ## Checking it in a played run
 
 What only a played run can show (one single-player run, then one 2-player co-op run, in an sts2-envs environment with
-Cairn Recorder 0.5.0):
+Cairn Recorder 0.5.1):
 
 1. Single player, a few floors: in a combat open the draw, discard and exhaust piles (button and hotkey) for a few
    seconds each; open the deck from the top bar; right-click a card to inspect it and a relic; hover cards in hand,

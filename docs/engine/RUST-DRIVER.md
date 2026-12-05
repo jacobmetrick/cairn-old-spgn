@@ -1,0 +1,89 @@
+# The tape driver in Rust: measurements and plan
+
+This follows `EMBEDDING.md` (option A: a native library in the game process, with a CLI from the same crate).
+Changes to that plan are marked **Change**.
+
+## 1. Where a Python replay spends its time
+
+Measured by `bench_driver.py` (wall clock, `time.perf_counter`, a timing proxy on every `RunManager` call).
+
+Six tapes that replay to the end (2026-12-05, `replay` profile engine, `.venv/Scripts/python bench_driver.py ...`).
+Seconds per whole tape. "step" = `take_action` (and `debug_win_combat`); "getters" = every other `RunManager` call
+(`available_actions`, `debug_save_parts`, `combat_state`, ...); "driver" = the rest of the Python, with the timing
+proxy's own cost (0.7 us a call) taken out. A cargo build was running at the same time, so the absolute numbers
+are a little high; the split is what matters.
+
+| tape | rows | floors | load JSONL | step | state_to_dict | getters | driver | total | engine calls |
+|---|---|---|---|---|---|---|---|---|---|
+| 5FR49WVKDAD7 | 1334 | 33 | 0.01 | 0.02 | 0.10 | 0.04 | 0.12 | 0.30 | 9,471 |
+| RUTS54Z312JV | 1830 | 48 | 0.01 | 0.03 | 0.15 | 0.05 | 0.15 | 0.40 | 13,936 |
+| 29DK4U7SKR7L | 2079 | 48 | 0.01 | 0.03 | 0.21 | 0.07 | 0.18 | 0.51 | 15,764 |
+| D6GZXMY4FSE9 | 2429 | 48 | 0.01 | 0.03 | 0.24 | 0.06 | 0.20 | 0.57 | 18,477 |
+| ST60VAQ1W5RV | 2831 | 48 | 0.02 | 0.04 | 0.36 | 0.07 | 0.26 | 0.77 | 22,777 |
+| ER0ZY92QYFGU | 3407 | 48 | 0.02 | 0.05 | 0.43 | 0.07 | 0.29 | 0.89 | 28,307 |
+
+What this says:
+- **Engine stepping is 3-6% of a replay** (0.02-0.05 s for a whole run). The earlier cProfile estimate of about
+  1.0 s "in the engine" counted the marshaling as engine time.
+- **`state_to_dict` is the largest share, about 45%**: the driver asks for the whole combat state as a Python dict
+  to read the hand, piles and encounter. In Rust the driver reads the `CombatState` directly, so this mostly goes.
+- **The driver's own Python is about a third.** Loading the JSONL is about 2%.
+- A whole 48-floor tape takes under 1 s in Python. Speed was never what argued for Rust; shipping without Python is.
+  In the game the costs that remain are writing the rows (Playback's decoder, measured in step 5) and the game's
+  own load of the save.
+
+**Change:** none to the plan. The port doesn't need to chase speed: a close port that keeps the dict-shaped views
+where that keeps it simple is fine, and the hot path (hand and pile lookups) is the place to read engine structs
+directly.
+
+## 2. Shape of the port
+
+**Crate.** `crates/cairn-sim` in the fork (branch `cairn/seek-ship`), depending on `sts2-core`, `sts2-content` and
+`sts2-wire`, never on PyO3. `crate-type = ["rlib", "cdylib"]`, plus a `cairn-sim` binary.
+
+| Module | Ports | Notes |
+|---|---|---|
+| `tape` | `tape_replay.load`, `undo_to_save` | rows stay `serde_json::Value`, as tape-convert writes them |
+| `driver` | `replay.Driver` (the parts `TapeDriver` uses) and `tape_replay.TapeDriver` | calls `sts2_core::run_manager::RunManager` directly; dict-shaped views come from `sts2_wire::emit` |
+| `history` | `history_start.py` | mid-run tapes; the run history is an input, not a file lookup |
+| `save` | `save_export.py` | step 3 |
+| `seek` | `seek.py` | hand-off points, start file |
+| `ffi` | new | C ABI, every entry in `catch_unwind` |
+
+**Port style.** A close, function-for-function port, keeping the Python's names, so the two can be read side by
+side and a fix found in one can be found in the other. Python dict views of engine state (`available_actions`,
+`reward_screen_entries`, `state_to_dict`, ...) map to the same `serde_json::Value`s, because `sts2-py` already
+builds them from `sts2_wire::emit`; a view that `sts2-py` builds inline moves into `sts2-wire` (or `cairn-sim`) so
+there is one copy.
+
+**Parity.** `cairn-sim replay TAPE` prints the same result JSON as `tape_replay.py` (status, floor, last record,
+decisions, plays, checks, divergences). `parity.py` runs both on every tape in `work/tapes/jsonl` and diffs.
+
+## 3. Should the Python driver go? (the user asked, 2026-12-05)
+
+Yes, once the Rust driver matches it on every tape:
+- Two copies of the same 2,600 lines of tape logic would drift, and every fix (there were dozens this month) would
+  have to land twice.
+- Until parity, Python is the reference and `parity.py` compares the two.
+- After parity, `tape_run_all.py` becomes `cairn-sim check-all` (same `tape-results.*`), the results file becomes a
+  golden test in the fork, and `tape_replay.py`, `save_export.py` and `seek.py` are deleted. `replay.py` stays
+  only as long as `run_all.py` (Spire Codex journals) is still wanted.
+- What would be lost: the interactive diagnostics in `work/` (peek, rngwalk, decktrace, ...), which step the engine
+  from Python. Keep them by exposing the Rust driver through `sts2-py` (`TapeDriver` stepping one row at a time,
+  with the engine reachable), not by keeping a second driver.
+
+## 4. The C ABI (step 5)
+
+One request/response call, JSON in and out, so the interface never has to change shape:
+
+```c
+int32_t cairn_sim_call(const char *method, const uint8_t *req, size_t req_len, uint8_t **resp, size_t *resp_len);
+void    cairn_sim_free(uint8_t *resp, size_t resp_len);
+```
+
+- `method`: `version` (engine commit, supported builds, modelled modifiers), `handoffs` (hand-off points of the
+  rows), `seek` (rows + target record (+ run history) -> start file JSON, or a refusal).
+- Return 0 with a response, 1 with `{"error": ...}` (refusal or divergence), 2 for a caught panic. Every call is in
+  `catch_unwind`; the release profile keeps `panic = "unwind"`.
+- Playback decodes the tape with its own `TapeDecoding` (the code tape-convert links), writes the same rows, and
+  makes one call per seek.

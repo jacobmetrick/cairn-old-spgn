@@ -404,12 +404,12 @@ public static class Vectors
         // The discard pile open 2 s, a hover of BASH for 500 ms, then player 2's thumbs up.
         play.Add(34, A(A(1, 3000, 2000, null, 6, 3), A(2, 800, 500, null, 1, 0), A(3, 200, 1, 7, 120, -450)));
         var end = Boundary(7, 5, true, 1, "CombatRoom", p, State(80, 99));
-        end.Add(34, A(A(4, 400, 1)));
+        end.Add(34, new object?[] { A(4, 400, 1) });
         // The rewards screen (17 gold, a card reward), then the card reward's cards.
         end.Add(35, A(A(5, A(2, 17), A(1)), A(1, 2, A(0, 1), "MOD_CARD")));
         var choice = new CMap { { 0, 2 }, { 1, 8 }, { 2, 1u }, { 3, P1 }, { 4, new byte[] { 0x00 } }, { 5, 1 } };
         // Player 2 looked at their deck for 5.2 s, still open when the pick was made.
-        choice.Add(34, A(A(1, 5200, 5200, 1, 5)));
+        choice.Add(34, new object?[] { A(1, 5200, 5200, 1, 5) });
         var recs = new List<CMap>
         {
             Preamble("cairn-recorder", "0.5.0", 2, false),

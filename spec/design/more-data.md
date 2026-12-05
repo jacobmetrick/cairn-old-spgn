@@ -1,7 +1,7 @@
 # More of the run than its decisions: attention and offers (E17)
 
 Status: specified as [E17](../spec/extensions/cairn.md#e17-attention-and-offers-record-keys-34-and-35), written by
-Cairn Recorder 0.5.0, read by Cairn Playback 0.9.42 (replay mode "Show attention"). **Not yet seen in a played run.**
+Cairn Recorder 0.5.0, read by Cairn Playback 0.9.44 (replay option "Show attention"). **Not yet seen in a played run.**
 Game code read: `sts2.dll` v0.114.0 (decompiled with ilspycmd), checked by name in v0.111.0.
 
 ## Goal and rules
@@ -97,13 +97,19 @@ rates with real ones; hovers are the part to tune.
 
 ## Replay mode
 
-Cairn Playback's option "Show attention" (off by default; `show_attention` in its config, `--cairn-show-attention` on
-the command line). Before performing a record, the replay shows that record's key-34 entries in the order they
+Cairn Playback's option "Show attention" (off by default; a panel toggle, `--cairn-show-attention` on the command
+line, or `CAIRN_SHOW_ATTENTION=1`). Before performing a record, the replay shows that record's key-34 entries in the order they
 started: it opens the recording player's pile and deck views (the game's own `NCardPileScreen` and `NDeckViewScreen`)
 for the recorded duration scaled by the replay speed (capped at 3 s), and puts emotes and pings on the overlay as
-lines ("player 2: ThumbUp", "player 1 pinged the map at 3,4"). Teammates' screens and hovers, and offers, are shown as
+lines ("player 1 reacted ThumbUp", "player 1 pinged map node 3,4"). Teammates' screens and hovers, and offers, are shown as
 overlay lines. Nothing it does reaches the run: it opens only look screens, closes them before the record is
-performed, and is off during seeks and headless checks. See Cairn Playback's `docs/ATTENTION.md`.
+performed, and is off during seeks (a headless check shows it only when asked, to test it). See Cairn Playback's
+`docs/ATTENTION.md`.
+
+**Checked headless** (sts2-envs `e17-attention`, 2026-12-05): a single-player v0.114 tape and a co-op host tape, each
+as recorded and with keys 34 and 35 injected (re-encoded byte for byte otherwise), replayed with "Show attention" on:
+6 of 6 replays clean with the same step counts, 10 pile and deck views opened in each co-op replay, and cairn-sim
+reached the same end on both single-player tapes. Recorder: 167 tests (`SideDataTests`), builds for v0.111 and v0.114.
 
 ## Checking it in a played run
 

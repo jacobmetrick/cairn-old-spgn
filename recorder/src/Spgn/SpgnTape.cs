@@ -334,6 +334,7 @@ public sealed class RunParams
         Daily = raw.Bool(5) ?? false;
         PlayerCount = raw.Int(6) ?? 1;
         ModifierProps = ours ? TapeModifierProps.ReadList(raw.List(8), Modifiers.Count) : Modifiers.Select(_ => (TapeModifierProps?)null).ToList();
+        StartTime = ours && raw.Long(9) is long t && t > 0 ? t : null;
     }
 
     /// <summary>Character model IDs such as <c>CHARACTER.DEFECT</c>.</summary>
@@ -350,6 +351,12 @@ public sealed class RunParams
     /// order and length; null where the modifier has none or the tape does not say.
     /// </summary>
     public IReadOnlyList<TapeModifierProps?> ModifierProps { get; }
+    /// <summary>
+    /// Cairn extension E16 (run params key 9): the run's start time in Unix seconds, the game's <c>start_time</c>, which
+    /// names the run-history file <c>&lt;start_time&gt;.run</c>. A continued save keeps the original run's. Null when
+    /// the tape does not say.
+    /// </summary>
+    public long? StartTime { get; }
 }
 
 /// <summary>

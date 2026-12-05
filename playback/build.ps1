@@ -3,7 +3,10 @@ param(
     # Game build to compile against, from GameVersions.props (for example v0111); default the newest. An older target
     # builds a separate package for a copy of that game (GamePath must be one).
     [string]$GameTarget,
-    [switch]$Install
+    [switch]$Install,
+    # Fail when native\win-x64\cairn_sim.dll (tools\build-cairn-sim.ps1) is missing, instead of packaging without seek
+    # by simulation. Use it for releases.
+    [switch]$RequireSim
 )
 $ErrorActionPreference = 'Stop'
 # Known game builds, oldest first ("0.111;0.114"). Target names drop the dot: 0.114 is v0114.
@@ -42,6 +45,20 @@ if ($GameTarget -eq $latestTarget) {
     [IO.File]::WriteAllText((Join-Path $package 'CairnPlayback.json'), $json + "`n", (New-Object Text.UTF8Encoding $false))
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src\CairnPlayback\bin\$binDir\net9.0\CairnPlayback.dll") -Destination $package
+# Seek by simulation: Spire Mentor's engine as a native library, with its MIT license text (SimSeek.cs).
+$files = @('CairnPlayback.dll', 'CairnPlayback.json')
+$simLib = Join-Path $PSScriptRoot 'native\win-x64\cairn_sim.dll'
+if (Test-Path -LiteralPath $simLib) {
+    Copy-Item -LiteralPath $simLib -Destination $package
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'native\LICENSE-spire-mentor.txt') -Destination $package
+    $files += 'cairn_sim.dll', 'LICENSE-spire-mentor.txt'
+    Write-Host "Seek by simulation: cairn_sim.dll from engine $((Get-Content (Join-Path $PSScriptRoot 'native\win-x64\commit.txt') -ErrorAction SilentlyContinue))"
+} elseif ($RequireSim) {
+    throw "No $simLib: run tools\build-cairn-sim.ps1 first."
+} else {
+    foreach ($f in 'cairn_sim.dll', 'LICENSE-spire-mentor.txt') { Remove-Item -LiteralPath (Join-Path $package $f) -ErrorAction SilentlyContinue }
+    Write-Warning "No $simLib (tools\build-cairn-sim.ps1): this package seeks by fast-forwarding only."
+}
 $version = (Get-Content -LiteralPath (Join-Path $package 'CairnPlayback.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
@@ -60,10 +77,10 @@ if ($Install) {
     }
     $destination = Join-Path $GamePath 'mods\CairnPlayback'
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
-    foreach ($file in 'CairnPlayback.dll', 'CairnPlayback.json') {
+    foreach ($file in $files) {
         Copy-Item -LiteralPath (Join-Path $package $file) -Destination $destination
     }
-    foreach ($file in 'CairnPlayback.dll', 'CairnPlayback.json') {
+    foreach ($file in $files) {
         $sourceHash = (Get-FileHash -LiteralPath (Join-Path $package $file)).Hash
         $installedHash = (Get-FileHash -LiteralPath (Join-Path $destination $file)).Hash
         if ($sourceHash -ne $installedHash) { throw "Installed file differs: $file" }

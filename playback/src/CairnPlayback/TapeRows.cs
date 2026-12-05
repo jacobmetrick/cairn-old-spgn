@@ -47,7 +47,24 @@ public static class TapeRows
             ["records"] = t.Records.Count,
             ["has_net_ids"] = t.NetIds != null,
             ["recorder"] = h.Raw.Has(2) ? h.Raw.String(2) : null,
+            ["modifier_props"] = ModifierModelIds(rp),
         };
+    }
+
+    /// <summary>
+    /// The modifiers' saved model-ID settings (E10), same order as "modifiers", e.g. Character Cards'
+    /// <c>{"model_ids": {"CharacterModel": "CHARACTER.REGENT"}}</c>; null where a modifier has none, and null for the
+    /// whole list when no modifier has any. Spire Mentor's engine needs Character Cards' character from here on a
+    /// custom run (a daily's it rolls itself).
+    /// </summary>
+    static List<Dictionary<string, object?>?>? ModifierModelIds(RunParams rp)
+    {
+        if (rp.ModifierProps.All(p => p is null || p.ModelIds.Count == 0)) return null;
+        return rp.ModifierProps
+            .Select(p => p is null || p.ModelIds.Count == 0
+                ? null
+                : new Dictionary<string, object?> { ["model_ids"] = p.ModelIds })
+            .ToList();
     }
 
     /// <summary>

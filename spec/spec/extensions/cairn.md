@@ -905,7 +905,7 @@ diverged at that play's state checksum, hence the waiting rule above. **Not yet 
 
 ## E16. Run params key 9: run start time
 
-(E15 is the proposed number of [`../../design/mod-screen-choices.md`](../../design/mod-screen-choices.md).)
+(No E15: that number was the draft of mod-screen choices, which became E13 part E, record kind 16. It is not reused.)
 
 **What.** Uint, Unix seconds: the run's start time as the game keeps it (`RunManager._startTime`), the value the run
 save and the run-history file write as `start_time`. The game names the history file of a finished run

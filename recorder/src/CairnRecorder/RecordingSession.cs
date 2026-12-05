@@ -30,7 +30,7 @@ namespace CairnRecorder;
 /// Any exception inside a handler writes a fault record and stops recording for the rest of the session; the
 /// game itself is never affected.
 /// </summary>
-internal sealed class RecordingSession
+internal sealed partial class RecordingSession
 {
     public static RecordingSession? Current { get; private set; }
 
@@ -385,6 +385,7 @@ internal sealed class RecordingSession
 
     private void Subscribe()
     {
+        SubscribeSideData();
         var rm = RunManager.Instance;
         _executor = rm.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
@@ -428,6 +429,7 @@ internal sealed class RecordingSession
 
     private void Unsubscribe()
     {
+        UnsubscribeSideData();
         try
         {
             var rm = RunManager.Instance;
@@ -464,6 +466,7 @@ internal sealed class RecordingSession
     /// <summary>Called after <c>RunManager.OnEnded</c>: writes the run-end boundary and finalizes the tape.</summary>
     public void End(bool isVictory, SerializableRunScore score)
     {
+        CloseSideViews();
         if (_ended) return;
         CheckPatchDrift();
         // Write the boundary before marking the session ended: Guarded() skips everything once _ended is set.
@@ -674,6 +677,7 @@ internal sealed class RecordingSession
     {
         ReadSpeed();
         _clock.Stamp(record, input, inputAtMs);
+        AttachSideData(record);
         if (!_journal.Append(CborEncoder.Encode(record)) && !_disarmed)
         {
             _disarmed = true;

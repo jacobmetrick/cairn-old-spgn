@@ -93,10 +93,18 @@ internal sealed class RecorderConfig
     [JsonPropertyName("mod_state_exclude")] public List<string>? ModStateExclude { get; set; } = new();
 
     /// <summary>
-    /// Also write the whole mod state at each room entry where it changed (ModState occasion 3). For debugging mods
-    /// and replayers; the digest on each room entry already says where it changed.
+    /// After each run save whose mod state differs from the state built up from the earlier ModState records, write
+    /// only what changed (ModState occasion 3). On by default; false turns it off.
     /// </summary>
-    [JsonPropertyName("mod_state_changes")] public bool ModStateChanges { get; set; }
+    [JsonPropertyName("mod_state_changes")] public bool ModStateChanges { get; set; } = true;
+
+    private const int CurrentConfigVersion = 2;
+
+    /// <summary>
+    /// Written as 2 since 0.4.5. A file without it was written by an earlier recorder, whose <c>mod_state_changes</c>
+    /// had another meaning (see <see cref="Load"/>).
+    /// </summary>
+    [JsonPropertyName("config_version")] public int ConfigVersion { get; set; } = CurrentConfigVersion;
 
     public static void Load()
     {
@@ -106,7 +114,20 @@ internal sealed class RecorderConfig
             Directory.CreateDirectory(RecorderPaths.Root);
             if (File.Exists(RecorderPaths.ConfigFile))
             {
-                Current = JsonSerializer.Deserialize<RecorderConfig>(File.ReadAllText(RecorderPaths.ConfigFile)) ?? new RecorderConfig();
+                string text = File.ReadAllText(RecorderPaths.ConfigFile);
+                Current = JsonSerializer.Deserialize<RecorderConfig>(text) ?? new RecorderConfig();
+                // Before 0.4.5, mod_state_changes meant "also write the whole state at room entries", off by default,
+                // and the first launch wrote that default into this file. Such a false is the old default, not a choice
+                // against change records, which are on by default now.
+                if (System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonObject raw
+                    && raw.ContainsKey("mod_state_changes") && !raw.ContainsKey("config_version"))
+                {
+                    Current.ModStateChanges = true;
+                    Current.ConfigVersion = CurrentConfigVersion;
+                    File.WriteAllText(RecorderPaths.ConfigFile,
+                        JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true }));
+                    ModEntry.Log("config.json: mod_state_changes now means change records after each save, on by default; set to true.");
+                }
             }
             else
             {

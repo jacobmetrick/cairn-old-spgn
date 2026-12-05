@@ -81,7 +81,7 @@ Only declare settings that change the run. Cosmetic settings (colors, hiding UI)
   loaded from your folder, and a summary of the game methods you patch with Harmony (how many, how many outside UI
   code, and a digest). No folder paths. Playback warns when the build replaying a tape differs from the one that
   recorded it.
-- **Your run state:** the parts of the run save your mod owns (see the list above), and a 4-byte digest of them at
+- **Your run state:** the parts of the run save your mod owns (see the list above) at the run start and what changes in them after each save, and a 4-byte digest of them at
   each room entry, which Playback compares to find the first room where your state went wrong.
 - **Your declared config** (above), and **your network messages**.
 

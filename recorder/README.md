@@ -6,7 +6,7 @@ It was called SPGN Recorder (mod ID `SpgnRecorder`, folder `%APPDATA%\SlayTheSpi
 launch after the rename copies that folder's settings and unfinished-run journals and leaves the folder and its tapes
 as they were.
 
-Status: 0.4.0, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
+Status: 0.4.5, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
 In co-op, one player's tape also records the teammate's decisions, rewards, purchases and state (see "Co-op" in
 docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checked on one recorded v0.114.0 run, from the host's side.
 Dev console commands are recorded too, with a header summary that tells whether a run used the console ("Dev console commands" in docs/FORMAT.md).
@@ -15,6 +15,11 @@ Dev console commands are recorded too, with a header summary that tells whether 
 needs to do to replay faithfully, and how to check it. Popular mods that have not yet declared their run-changing
 config get a built-in declaration from `src/CairnRecorder/ModDeclarations.json`, used only while their manifest has no
 `"spgn"` key.
+
+**Mod state:** the parts of the run save that mods own are recorded at the run's first save and on a resume, and after
+that, by default, only what changed, after each save that changed them (ModState occasion 3; "Mod state" in
+docs/FORMAT.md). Set `mod_state_changes` to `false` in `config.json` to record only the run start, the resume and the
+room-entry digests.
 
 ## Using it
 1. Install (below) and start the game. The game log shows `[Cairn Recorder] Loaded …`.

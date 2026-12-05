@@ -63,8 +63,8 @@ internal sealed class RecordingSession
     private bool _savedSinceRoom;
     // The resumed save's mod state, written as occasion 2 after the reload's room-entry boundary.
     private ModStateSnapshot? _pendingResumeModState;
-    // The digest of the mod state the last ModState record holds, for change records (occasion 3).
-    private uint? _recordedModStateDigest;
+    // The built-up state (the last occasion 1 or 2 record with every later occasion 3 applied), for change records.
+    private readonly ModStateChangeTracker _modStateChanges = new();
     // Part C and the excluded mods, read when the session starts; written in the run-start and resume records.
     private DeclaredState? _declared;
     private Action? _onSaved;
@@ -859,10 +859,8 @@ internal sealed class RecordingSession
             {
                 _pendingResumeModState = null;
                 WriteModState(ModStateRecord.OccasionResume, resumed);
-            }
-            else if (RecorderConfig.Current.ModStateChanges && _modStateStarted && digest != null && digest != _recordedModStateDigest)
-            {
-                WriteModState(ModStateRecord.OccasionChanged, _lastModState!);
+                // A save between the reload and its room entry (none is known) is not lost.
+                if (_lastModState is { } last && !ReferenceEquals(last, resumed)) WriteModStateChanges(last);
             }
         });
     }
@@ -889,18 +887,39 @@ internal sealed class RecordingSession
     }
 
     /// <summary>
-    /// <c>SaveManager.Saved</c>: the game wrote the run save. Its mod state is kept for the next room entry's digest,
-    /// and the first save of a new run that has any is written as the run-start ModState (occasion 1).
+    /// <c>SaveManager.Saved</c>: the game wrote the run save. Its mod state is kept for the next room entry's digest;
+    /// the first save of a new run that has any is written as the run-start ModState (occasion 1), and every later save
+    /// whose mod state differs from the built-up state as a change record (occasion 3).
     /// </summary>
     private void OnSaved() => ModStateGuarded("mod state after a save", () =>
     {
         if (_modState!.ReadSave() is not { } snapshot) return;
         _lastModState = snapshot;
         _savedSinceRoom = true;
-        if (_modStateStarted || snapshot.IsEmpty && _declared is not { IsEmpty: false }) return;
+        if (_modStateStarted)
+        {
+            // Before a resume's occasion 2 is written there is no built-up state; that record catches up.
+            if (_pendingResumeModState == null) WriteModStateChanges(snapshot);
+            return;
+        }
+        if (snapshot.IsEmpty && _declared is not { IsEmpty: false }) return;
         _modStateStarted = true;
         WriteModState(ModStateRecord.OccasionRunStart, snapshot);
     });
+
+    /// <summary>
+    /// Occasion 3: what changed from the built-up state to this save's mod state, when anything did and the recorder
+    /// config's <c>mod_state_changes</c> is on.
+    /// </summary>
+    private void WriteModStateChanges(ModStateSnapshot snapshot)
+    {
+        if (!RecorderConfig.Current.ModStateChanges) return;
+        if (_modStateChanges.Next(_anchor + 1, snapshot.Entries, snapshot.Omitted) is not { } record) return;
+        NextAnchor();
+        if (record.FirstOrDefault(kv => kv.Key == 6).Value is List<string> left)
+            foreach (string l in left) ModEntry.Log($"Mod state: {l}; left out.");
+        Emit(record);
+    }
 
     /// <summary>Part C and the excluded mods (spgn-spec E13 3.2, key 4 and key 6), as this play session starts.</summary>
     private void ReadDeclaredState() => ModStateGuarded("declared mod config", () =>
@@ -920,6 +939,8 @@ internal sealed class RecordingSession
             _lastModState = snapshot;
             _savedSinceRoom = true;
             if (!snapshot.IsEmpty || _declared is { IsEmpty: false }) _pendingResumeModState = snapshot;
+            // No occasion 2: the changes build on the resumed save's (empty) mod state.
+            else _modStateChanges.Reset(snapshot.Entries, snapshot.Omitted);
         });
     }
 
@@ -940,7 +961,9 @@ internal sealed class RecordingSession
                 omitted.InsertRange(0, declared.Left);
             }
         }
-        _recordedModStateDigest = snapshot.Digest;
+        // The built-up state starts again here: the whole walked state, E10-skipped modifiers and capped values included,
+        // as a reader rebuilds it (skipped modifiers as present with E10's values).
+        _modStateChanges.Reset(snapshot.Entries, snapshot.Omitted);
         if (ModStateRecord.Build(_anchor + 1, occasion, entries, omitted, config) is not { } record) return;
         NextAnchor();
         foreach (string left in omitted) ModEntry.Log($"Mod state: {left}; left out.");

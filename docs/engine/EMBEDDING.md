@@ -1,5 +1,7 @@
 # Embedding Spire Mentor's engine in Cairn Playback: plan (not built)
 
+*Done: cairn-sim (RUST-DRIVER.md) replaced the Python scripts named below, which are deleted.*
+
 Goal: Playback's seek runs the tape through the engine up to the target room, loads the engine's save, and replays
 from there in the game. Today that path runs outside the game: `seek.py` (Python, `uv`, a local build of the
 engine) writes a start file, and Playback's headless check loads it (cairn-playback branch `claude/sim-seek-start`,

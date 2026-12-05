@@ -1,5 +1,8 @@
 # The tape driver in Rust: measurements and plan
 
+**Status (2026-12-05): done.** cairn-sim is the only tape driver; the Python driver and its comparison scripts
+are deleted (§6). The Python file names below are history.
+
 This follows `EMBEDDING.md` (option A: a native library in the game process, with a CLI from the same crate).
 Changes to that plan are marked **Change**.
 
@@ -126,7 +129,30 @@ Cairn Playback (branch `claude/sim-seek-native`) installed by extracting its rel
   every decision matching. The full tapes replay clean.
 - The first state checksum after the hand-off differs (records 786 and 1230). **Python seek.py's saves at the same floor
   give exactly the same differences**, so this is an existing save-fidelity gap, not something the port introduced.
-  Follow-up: find which field differs (`work/dumpsummary.py` on a repro build), as was done for N5WQALPVD6BR.
+  Follow-up: find which field differs (`diag/dumpsummary.py` on a repro build), as was done for N5WQALPVD6BR.
 
 Not covered in the game yet: mid-run tapes (the engine refuses without the run history; Playback doesn't pass it),
 Linux and macOS builds of the library.
+
+## 6. The Python driver is gone (2026-12-05)
+
+Parity held on every tape, so §3 was carried out:
+- **Deleted**, their job done: `tape_replay.py` (driver), `history_start.py` (mid-run fast-forward), `save_export.py`
+  (save writer), `seek.py` (hand-offs and start files), `parity.py` and `save_parity.py` (Python against Rust: 90/90 tapes
+  identical, 3,227 saves identical up to the gaps the Rust writer closed), and `bench_driver.py` (the timing in §1).
+  They are in git history (mentor-accuracy e404c87 and earlier).
+- **Golden test** in the fork (`cairn/modifiers` 0377446c), `crates/cairn-sim/tests/golden.rs`: `tests/golden/tape-results.json` holds the
+  `tape-results.json` rows (tape file names left out), and `CAIRN_TAPES=<mentor-accuracy>/work/tapes cargo nextest run
+  -p cairn-sim` fails when any tape's row moves; skipped without `CAIRN_TAPES`, since the tapes are user data. The
+  committed, anonymised fixture `tests/fixtures/first-floors.jsonl` always runs against
+  `tests/fixtures/first-floors.result.json`. `CAIRN_GOLDEN_UPDATE=1` rewrites both after a deliberate change.
+- **`tape_run_all.py`** is a thin wrapper: inventory and conversion (tape-convert), run histories copied from the game,
+  then `cairn-sim run-all`, then `tape-results.md`. **`cairn-sim seek`** replaces seek.py (README).
+- **Diagnostics** step the same driver from Python: `sts2_rs.TapeDriver(jsonl_text, history=None)` in `sts2-py`
+  (`step()`, `run_to(s)`, `row`, `rm`, `piles()`, `combat()`, `actions()`, `belt`, `num_of`, `result()`), and
+  `sts2_rs.tape_deck_crc`, `tape_why_not`, `TAPE_RUN_RNG`, `TAPE_PLAYER_RNG`. The scripts that were loose in `work/`
+  are now in `diag/`; the one-off before/after-take hooks (rsdbg, zwdbg, phdbg) became `diag/rowdbg.py`, which looks
+  before and after each row (the binding steps rows, not single actions).
+- **Kept:** `replay.py`, `journal.py`, `run_all.py`, `inventory.py`, `trace.py`: the Spire Codex journal driver, which
+  `sim_check.py` still uses for `.jsonl` journals in a test environment. `sim_check.py` replays tapes with the
+  cairn-sim binary when built, else with `sts2_rs.TapeDriver` (`--driver exe|module`).

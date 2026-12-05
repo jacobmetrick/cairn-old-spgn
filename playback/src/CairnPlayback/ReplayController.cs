@@ -318,6 +318,9 @@ internal sealed class ReplayController
     /// </summary>
     public bool TakeOverPending { get; private set; }
 
+    /// <summary>True once the replay handed the run to the player: the game's run timer runs on its own from then on.</summary>
+    internal bool HasHandedOff { get; private set; }
+
     /// <summary>Single player: pauses the replay and lets the player's next move take the run over.</summary>
     public void TakeOver()
     {
@@ -353,6 +356,7 @@ internal sealed class ReplayController
         if (!TakeOverPending || _stopped) return;
         TakeOverPending = false;
         int last = LastPerformedRecordIndex;
+        HasHandedOff = true;
         Stop($"you took over ({move}); the run is yours (it is not saved)");
         // The run is the player's now: the replay controls go.
         ReplayOverlay.Hide();
@@ -720,6 +724,7 @@ internal sealed class ReplayController
             }
             Cursor++;
             Changed?.Invoke();
+            if (CheckMode && TimerProbe.Enabled) await TimerProbe.AfterStepAsync(this);
             // --cairn-check-takeover: Take over headless, through the same path as the button and the player's move.
             if (CheckMode && CanTakeOver && BulkCheck.TakeOverAfter is int after && LastPerformedRecordIndex >= after)
             {
@@ -760,6 +765,7 @@ internal sealed class ReplayController
             {
                 HandedOffInCheck = CheckMode;
                 if (!CheckMode) ReplayOverlay.Hide();
+                HasHandedOff = true;
                 HandOffRunTime.Apply(Tape, LastPerformedRecordIndex, Log.Line);
                 PlaybackStatus.RaiseHandedOff(TapePath, LastPerformedRecordIndex, "the in-progress tape ended at its resume point");
             }

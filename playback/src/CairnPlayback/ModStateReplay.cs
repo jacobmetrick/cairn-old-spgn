@@ -35,13 +35,20 @@ internal sealed class ModStateReplay
     private readonly List<SerializableRun?> _roomEntrySaves = new();
     private TapeModState? _lastRecorded;
 
-    private ModStateReplay(int records, int digests, HashSet<string> excluded, TapeModState? firstConfig)
+    private ModStateReplay(int records, int digests, HashSet<string> excluded, TapeModState? firstConfig, string? otherSeatLine)
     {
         Records = records;
         Digests = digests;
         Excluded = excluded;
         _firstConfig = firstConfig;
+        OtherSeatLine = otherSeatLine;
     }
+
+    /// <summary>
+    /// Set when a co-op replay is seen from a teammate's seat: the declared config is the recording player's, so none of
+    /// it is applied to the local game, and this is the one line that says so.
+    /// </summary>
+    public string? OtherSeatLine { get; }
 
     // The first record with declared config (part C), applied before the run starts.
     private readonly TapeModState? _firstConfig;
@@ -60,7 +67,7 @@ internal sealed class ModStateReplay
     /// (Downfall's <c>PrismaticOption</c> in a <c>RunManager.Launch</c> postfix), so a record's own place is too late.
     /// </summary>
     public IEnumerable<string> ApplyConfigBeforeRun() =>
-        _firstConfig == null ? Array.Empty<string>() : DeclaredConfigReplay.Apply(_firstConfig.Config).Select(l => "  " + l);
+        _firstConfig == null || OtherSeatLine != null ? Array.Empty<string>() : DeclaredConfigReplay.Apply(_firstConfig.Config).Select(l => "  " + l);
 
     /// <summary>ModState records on the tape.</summary>
     public int Records { get; }
@@ -75,9 +82,13 @@ internal sealed class ModStateReplay
         var modStates = tape.Records.Select(TapeModState.From).OfType<TapeModState>().ToList();
         int digests = tape.Records.Count(r => r is BoundaryRecord { Type: BoundaryType.RoomEnter } b && RecordedDigest(b) != null);
         var excluded = modStates.SelectMany(m => m.Excluded).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var firstConfig = modStates.FirstOrDefault(m => m.Config.Count > 0);
+        string? otherSeat = firstConfig == null || script.RecordingPlayerId is not { } recording || script.LocalPlayerId is not { } local
+            ? null
+            : DeclaredConfigReplay.OtherSeatLine(script.ViewsAnotherPlayer, script.SlotOf(recording), script.SlotOf(local), firstConfig.Config.Count);
         return modStates.Count + digests == 0
             ? null
-            : new ModStateReplay(modStates.Count, digests, excluded, modStates.FirstOrDefault(m => m.Config.Count > 0));
+            : new ModStateReplay(modStates.Count, digests, excluded, firstConfig, otherSeat);
     }
 
     /// <summary>
@@ -230,12 +241,12 @@ internal sealed class ModStateReplay
         };
         var leftOut = record.Left.Where(l => !record.Excluded.Any(x => l == x + ": excluded")).ToList();
         controller.Log.Line($"#{record.Record.Index} step {step.Number}: mod state ({occasion}), {record.Entries.Count} entr{(record.Entries.Count == 1 ? "y" : "ies")}"
-            + (record.Config.Count > 0 ? $", {record.Config.Count} declared config value(s)" : "")
+            + (record.Config.Count > 0 ? $", {record.Config.Count} declared config value(s)" + (OtherSeatLine != null ? " (the recording player's; not applied)" : "") : "")
             + (record.Excluded.Count > 0 ? $"; not recorded on purpose (the recorder's mod_state_exclude): {string.Join(", ", record.Excluded)}" : "")
             + (leftOut.Count > 0 ? $"; the recording left out {string.Join("; ", leftOut)}" : ""));
         // Part C: the config this record holds. The first such record was applied before the run started; a later one
         // (a resume) is applied here, and only what differs changes.
-        if (record.Config.Count > 0 && record.Record.Index != _firstConfig?.Record.Index)
+        if (record.Config.Count > 0 && record.Record.Index != _firstConfig?.Record.Index && OtherSeatLine == null)
             foreach (string line in DeclaredConfigReplay.Apply(record.Config)) controller.Log.Line("  " + line);
         // Entries a replay cannot put back are listed once, by member: ones with no saved properties (BaseLib's
         // save_dict_* on every card), and ones outside the run's live models (cards copied into the map point history,

@@ -1,7 +1,7 @@
 # Show attention (spgn-spec E17)
 
 Cairn Recorder 0.5.0 writes what happened around the decisions: what the players looked at and signalled (record key
-34: screens, hovers, emotes, pings) and what the game offered the recording player (key 35: card rewards, rewards
+33: screens, hovers, emotes, pings) and what the game offered the recording player (key 34: card rewards, rewards
 screens, shops, relic offers, event options). Neither changes the run. The format is spgn-spec
 `spec/extensions/cairn.md` section E17; the design and size estimates are `design/more-data.md`. The reader is
 `src/Spgn/TapeSideData.cs` (the same file as in Cairn Recorder).
@@ -21,7 +21,7 @@ the order they started:
   hovers, emotes, pings, teammates' screens and hovers, and the offers with their models resolved by the tape's
   net-ID table.
 
-**Why it cannot change a replay:** the entries are never steps (the replay script ignores keys 34 and 35), the only
+**Why it cannot change a replay:** the entries are never steps (the replay script ignores keys 33 and 34), the only
 screens opened are look screens, closed before the step runs, and nothing is shown during a seek. A headless check
 shows it only when asked (the environment variable), to test it.
 
@@ -29,7 +29,7 @@ shows it only when asked (the environment variable), to test it.
 
 - `AttentionTests` on the spec's vector `cairn-attention.spgn`.
 - Headless (sts2-envs `e17-attention`, 2026-12-05, Cairn Playback 0.9.44, Cairn Recorder 0.5.0): a single-player
-  v0.114 tape and a co-op host tape, each as recorded and with keys 34 and 35 injected on 15 and 26 records (pile and
+  v0.114 tape and a co-op host tape, each as recorded and with keys 33 and 34 injected on 15 and 26 records (pile and
   deck views, hovers, emotes, card offers), checked with `CAIRN_SHOW_ATTENTION=1`. All 6 replays (co-op from both
   seats) clean, the same step counts as the tapes without the keys; the co-op replays opened 10 views each; the
   simulator reached the same end on both single-player tapes.

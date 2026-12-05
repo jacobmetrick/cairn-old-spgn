@@ -1,7 +1,7 @@
 namespace Spgn;
 
 /// <summary>
-/// One entry of spgn-spec E17 key 34: something a player looked at or signalled in the gap before the record that
+/// One entry of spgn-spec E17 key 33: something a player looked at or signalled in the gap before the record that
 /// carries it. <see cref="AgoMs"/> is how long before that record it started.
 /// </summary>
 /// <param name="Type">1 screen, 2 hover, 3 reaction (emote), 4 end-turn ping, 5 map ping, 0 overflow; others unknown.</param>
@@ -37,7 +37,7 @@ public sealed record AttentionEntry(int Type, long AgoMs, long? DurationMs, int?
     private string DetailText(int i) => i < Detail.Count ? $"{Detail[i]}" : "?";
 }
 
-/// <summary>One entry of spgn-spec E17 key 35: an offer shown in the gap before the record that carries it.</summary>
+/// <summary>One entry of spgn-spec E17 key 34: an offer shown in the gap before the record that carries it.</summary>
 /// <param name="Type">1 card reward, 2 choose-a-card, 3 choose-a-relic, 4 treasure relics, 5 rewards, 6 shop, 7 event options.</param>
 /// <param name="Items">The values after the type, as written.</param>
 public sealed record OfferEntry(int Type, IReadOnlyList<object?> Items)
@@ -64,14 +64,14 @@ public static class SideCodeNames
 }
 
 /// <summary>
-/// Reads spgn-spec E17: attention (record key 34) and offers (record key 35). Both describe the gap before the record
+/// Reads spgn-spec E17: attention (record key 33) and offers (record key 34). Both describe the gap before the record
 /// that carries them and are read only on tapes from our recorder. None of it is an input: a replay is correct
 /// without it.
 /// </summary>
 public static class TapeSideData
 {
-    public const long AttentionKey = 34;
-    public const long OffersKey = 35;
+    public const long AttentionKey = 33;
+    public const long OffersKey = 34;
 
     public static IReadOnlyList<AttentionEntry> Attention(this TapeRecord r)
     {

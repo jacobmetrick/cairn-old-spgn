@@ -2,7 +2,7 @@ using Spgn;
 using Xunit;
 
 /// <summary>
-/// Attention and offers (spgn-spec E17, record keys 34 and 35) on the spec's vector: read for "Show attention", and
+/// Attention and offers (spgn-spec E17, record keys 33 and 34) on the spec's vector: read for "Show attention", and
 /// never part of the replay itself.
 /// </summary>
 public class AttentionTests

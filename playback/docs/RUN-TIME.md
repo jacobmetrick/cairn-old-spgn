@@ -1,4 +1,4 @@
-# Run time and run history after a hand-off (0.9.42)
+# Run time and run history after a hand-off (0.9.43)
 
 What the game records for a run's time and history when Cairn Playback hands a replay to the player (Take over, or an
 in-progress tape's resume point), and after seek by simulation starts from an engine-written save.
@@ -14,7 +14,7 @@ Marks: **[decompile]** read in the v0.114.0 `sts2.dll` decompile; **[run]** seen
   run) and restarts the clock. `ToSave()` writes `RunTime` as the save's and the history's `run_time`. **[decompile]**
 - A replay sets up a new run (`SetUpNewSingleplayer`: start time now, run time 0) **[decompile]**, **[code]**. Seek by
   simulation loads the engine's save, which writes `start_time` = now and `run_time` = 0 (`cairn-sim/src/save.rs`,
-  engine 313ea5f) **[code]**. Either way, before 0.9.42 the timer at a hand-off showed the replay's own wall time,
+  engine 313ea5f) **[code]**. Either way, before 0.9.43 the timer at a hand-off showed the replay's own wall time,
   fast-forward included: 0:00:05 and 0:00:03 at record #60 of a tape whose player had taken 55 s to get there **[run]**.
 
 ## The fix

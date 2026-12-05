@@ -1,7 +1,7 @@
 namespace SpgnWriter;
 
 /// <summary>
-/// spgn-spec E17, key 34: what the players looked at and signalled between records (screens, hovers, emotes, pings),
+/// spgn-spec E17, key 33: what the players looked at and signalled between records (screens, hovers, emotes, pings),
 /// none of which changes the run. Entries collect here as they end and ride on the next record written, so they add
 /// no records (record indices and anchors stay as they were) and need no clock of their own: each entry says how many
 /// ms before that record it started, and the record's E12 key 23 places the record.
@@ -12,7 +12,7 @@ namespace SpgnWriter;
 /// </remarks>
 public sealed class AttentionLog
 {
-    public const long Key = 34;
+    public const long Key = 33;
 
     /// <summary>Entries one record carries at most; the rest of the gap's entries are counted in an overflow entry.</summary>
     public const int MaxPerRecord = 64;
@@ -65,7 +65,7 @@ public sealed class AttentionLog
         foreach (var (type, slot) in _open.Keys.ToList()) Close((AttentionType)type, slot < 0 ? null : slot);
     }
 
-    /// <summary>Adds key 34 to a record about to be written, with the entries that ended since the record before.</summary>
+    /// <summary>Adds key 33 to a record about to be written, with the entries that ended since the record before.</summary>
     public void Attach(CMap record)
     {
         if (_pending.Count == 0 && _dropped == 0) return;
@@ -107,7 +107,7 @@ public sealed class AttentionLog
     private static bool SameDetail(object?[] a, object?[] b) => a.Length == b.Length && a.Zip(b).All(p => Equals(p.First, p.Second));
 }
 
-/// <summary>Entry types of E17 key 34. The numbers are part of the format.</summary>
+/// <summary>Entry types of E17 key 33. The numbers are part of the format.</summary>
 public enum AttentionType
 {
     /// <summary><c>[0, 0, n]</c>: n more entries ended in the gap than one record carries.</summary>

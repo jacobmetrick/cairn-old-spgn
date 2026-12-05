@@ -6,7 +6,7 @@ It was called SPGN Recorder (mod ID `SpgnRecorder`, folder `%APPDATA%\SlayTheSpi
 launch after the rename copies that folder's settings and unfinished-run journals and leaves the folder and its tapes
 as they were.
 
-Status: 0.5.0, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
+Status: 0.5.1, built for game v0.113.0 and v0.114.0 (one build) and, as a separate build, v0.111.0. The writer is tested (see [docs/FORMAT.md](docs/FORMAT.md)).
 In co-op, one player's tape also records the teammate's decisions, rewards, purchases and state (see "Co-op" in
 docs/FORMAT.md); the teammate needs no mod. The co-op additions have been checked on one recorded v0.114.0 run, from the host's side.
 Dev console commands are recorded too, with a header summary that tells whether a run used the console ("Dev console commands" in docs/FORMAT.md).

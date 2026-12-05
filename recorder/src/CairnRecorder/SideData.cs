@@ -18,7 +18,7 @@ using SpgnWriter;
 namespace CairnRecorder;
 
 /// <summary>
-/// spgn-spec E17: attention (key 34) and offers (key 35), written on the next record. Nothing here changes the run or
+/// spgn-spec E17: attention (key 33) and offers (key 34), written on the next record. Nothing here changes the run or
 /// the records' order; a failure turns this part off for the session and leaves the recording alone.
 /// </summary>
 internal sealed partial class RecordingSession

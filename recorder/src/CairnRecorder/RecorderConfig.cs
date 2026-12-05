@@ -99,15 +99,15 @@ internal sealed class RecorderConfig
     [JsonPropertyName("mod_state_changes")] public bool ModStateChanges { get; set; } = true;
 
     /// <summary>
-    /// spgn-spec E17 key 34: screens, hovers, emotes and pings, written on the next record. On by default; none of it
+    /// spgn-spec E17 key 33: screens, hovers, emotes and pings, written on the next record. On by default; none of it
     /// changes the run.
     /// </summary>
     [JsonPropertyName("record_attention")] public bool RecordAttention { get; set; } = true;
 
-    /// <summary>spgn-spec E17 key 35: what the game offered (card rewards, shops, relics, event options). On by default.</summary>
+    /// <summary>spgn-spec E17 key 34: what the game offered (card rewards, shops, relics, event options). On by default.</summary>
     [JsonPropertyName("record_offers")] public bool RecordOffers { get; set; } = true;
 
-    /// <summary>Hovers shorter than this many ms are not written (E17 key 34).</summary>
+    /// <summary>Hovers shorter than this many ms are not written (E17 key 33).</summary>
     [JsonPropertyName("min_hover_ms")] public int MinHoverMs { get; set; } = 250;
 
     private const int CurrentConfigVersion = 2;

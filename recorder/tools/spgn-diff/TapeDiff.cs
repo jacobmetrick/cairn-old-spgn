@@ -106,8 +106,8 @@ public static class ExpectedRules
         if (kind == (int)RecordKind.Checksum && keyPath is "5" or "6" && left != null && right != null) return null;
         // Decision timing (E12) is on every record and differs between any two recordings, even of the same run.
         if (TimingKeys.Contains(TopKey(keyPath))) return "decision timing: a Cairn Recorder extension (spgn-spec E12)";
-        // Attention (key 34) differs between any two recordings; offers (key 35) ride on whichever record comes next.
-        if (TopKey(keyPath) is "34" or "35") return "attention and offers: a Cairn Recorder extension (spgn-spec E17)";
+        // Attention (key 33) differs between any two recordings; offers (key 34) ride on whichever record comes next.
+        if (TopKey(keyPath) is "33" or "34") return "attention and offers: a Cairn Recorder extension (spgn-spec E17)";
         foreach (string p in SelfAndParents(keyPath))
             if (RecordRules.TryGetValue((kind, p), out string? reason)) return reason;
         // The ID table's first comment line names the recorder; the rest must be identical.

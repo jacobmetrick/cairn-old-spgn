@@ -582,13 +582,13 @@ Confirmed by tests (`ConsoleTests`): records round-trip, the header tally (inclu
 older tapes have no key 132, kind 15 from another producer reads as unknown, and the replay script makes only a
 run-changing command without key 5 an input.
 
-**Extension (0.5.0):** record keys 34 and 35 = attention and offers (spgn-spec E17). Neither changes the run and
+**Extension (0.5.1):** record keys 33 and 34 = attention and offers (spgn-spec E17). Neither changes the run and
 neither adds a record: each rides on the next record written and describes the gap before it.
-- Key 34, attention: screens the players had open (deck, draw, discard and exhaust piles, settings, map, inspect
+- Key 33, attention: screens the players had open (deck, draw, discard and exhaust piles, settings, map, inspect
   screens; a teammate's screen from their cursor messages), hovers of at least 250 ms (cards, relics, potions, rest
   options; every player, through the game's `HoveredModelTracker`), emotes and end-turn and map pings. Entry:
   `[type, ago, duration?, slot, detail...]`, `ago` = ms from the start to the carrying record.
-- Key 35, offers: card rewards, choose-a-card and choose-a-relic screens, treasure relics, rewards screens, shop stock
+- Key 34, offers: card rewards, choose-a-card and choose-a-relic screens, treasure relics, rewards screens, shop stock
   and event options, the recording player's only. Models are entry net IDs from the tape's net-ID table.
 Config: `record_attention`, `record_offers` (both on), `min_hover_ms` (250). Hooks: `SidePatches.cs`; reader:
 `src/Spgn/TapeSideData.cs`. Tested (`SideDataTests`); **not yet seen in a played run.**

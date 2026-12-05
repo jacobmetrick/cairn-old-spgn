@@ -4,7 +4,7 @@ using SpgnWriter;
 using Xunit;
 
 /// <summary>
-/// Attention and offers (spgn-spec E17, record keys 34 and 35): entries ride on the next record, read back with their
+/// Attention and offers (spgn-spec E17, record keys 33 and 34): entries ride on the next record, read back with their
 /// times, never add records, and are ignored by readers and comparisons that do not know them.
 /// </summary>
 public class SideDataTests

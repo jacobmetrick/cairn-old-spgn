@@ -1,8 +1,8 @@
 namespace SpgnWriter;
 
 /// <summary>
-/// spgn-spec E17, key 35: what the game offered the recording player, shown since the record before, whether or not
-/// it was taken. Like key 34 it rides on the next record written, so it adds no records.
+/// spgn-spec E17, key 34: what the game offered the recording player, shown since the record before, whether or not
+/// it was taken. Like key 33 it rides on the next record written, so it adds no records.
 /// </summary>
 /// <remarks>
 /// A model is its entry net ID (resolved against the tape's own net-ID table, kind 11, section ENTRIES), or its entry
@@ -10,7 +10,7 @@ namespace SpgnWriter;
 /// </remarks>
 public sealed class OfferLog
 {
-    public const long Key = 35;
+    public const long Key = 34;
     public const int MaxPerRecord = 16;
 
     private readonly List<CArray> _pending = new();
@@ -52,7 +52,7 @@ public sealed class OfferLog
     }
 }
 
-/// <summary>Offer types of E17 key 35. The numbers are part of the format.</summary>
+/// <summary>Offer types of E17 key 34. The numbers are part of the format.</summary>
 public enum OfferType
 {
     /// <summary><c>[1, card...]</c>: a card reward's cards.</summary>

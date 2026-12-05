@@ -11,7 +11,7 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Producer version | `0.5.0` added E17; `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
 | Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
@@ -51,6 +51,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); config values a mod declares in its manifest (part C); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 | E16 | key **9** | run params | the run's start time (the game's `start_time`, which names its run-history file) | ignores it; finds the run-history file by seed and other run params, which can be ambiguous |
+| E17 | keys **34**, **35** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -946,6 +947,86 @@ saves nothing (E11) **[decompile]**.
 **Without it.** Ignored (unknown key, core 9.2). A reader that knows E16 SHOULD pick the history file whose
 `start_time` equals key 9 (normally the file `<key 9>.run`), and MAY fall back to matching by run params for tapes
 without key 9 or when no file has that start time.
+
+## E17. Attention and offers: record keys 34 and 35
+
+**What.** What the players looked at and signalled (key 34), and what the game offered the recording player (key 35),
+between one record and the next. Neither changes the run. Cairn Recorder 0.5.0. **[source]**, **[tests]**; **not
+yet seen in a played run.** The design, the hooks and the size estimates are in
+[`../../design/more-data.md`](../../design/more-data.md).
+
+Both keys **ride on the next record written**, of any kind, and describe the gap before it: they add no records, so
+record indices, anchors and E12's record times stay what they would be without them. A record carries key 34 only
+when something ended in the gap, key 35 only when something was offered. Key 33 is not used (it was proposed for
+E13's patch map and dropped).
+
+### Key 34: attention
+
+An array of entries, each an array `[type, ago, ...]`. `ago` is the ms from the start of the entry's event to the
+record that carries it, on E12's clock: the event started at the record's segment time (E12) minus `ago`, which can
+be before the previous record. A **slot** is the player's position in the run's player list (the order of the
+boundaries' player maps, core 7, E3); null, or left out at the end of the entry, means the recording player.
+
+| Type | Entry | What |
+|---|---|---|
+| 0 | `[0, 0, n]` | Overflow: n more entries ended in the gap than one record keeps (64). |
+| 1 | `[1, ago, duration, slot, screen, detail?]` | A screen open for `duration` ms. |
+| 2 | `[2, ago, duration, slot, kind, what]` | A hover of at least the recorder's threshold (250 ms by default). Kind 1 card, 2 relic, 3 potion (`what` = model); 4 rest-site option (`what` = its index in the room entry's key 11). |
+| 3 | `[3, ago, slot, reaction, x, y]` | An emote from the reaction wheel, at the game's normalized screen position × 1000. |
+| 4 | `[4, ago, slot]` | An end-turn ping. |
+| 5 | `[5, ago, slot, col, row]` | A map ping on node (col, row). |
+
+**Screens** (the game's `NetScreenType`, numbered in v0.114.0's order): 1 Room, 2 Map, 3 Settings, 4 Compendium, 5
+DeckView, 6 CardPile, 7 SimpleCardsView, 8 CardSelection, 9 GameOver, 10 PauseMenu, 11 Rewards, 12 Feedback, 13
+SharedRelicPicking, 14 RemotePlayerExpandedState (a teammate's deck, relics and potions); Cairn's own: 20 InspectCard,
+21 InspectRelic. Detail: on 6 the pile (the game's `PileType`: 1 Draw, 2 Hand, 3 Discard, 4 Exhaust, 5 Play, 6 Deck);
+on 14 the slot of the player viewed; on 20 and 21 the model.
+
+- *The recording player's screens* come from the screens the game opens: capstones (`NCapstoneContainer.Open`/`Close`:
+  deck, piles, settings, a teammate's state), the inspect screens, and the map (`NMapScreen.Open`/`Close`, whether
+  opened to travel or from the top bar). One is open at a time: an inspect screen, else a capstone, else the map.
+- *A teammate's screen* is the one their game sends with their cursor (`PeerInputMessage.screenType`), on every change.
+  It names overlays too (rewards, card selection), not which pile. `Room` and `None` close it.
+- **Reactions** (the game's `ReactionType`): 1 Exclamation, 2 Skull, 3 ThumbDown, 4 SadSlime, 5 QuestionMark, 6
+  Heart, 7 ThumbUp, 8 HappyCultist.
+- A game name these tables lack (a later build) is written as text in place of the number.
+
+### Key 35: offers
+
+An array of entries, each `[type, ...]`, for the recording player's own screens. A **model** is its entry net ID,
+resolved against the tape's own net-ID table (core 6.2, section `ENTRIES`), or the entry name as text when the table
+lacks it. A **card** is a model, or `[model, upgrades]` when upgraded.
+
+| Type | Entry | Shown by |
+|---|---|---|
+| 1 | `[1, card...]` | A card reward (`NCardRewardSelectionScreen.ShowScreen`), after relics changed it. |
+| 2 | `[2, canSkip, card...]` | A choose-a-card screen: Discover and the like, in or out of combat. |
+| 3 | `[3, relic...]` | A choose-a-relic screen. |
+| 4 | `[4, relic...]` | A treasure chest's relics (`TreasureRoomRelicSynchronizer.CurrentRelics`). |
+| 5 | `[5, reward...]` | A rewards screen. A reward is `[type]` or `[type, value]`: the reward type of core 6.9 (E7's 7 included), then the gold amount, the relic or potion, or the special card. |
+| 6 | `[6, entry...]` | A shop's stock as it opens. An entry is `[kind, model, price]` (kind as ShopBuy key 2, model null for card removal), plus `1` when on sale or `2` when already sold out. |
+| 7 | `[7, option...]` | An event page's options (`EventModel.SetEventState`). An option is its text key, or `[key, relic, true?]` when it shows a relic or is locked (`true`). The usual key `EVENT.pages.PAGE.options.OPTION` of the room's event (boundary key 10) is written `PAGE.OPTION`; any other key in full. |
+
+### Reading
+
+A reader MUST NOT treat either key as an input: a replay is correct without them. They describe the recording machine:
+a teammate's screens and hovers arrive with network latency (E12, 4), and an offer to a teammate is not recorded.
+A record that is copied into a branched tape (E11) keeps its keys. Two recordings of the same run differ in key 34
+and may carry key 35 on different records; a tool comparing tapes treats both as expected differences.
+
+### Size
+
+Bytes per entry, measured with the recorder's encoder: a screen or hover 13–16, an emote 15, a ping 9; a card reward
+16, a rewards screen 15, a shop about 100, an event page 60–100. On a typical single-player tape (about 2,000 records,
+155–165 KB) the offers add about 2 KB (measured counts of rewards, shops and events on six tapes) and attention an
+estimated 6 KB (assumed rates: 150 screens and 350 hovers a run), **+5 % in all**; co-op adds about 6 KB per teammate.
+Hovers are the largest part; the recorder's `min_hover_ms` trades them for space. **[tests]** for the per-entry sizes,
+**[inferred]** for the rates.
+
+### Without it
+
+A reader ignores keys 34 and 35 (unknown keys, core 9.2) and reads every record as before.
+---
 
 ## Differences in values (no new numbers)
 

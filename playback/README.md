@@ -37,7 +37,7 @@ replay faithfully, and how to check it with this mod's unattended check.
      recorded boundary, or a decision the game did not offer.
    - **Step** performs the next decision. **Play/Pause** toggles autoplay. The slider sets 0.25–16 decisions per second.
    - **Skip** moves past a step the replayer is stuck on. While a replay runs or is paused, your own moves (playing a card, using a potion, ending the turn, taking a reward, choosing an option, buying, opening the chest) are refused, with a note in the panel; while it is stuck on a step you may do that step by hand and then press Skip. In single player, **Take over** pauses the replay and lets you act: your next move ends the replay and the run is yours (it is not saved). Until then the button reads **Resume replay** and takes you back to the replay. Co-op replays have no Take over (the replay plays every player). **Quit** ends any replay and goes straight back to the main menu (nothing is saved).
-   - **Fast-forward to floor** (in the tape list): the replay runs at the game's top speed (fast mode Instant, game time x4, frame rate uncapped, every check still on) and pauses before the first decision on that floor, with your settings restored. Pause ends a fast-forward where it is. New in 0.9.0 (about 10x faster than a normal replay in the game).
+   - **Fast-forward to floor** (in the tape list): the replay runs at the game's top speed (fast mode Instant, game time x4, frame rate uncapped, every check still on) and pauses before the first decision on that floor, with your settings restored. Pause ends a fast-forward where it is. New in 0.9.0 (about 10x faster than a normal replay in the game). Since 0.9.34 a single-player tape first tries **seek by simulation**: Spire Mentor's engine (the `cairn_sim.dll` that ships in the mod folder) runs the tape up to the map move into that floor in well under a second, writes the game save there, and the replay starts from it. When the engine can't (a co-op tape, a tape from another game build than yours, a modifier or game mode it doesn't model, a run recorded from a continued save, or any difference between the engine and the tape before that floor), the replay log says why and it fast-forwards as before. Headless checks can test it with `--cairn-check-simseek=FLOOR`.
    - **Unattended checks** (0.9.3–0.9.5): start the game with `--cairn-check PATH` (a tape, a folder, or several separated by `;`; add `--headless` for no window) to replay each recording to its end at fast-forward speed and write one result line each to `cairn-playback/checks`, then quit. Headless, three tapes (a 48-floor win and two co-op runs) took 94 s instead of about 21 minutes, all clean. Since 0.9.12 a Cairn co-op tape is checked from every player's seat: once as the recording player and once watched as each other player. Since 0.9.33 a check also runs game time x25, the game's non-interactive mode, no combat preload, no combat replay files and no hit stop: 12% less time and 21% less CPU on five tapes with the same results (each switch can be turned off in `cairn-playback/fast-check.json`; see [docs/FAST-HEADLESS.md](docs/FAST-HEADLESS.md)).
 5. Each replay writes a log to `%APPDATA%\SlayTheSpire2\cairn-playback\logs`. It records the setup, every decision and every divergence.
 6. **Damaged recordings** (0.9.20): a recording can say it is incomplete. On a `.spgn` tape that is the integrity fault count or incomplete flag (header key 9, keys 5 and 6) or a Fault record; in a Spire Codex journal, a `hook_error` or `hook_lost` row. The tape list warns when such a recording is selected, the replay panel keeps the warning and the first messages up, and the replay still runs. Each divergence then names the flag and the nearest fault's position, and a `--cairn-check` result line carries it in its last column, `recording damage` (`-` for none). A flagged recording can still replay with no divergence.
@@ -251,6 +251,8 @@ the .spgn tape of the same run (captured at set-up) matches the game.
 
 ## Building
 ```powershell
+.\tools\build-cairn-sim.ps1   # Spire Mentor's engine as native\win-x64\cairn_sim.dll (needs Rust; commit pinned in native\cairn-sim.lock)
+.\build.ps1 -RequireSim       # a release package must carry it; without -RequireSim a missing DLL only warns
 .\build.ps1 -Install          # Release build, package in content/CairnPlayback, ZIP in artifacts, install into the game
 dotnet test tests/CairnPlayback.Tests
 # v0.111 build: package in content/CairnPlayback-v0111 (generated), ZIP CairnPlayback-VERSION-v0111.zip
@@ -296,6 +298,8 @@ The previous newest build becomes `-GameTarget v0114`, built against a copy of t
 - `docs/`: format notes, the step-back and old-build plan, and the co-op replay plan (`COOP-PLAN.md`).
 
 ## Credits
+Seek by simulation uses Spire Mentor's engine (MIT, Thomas Friedel; built from the jacobmetrick/spire-mentor fork, see `native/` and `tools/build-cairn-sim.ps1`). Its license text ships as `LICENSE-spire-mentor.txt` next to `cairn_sim.dll`.
+
 The format description comes from studying Spirebird Stats tapes (no Spirebird code is included; Spirebird has no license).
 The approach to driving rooms and screens follows the game's own AutoSlay bot. RunReplays (MIT, boardengineer)
 and FasterSL were read as prior art; no code was copied from either.

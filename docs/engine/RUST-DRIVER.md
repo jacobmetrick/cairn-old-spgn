@@ -115,3 +115,18 @@ void    cairn_sim_free(uint8_t *resp, size_t resp_len);
 - **Speed.** A Rust replay of ER0ZY92QYFGU takes 0.31 s wall (77 ms of it process start) against Python's 0.69 s in
   process. Most of the earlier Rust time was `number_new_cards` building the whole combat state on every row of a
   fight; it now reads the card uids off the engine.
+
+## In the game (2026-12-05, sts2-envs `simseek-native`, v0.114.0)
+
+Cairn Playback (branch `claude/sim-seek-native`) installed by extracting its release zip into the environment's mods folder
+(CairnPlayback.dll, CairnPlayback.json, cairn_sim.dll 8.8 MB at engine 9270f4e, LICENSE-spire-mentor.txt), then
+`.\sts2env.ps1 check simseek-native -NoSim -SimSeek 20`:
+- Playback loaded `cairn_sim.dll` from its own folder, the engine made the floor-20 save in-process, and the game loaded it.
+- 29DK4U7SKR7L (from record 781) and ER0ZY92QYFGU (from record 1228) replay to the end (717/717 and 1354/1354 steps),
+  every decision matching. The full tapes replay clean.
+- The first state checksum after the hand-off differs (records 786 and 1230). **Python seek.py's saves at the same floor
+  give exactly the same differences**, so this is an existing save-fidelity gap, not something the port introduced.
+  Follow-up: find which field differs (`work/dumpsummary.py` on a repro build), as was done for N5WQALPVD6BR.
+
+Not covered in the game yet: mid-run tapes (the engine refuses without the run history; Playback doesn't pass it),
+Linux and macOS builds of the library.

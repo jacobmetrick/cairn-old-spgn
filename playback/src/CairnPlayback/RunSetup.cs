@@ -326,7 +326,7 @@ internal static class RunSetup
     /// <para>Each player's unlocks are the replay's (<see cref="RunUnlocks"/>), not the save's: they decide what can
     /// be offered, so they must be the recorded run's, whoever wrote the save.</para>
     /// </summary>
-    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, IEnumerable<Spgn.ChoiceRecord> choicesBefore, Spgn.RunCounters counters)
+    public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, Spgn.RunCounters counters)
     {
         var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
         if (!read.Success || read.SaveData is not { } save)
@@ -345,8 +345,9 @@ internal static class RunSetup
             ? new ReplayHostService(plan.LocalPlayerId)
             : new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
         SavedRun.SetUp(state, save, service, disableCombatStateSync: plan.IsCoop);
-        FastForwardChoiceIds(state, choicesBefore, plan.IsCoop);
+        FastForwardChoiceIds(state, counters.NextChoiceIds, plan.IsCoop);
         FastForwardRunCounters(state, counters, plan.IsCoop);
+        RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
         return state;
@@ -356,22 +357,22 @@ internal static class RunSetup
     /// A save doesn't hold the player-choice IDs (<c>PlayerChoiceSynchronizer</c>: per player slot, one past the last
     /// ID reserved), so a loaded run starts them at 0 while the recording's run had gone on counting. They are part of
     /// the state checksum (<c>NetFullCombatState.nextChoiceIds</c>): on N5WQALPVD6BR, started from a floor-2 save,
-    /// they were the only difference, and every checksum after the load differed. Set them from the tape's choices
-    /// before the start record. The game's own reload would reset them too; this matches the recording, not a reload.
+    /// they were the only difference, and every checksum after the load differed. Set them as the recording had them
+    /// (<see cref="Spgn.RunCounters"/>: counted since the last resume, with the IDs of choices the game settled itself).
     /// </summary>
-    private static void FastForwardChoiceIds(RunState state, IEnumerable<Spgn.ChoiceRecord> choicesBefore, bool coop)
+    private static void FastForwardChoiceIds(RunState state, IReadOnlyDictionary<ulong, uint> nextByOwner, bool coop)
     {
         var next = new List<uint>();
-        foreach (var c in choicesBefore)
+        foreach (var (owner, id) in nextByOwner)
         {
             int slot = 0;
             if (coop)
             {
-                if (state.GetPlayer(c.Owner) is not { } player) continue;
+                if (state.GetPlayer(owner) is not { } player) continue;
                 slot = state.GetPlayerSlotIndex(player);
             }
             while (next.Count <= slot) next.Add(0);
-            next[slot] = Math.Max(next[slot], c.ChoiceId + 1);
+            next[slot] = Math.Max(next[slot], id);
         }
         if (next.Count > 0) RunManager.Instance.PlayerChoiceSynchronizer.FastForwardChoiceIds(next);
     }
@@ -399,6 +400,37 @@ internal static class RunSetup
             next[slot] += count;
         }
         if (next.Count > 0) RunManager.Instance.RewardsSetSynchronizer.FastForwardRewardIds(next);
+    }
+
+    private static readonly FieldInfo? StarsField =
+        typeof(PlayerCombatState).GetField("_stars", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// The player's combat state as the last fight left it. The game keeps <c>Player.PlayerCombatState</c> after a
+    /// fight until the next one resets it (<c>CombatManager</c>: <c>Player.ResetCombatState</c>), and the state checksum
+    /// reads its turn number, energy and stars (<c>NetFullCombatState</c>), so a checksum before the next fight (an
+    /// event's exit) has the last fight's values. A loaded run has no combat state (all 0): ER0ZY92QYFGU from floor 8,
+    /// a Trash Heap after a 7-turn fight, differed there in energy 3 and turn number 7. Spire Mentor's engine writes
+    /// them into its save as <c>cairn_player_combat</c>, a key the game skips; a save without it is left as it is.
+    /// </summary>
+    private static void RestoreCombatLeftovers(RunState state, string saveJson)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(saveJson)?["cairn_player_combat"] is not System.Text.Json.Nodes.JsonArray list) return;
+        foreach (var node in list)
+        {
+            if (node is not System.Text.Json.Nodes.JsonObject o) continue;
+            ulong netId = o["net_id"]?.GetValue<ulong>() ?? 0;
+            var player = state.Players.Count == 1 ? state.Players[0] : state.GetPlayer(netId);
+            if (player == null) continue;
+            player.ResetCombatState();
+            var pcs = player.PlayerCombatState!;
+            // Constructed outside a fight: leave it as a finished fight leaves it (unsubscribed from the tracker).
+            pcs.AfterCombatEnd();
+            for (int turn = o["turn_number"]?.GetValue<int>() ?? 1; turn > 1; turn--) pcs.IncrementTurnNumber();
+            pcs.Energy = o["energy"]?.GetValue<int>() ?? 0;
+            // The Stars setter records the change in the combat history, which needs a fight.
+            StarsField?.SetValue(pcs, o["stars"]?.GetValue<int>() ?? 0);
+        }
     }
 
     private static readonly System.Reflection.MethodInfo? StartRunMethod =

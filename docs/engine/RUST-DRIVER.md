@@ -99,3 +99,19 @@ void    cairn_sim_free(uint8_t *resp, size_t resp_len);
   `catch_unwind`; the release profile keeps `panic = "unwind"`.
 - Playback decodes the tape with its own `TapeDecoding` (the code tape-convert links), writes the same rows, and
   makes one call per seek.
+
+## 5. Status (2026-12-05, fork branch `cairn/seek-ship`)
+
+- **Save writer, seek and C ABI are in `cairn-sim`** (`save`, `seek`, `ffi` modules; `cairn-sim seek` takes
+  seek.py's options). `save_parity.py` compares every hand-off save with `seek.AllDriver`'s: on the 87 tapes Python
+  can export (3,227 saves) they differ only in the fields the Rust writer adds (card and relic props, per-floor
+  player stats, the gap list, and potion ids such as `SHIP_IN_A_BOTTLE` that save_export.py's `snake` got wrong).
+  The 3 mid-run tapes, where seek.py raises `KeyError: 'action'` on the fast-forward's moves, export in Rust.
+- Every Rust start file matches the tape's next state checkpoint, or differs only by an effect of entering the room
+  (the save is written before it): 3,188 match, 103 such room-entry differences, 0 mismatches.
+- Gaps still open: relic props the engine doesn't model (skins, Archaic Tooth / Dusty Tome / Pael's Tooth cards,
+  Golden Compass, Sea Glass, Touch of Orobas, Pael's Wing, Fur Coat's coords); history choices (card, relic, potion,
+  event, rest and ancient choices, potions used, transforms are written as a removal and a gain).
+- **Speed.** A Rust replay of ER0ZY92QYFGU takes 0.31 s wall (77 ms of it process start) against Python's 0.69 s in
+  process. Most of the earlier Rust time was `number_new_cards` building the whole combat state on every row of a
+  fight; it now reads the card uids off the engine.

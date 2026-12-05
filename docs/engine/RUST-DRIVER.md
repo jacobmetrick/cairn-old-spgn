@@ -130,6 +130,17 @@ Cairn Playback (branch `claude/sim-seek-native`) installed by extracting its rel
 - The first state checksum after the hand-off differs (records 786 and 1230). **Python seek.py's saves at the same floor
   give exactly the same differences**, so this is an existing save-fidelity gap, not something the port introduced.
   Follow-up: find which field differs (`diag/dumpsummary.py` on a repro build), as was done for N5WQALPVD6BR.
+- **Resolved (2026-12-05, env `simseek-cksum`, repro dumps).** Five gaps, each found by `diag/dumpsummary.py`:
+  - Playback `RunCounters` (load side): an action resumed after a choice made in combat takes a new action ID, and a
+    choice the game settles itself leaves a gap in the choice IDs (Spirebird tapes record no `action_resumed`); a
+    rest-site HEAL always opens a reward set (`HealRestSiteOption`, empty or not); and every counter restarts at a
+    resume (ER0ZY92QYFGU resumed at record 1021), so counting runs from the last `SessionRecord`.
+  - Engine: Book of Five Rings' counter is the game's running `CardsAdded` (the engine reset it at 5).
+  - Save writer: Pael's Legion's / Byrdpip's `Skin` from `RunRngSet::named`; and `cairn_player_combat` (turn
+    number, energy, stars as the last fight left them, a key the game skips), which Playback puts back on the
+    player, since the game keeps `PlayerCombatState` after a fight and the checksum reads it.
+  - Result: 29DK4U7SKR7L and ER0ZY92QYFGU from floors 8, 20, 33 and 40 and nine sweep cases (simseek-sweep.md)
+    replay with 0 differing checksums.
 
 Not covered in the game yet: mid-run tapes (the engine refuses without the run history; Playback doesn't pass it),
 Linux and macOS builds of the library.

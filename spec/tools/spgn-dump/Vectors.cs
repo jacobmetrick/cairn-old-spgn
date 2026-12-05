@@ -35,6 +35,7 @@ public static class Vectors
         Write(dir, "cairn-timing", CairnTiming());
         Write(dir, "cairn-console", CairnConsole());
         Write(dir, "cairn-mod-netmessage", CairnModNetMessage());
+        Write(dir, "cairn-attention", CairnAttention());
         var bad = CoreMinimal();
         bad[^1] ^= 0xFF;
         Write(dir, "bad-crc", bad);
@@ -389,5 +390,39 @@ public static class Vectors
         var header = Header("cairn-recorder", "0.4.2", 2, 2, 1, 1, custom: false);
         header[header.FindIndex(kv => kv.Key == 3)] = new(3, mods);
         return Container(header, recs);
+    }
+
+    /// <summary>
+    /// Attention and offers (E17), two players, recorded on player 1's machine: entries on the next record (key 34),
+    /// offers (key 35) with models from the net-ID table, an entry name as text and an upgraded card.
+    /// </summary>
+    static byte[] CairnAttention()
+    {
+        long[] p = { P1, P2 };
+        static object?[] A(params object?[] items) => items;
+        var play = new CMap { { 0, 1 }, { 1, 6 }, { 2, 5 }, { 3, P1 }, { 4, new byte[] { 0x01, 0x07 } }, { 5, "NetPlayCardAction" }, { 6, 7u } };
+        // The discard pile open 2 s, a hover of BASH for 500 ms, then player 2's thumbs up.
+        play.Add(34, A(A(1, 3000, 2000, null, 6, 3), A(2, 800, 500, null, 1, 0), A(3, 200, 1, 7, 120, -450)));
+        var end = Boundary(7, 5, true, 1, "CombatRoom", p, State(80, 99));
+        end.Add(34, new object?[] { A(4, 400, 1) });
+        // The rewards screen (17 gold, a card reward), then the card reward's cards.
+        end.Add(35, A(A(5, A(2, 17), A(1)), A(1, 2, A(0, 1), "MOD_CARD")));
+        var choice = new CMap { { 0, 2 }, { 1, 8 }, { 2, 1u }, { 3, P1 }, { 4, new byte[] { 0x00 } }, { 5, 1 } };
+        // Player 2 looked at their deck for 5.2 s, still open when the pick was made.
+        choice.Add(34, new object?[] { A(1, 5200, 5200, 1, 5) });
+        var recs = new List<CMap>
+        {
+            Preamble("cairn-recorder", "0.5.0", 2, false),
+            new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } },
+            Boundary(2, 0, true, 0, "", p, State(80, 99)),
+            Boundary(3, 1, true, 1, "CombatRoom", p, State(80, 99)),
+            Boundary(4, 4, true, 1, "CombatRoom", p, State(80, 99), data: "ENCOUNTER.TEST_WEAK"),
+            Boundary(5, 6, false, 1, "CombatRoom", p),
+            play,
+            end,
+            choice,
+            Boundary(9, 2, false, 1, "CombatRoom", p, State(80, 116)),
+        };
+        return Container(Header("cairn-recorder", "0.5.0", 2, 2, 1, 1, custom: false), recs);
     }
 }

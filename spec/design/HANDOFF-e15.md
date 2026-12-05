@@ -4,6 +4,9 @@ This is for the session that builds E15 in Cairn Recorder and Cairn Playback. Re
 [`mod-screen-choices.md`](mod-screen-choices.md), which is cited as §n below. E15 is a proposal: no tape carries it
 yet, and its numbers are not yet in [`../spec/extensions/cairn.md`](../spec/extensions/cairn.md).
 
+> **Update 2026-12-05.** Built: Cairn Recorder 0.4.7 and Cairn Playback 0.9.42 (`cairn.md` E13 part E has the evidence).
+> A faithful replay of an ARAM: Mayhem run with rerolls, recorded with 0.4.7, is still to be seen.
+>
 > **Update 2026-12-04.** Kind 16 is now specified as E13 part E in `cairn.md`, with trimmed keys, and that spec text
 > takes precedence over the record tables below. Kind 14 key 33 is dropped: occasion 3 (changes only, on by default) covers mid-room state
 > instead. See [`mod-representation-review.md`](mod-representation-review.md), "Decisions".

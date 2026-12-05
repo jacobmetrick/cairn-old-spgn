@@ -48,7 +48,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E10 | key **8** | run params | each modifier's saved settings | knows the modifiers but not their settings (core 4.1) |
 | E11 | preamble key **21**, header key **121** | preamble, header | the replayed tape a branched tape starts with | reads the branched tape as an ordinary run |
 | E12 | keys **22–28** | every record | decision timing: time since the previous record, think time, pauses, input lag, game speed | has no times; still reads every record |
-| E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); config values a mod declares in its manifest (part C); picks on a mod's own screens (part E, kind 16, proposed) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
+| E13 | kinds **14** and **16**, preamble keys **30**, **31**, session key **30**, boundary key **30**, E11 key 21 key **7** | record, preamble, Session, Boundary | each mod's build and a summary of its Harmony patches (part A); the mod-owned parts of the run save and their digest at room entries (part B); config values a mod declares in its manifest (part C); picks on a mod's own screens (part E, kind 16) | has each mod's ID and version only, not its build; skips kind 14, and a replay starts each mod from its defaults |
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 | E16 | key **9** | run params | the run's start time (the game's `start_time`, which names its run-history file) | ignores it; finds the run-history file by seed and other run params, which can be ambiguous |
 | E17 | keys **33**, **34** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
@@ -532,7 +532,7 @@ E13 is "mod builds and mod state" ([`../../design/mod-declared-data.md`](../../d
 the inventory, and part B, the mod-owned parts of the run save (record kind **14**, ModState, and boundary key
 **30**, its digest), and part C, the config a mod declares in its manifest (ModState key 4), are built and described
 here. Part D (the code contract, key 5) is not built; its key is reserved. Part E, picks on a mod's own screens (record
-kind **16**, ModChoice), is specified below but not yet written by any recorder; it was first designed as a separate
+kind **16**, ModChoice), is built and described below; it was first designed as a separate
 experiment, E15 ([`../../design/mod-screen-choices.md`](../../design/mod-screen-choices.md)), and belongs here because
 it covers the same question: what mods did that the game's own records miss. Numbers were checked against E12 (keys
 22–28, no record kind) and E14 (kind 15, key 32, header key 132), which use none of them.
@@ -750,7 +750,16 @@ tape, and the config file still said `All` afterwards. Not yet seen: the quit-ti
 **Without it.** A reader skips key 4; a replay uses the player's own config, and a run that depended on a declared
 value may diverge.
 
-### Part E: record kind 16, ModChoice (specified, not yet written)
+### Part E: record kind 16, ModChoice
+
+**Built:** Cairn Recorder 0.4.7 writes it; Cairn Playback 0.9.42 answers it. **[source]** Neither knows any mod by name:
+the screen is found through `NOverlayStack.Push` and a reflection scan for `TaskCompletionSource<>` fields, and replay
+completes the same task. **[game]** headless (game v0.114.0): Downfall replays clean (83/83 steps), its screens still
+covered by Choice records. An ARAM: Mayhem tape recorded before Recorder 0.4.7 (one rune pick, with rerolls) replays
+past the pick to its end, but its mod-state digest and later checksums differ: the mod keeps the screen's history
+(rerolls, options shown, enemy hexes) in saved properties and saves the run right after the pick **[source]**, and that
+tape has no ModState change records (part B, occasion 3). **Not yet seen:** a faithful replay of a run recorded with
+0.4.7 that has rerolls; Auto-Anthonyology (its Card Tinkering has no task, so part E does not cover it **[source]**).
 
 **What.** The result of a screen a mod shows itself, when the pick never reaches the game's
 `PlayerChoiceSynchronizer` and so never becomes a Choice record (kind 2): ARAM: Mayhem's rune picks in single player,

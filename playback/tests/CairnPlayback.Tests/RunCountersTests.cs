@@ -36,9 +36,30 @@ public class RunCountersTests
     [TapeFact("29DK4U7SKR7L")]
     public void ChoicesInCombatTakeActionIds()
     {
-        var c = RunCounters.Before(SpgnTape.Load(TestTapes.Path("29DK4U7SKR7L")), 781);
+        var tape = SpgnTape.Load(TestTapes.Path("29DK4U7SKR7L"));
+        var c = RunCounters.Before(tape, 781);
         Assert.Equal(254u, c.NextActionId);
         Assert.Equal(24u, Assert.Single(c.NextChoiceIds).Value);
+        Assert.Equal(14, c.NextRewardIds.Values.Sum());
+        // Floor 40's fight settles choice 46 itself; at its map move (record 1635) it has not been made yet.
+        c = RunCounters.Before(tape, 1635);
+        Assert.Equal(554u, c.NextActionId);
+        Assert.Equal(46u, Assert.Single(c.NextChoiceIds).Value);
+        Assert.Equal(27, c.NextRewardIds.Values.Sum());
+    }
+
+    /// <summary>
+    /// A rest-site heal offers a reward set even when no relic adds a reward (<c>HealRestSiteOption</c>,
+    /// <c>RewardsSet.Offer</c>): 29DK4U7SKR7L healed on floor 32, and before floor 33's map move (record 1337) the
+    /// game's next reward set ID was 24, not 23.
+    /// </summary>
+    [TapeFact("29DK4U7SKR7L")]
+    public void ARestSiteHealTakesARewardSetId()
+    {
+        var c = RunCounters.Before(SpgnTape.Load(TestTapes.Path("29DK4U7SKR7L")), 1337);
+        Assert.Equal(24, c.NextRewardIds.Values.Sum());
+        Assert.Equal(448u, c.NextActionId);
+        Assert.Equal(42u, Assert.Single(c.NextChoiceIds).Value);
     }
 
     /// <summary>

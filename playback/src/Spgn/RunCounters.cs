@@ -32,7 +32,9 @@ namespace Spgn;
 /// <item>Hook IDs: one per <c>hook_action</c>.</item>
 /// <item>Reward set IDs: one per <c>RewardsSetSynchronizer.BeginRewardsSet</c>, per player. A set shows on a tape as
 /// one or more reward claims in a room with no boundary or aux record between them (a combat's rewards, an event's
-/// rewards), or as a treasure room's <c>treasure_relic</c>.</item>
+/// rewards), as a treasure room's <c>treasure_relic</c>, or as a rest site's HEAL: <c>HealRestSiteOption</c> offers the
+/// rewards its relics add (<c>RewardsCmd.OfferCustom</c>), and <c>RewardsSet.Offer</c> begins the set before it
+/// returns on an empty one, so every heal takes an ID (29DK4U7SKR7L floor 32).</item>
 /// </list>
 /// Checked against the game's checksum dumps of full in-game replays (v0.114.0): N5WQALPVD6BR (225 dumps),
 /// 29DK4U7SKR7L (436 action IDs) and ER0ZY92QYFGU (909), every one equal outside the stretch between a game-settled
@@ -89,6 +91,8 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
                     }
                     else if (aux.AuxType is AuxRecord.ActionResumed) actions++;
                     else if (aux.AuxType is AuxRecord.TreasureRelic) Add(rewards, aux.Owner);
+                    // A rest-site heal offers its relics' rewards as a set, an empty one too.
+                    else if (aux is { AuxType: AuxRecord.RestOption, DataText: "HEAL" }) Add(rewards, aux.Owner);
                     if (aux.GameActionId is { } gid) maxActionId = Math.Max(maxActionId ?? gid, gid);
                     break;
                 case RewardClaimRecord claim:

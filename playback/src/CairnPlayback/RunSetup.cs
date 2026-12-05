@@ -347,6 +347,7 @@ internal static class RunSetup
         SavedRun.SetUp(state, save, service, disableCombatStateSync: plan.IsCoop);
         FastForwardChoiceIds(state, counters.NextChoiceIds, plan.IsCoop);
         FastForwardRunCounters(state, counters, plan.IsCoop);
+        RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
         return state;
@@ -399,6 +400,37 @@ internal static class RunSetup
             next[slot] += count;
         }
         if (next.Count > 0) RunManager.Instance.RewardsSetSynchronizer.FastForwardRewardIds(next);
+    }
+
+    private static readonly FieldInfo? StarsField =
+        typeof(PlayerCombatState).GetField("_stars", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// The player's combat state as the last fight left it. The game keeps <c>Player.PlayerCombatState</c> after a
+    /// fight until the next one resets it (<c>CombatManager</c>: <c>Player.ResetCombatState</c>), and the state checksum
+    /// reads its turn number, energy and stars (<c>NetFullCombatState</c>), so a checksum before the next fight (an
+    /// event's exit) has the last fight's values. A loaded run has no combat state (all 0): ER0ZY92QYFGU from floor 8,
+    /// a Trash Heap after a 7-turn fight, differed there in energy 3 and turn number 7. Spire Mentor's engine writes
+    /// them into its save as <c>cairn_player_combat</c>, a key the game skips; a save without it is left as it is.
+    /// </summary>
+    private static void RestoreCombatLeftovers(RunState state, string saveJson)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(saveJson)?["cairn_player_combat"] is not System.Text.Json.Nodes.JsonArray list) return;
+        foreach (var node in list)
+        {
+            if (node is not System.Text.Json.Nodes.JsonObject o) continue;
+            ulong netId = o["net_id"]?.GetValue<ulong>() ?? 0;
+            var player = state.Players.Count == 1 ? state.Players[0] : state.GetPlayer(netId);
+            if (player == null) continue;
+            player.ResetCombatState();
+            var pcs = player.PlayerCombatState!;
+            // Constructed outside a fight: leave it as a finished fight leaves it (unsubscribed from the tracker).
+            pcs.AfterCombatEnd();
+            for (int turn = o["turn_number"]?.GetValue<int>() ?? 1; turn > 1; turn--) pcs.IncrementTurnNumber();
+            pcs.Energy = o["energy"]?.GetValue<int>() ?? 0;
+            // The Stars setter records the change in the combat history, which needs a fight.
+            StarsField?.SetValue(pcs, o["stars"]?.GetValue<int>() ?? 0);
+        }
     }
 
     private static readonly System.Reflection.MethodInfo? StartRunMethod =

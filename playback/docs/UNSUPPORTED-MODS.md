@@ -27,7 +27,7 @@ recorded run, the tape has nothing between the Neow option and the first map mov
 2 relics where the run had 4. The mod's saved selection journal is empty in single player, so the mod state on the tape
 (E13 part B) does not hold the pick.
 
-**Auto-Anthonyology** (confirmed from source; no tape yet). Card Tinkering's Training Room commits through
+**Auto-Anthonyology** (confirmed from source; a played run without Card Tinkering, 2026-12-06). A run that does not use Card Tinkering replays clean with Playback 0.9.52 (every checksum and mod-state digest matching). Its run modifier exists only in the save it writes (a `RunManager.ToSave` postfix) [source], not in the live run, so Playback compares it with the replay's own save instead of putting it back. Card Tinkering needs the separate Card Tinkering add-on and is not tested. Card Tinkering's Training Room commits through
 `EventSynchronizer`, so the event option is recorded, but the edits themselves are sent through
 `PlayerChoiceSynchronizer` only in multiplayer (`TrainingEvent.SynchronizeCommittedChanges`). Card editing from the deck
 view is single-player only and has no sync at all. The ModChoice record (kind 16) does not help: none of these edits completes a screen's task [source]. Since Cairn Recorder 0.4.5 the edited saved properties are recorded after each save (ModState occasion 3) and put back by Playback 0.9.32, which may cover them if the mod saves; not tested. The edited state is a saved property, so the room-entry digest

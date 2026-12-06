@@ -55,6 +55,8 @@ public sealed class ReplayScript
         AuxRecord.RewardSkipped,
         // spgn-recorder extension: the resume follows from the choice record before it.
         AuxRecord.ActionResumed,
+        // Cairn E18: the replay skips the cancelled action's ID itself (CairnPlayback.CancelledActionIds).
+        AuxRecord.ActionCancelled,
     };
 
     private ReplayScript(ReplaySource source, SpgnTape? tape, List<ReplayStep> steps, ulong? viewPlayerId = null)

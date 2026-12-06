@@ -257,6 +257,10 @@ public sealed class ReplayScript
     /// combat reloads the event room (confirmed on GF3JAA623YPV floor 10: the resume echoes the EventRoom entry and the
     /// event options are recorded again), so the save point is the entry of the room the resume echoes.
     /// </remarks>
+    /// <summary>A ModState record (Cairn E13, kind 14) of occasion 3 (key 2): written right after a save.</summary>
+    private static bool IsSaveChangeRecord(TapeRecord record) =>
+        record.KindValue == 14 && record.Producer == TapeProducer.Ours && record.Raw.Int(2) == 3;
+
     internal static void MarkSaveAndResume(IReadOnlyList<TapeRecord> records, StepRole[] roles)
     {
         for (int s = 0; s < records.Count; s++)
@@ -275,6 +279,12 @@ public sealed class ReplayScript
                     if (b.Room == echo.Room) { savePoint = i; break; }
                 }
             }
+            // A ModState change record (E13 part B, kind 14 occasion 3) is written right after a save that changed a mod's
+            // state, so the run was saved there: what came before it stands. Seen: a mod saves the run right after a pick on
+            // its own screen (E13 part E), and a save and exit after that resumes with the pick made [source].
+            if (savePoint >= 0)
+                for (int i = s - 1; i > savePoint; i--)
+                    if (IsSaveChangeRecord(records[i])) { savePoint = i; break; }
             if (savePoint >= 0)
                 for (int i = savePoint + 1; i < s; i++)
                     roles[i] = StepRole.Discarded;

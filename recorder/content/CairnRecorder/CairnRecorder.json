@@ -3,7 +3,7 @@
   "name": "Cairn Recorder",
   "author": "Jacob Metrick",
   "description": "Records every run to a local .spgn tape that the Cairn Playback mod can replay. No stats, no uploads, no network.",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "has_pck": false,
   "has_dll": true,
   "min_game_version": "0.113.0",

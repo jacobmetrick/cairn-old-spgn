@@ -117,6 +117,7 @@ internal sealed class ReplayController
         StartPoint? start = null, bool replayAnyway = false, int? simSeekFloor = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
+        UndoMeasure.BeginReplay(tapePath, start?.Record);
         ReplayScript script;
         List<DecodedAction> actions = new();
         List<DecodedChoice> choices = new();
@@ -249,6 +250,7 @@ internal sealed class ReplayController
         // Cairn E13 part C: the player's own config values go back once the replay is over.
         if (DeclaredConfigReplay.Restore() is { } restored) Log.Line(restored);
         Log.Line($"Replay stopped: {reason}");
+        UndoMeasure.EndReplay("stopped: " + reason);
         Log.Flush();
         if (Active == this) Active = null;
         ReportToCheck();
@@ -491,6 +493,8 @@ internal sealed class ReplayController
 
     private MegaCrit.Sts2.Core.GameActions.ActionExecutor? _executor;
     private ChecksumCheck? _checksums;
+    /// <summary>Rewind prototype (UndoMeasure, combat load): the record the replay jumps to after this step.</summary>
+    private int? _jumpToRecord;
     private ResumeReload? _resumeReload;
 
     private void InstallSelector()
@@ -556,6 +560,7 @@ internal sealed class ReplayController
         _loadedRoomEntered = true;
         _combatBegan = null;
         ModState?.OnRoomEntered();
+        UndoMeasure.OnRoomEntered();
         Observe(BoundaryType.RoomEnter, snapshot);
     }
     // The recorders write a combat end at CombatEnded. At normal speed nothing changes between CombatWon and it, but the
@@ -693,6 +698,7 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
+            if (UndoMeasure.ShouldStop(step, Script.StartRecord)) { Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index})."); break; }
             if (step.IsDecision && Seeking && SeekTargetReached())
                 EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
@@ -705,6 +711,7 @@ internal sealed class ReplayController
             try
             {
                 _driving++;
+                UndoMeasure.BeforeStep(step);
                 _timings.BeginStep();
                 CombatReplaySwitch.Apply();
                 _resumeReload?.BeforeRecord(step.Record.Index, Log.Line);
@@ -732,6 +739,19 @@ internal sealed class ReplayController
                 if (choice == UserChoice.Retry) continue;
             }
             Cursor++;
+            if (_jumpToRecord is int jumpTo)
+            {
+                _jumpToRecord = null;
+                int to = -1;
+                for (int k = Cursor; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == jumpTo) { to = k; break; }
+                if (to >= 0)
+                {
+                    int skipped = _checksums?.SkipBefore(jumpTo) ?? 0;
+                    Log.Line($"Combat load: steps {Cursor}..{to - 1} jumped over ({skipped} recorded checksums not expected)");
+                    Cursor = to;
+                }
+                else Log.Line($"Combat load: no step for record #{jumpTo}; replay goes on from the load");
+            }
             Changed?.Invoke();
             if (CheckMode && TimerProbe.Enabled) await TimerProbe.AfterStepAsync(this);
             // --cairn-check-takeover: Take over headless, through the same path as the button and the player's move.
@@ -766,6 +786,7 @@ internal sealed class ReplayController
             _checksums?.Detach();
             _checksums = null;
             Log.Line(Status);
+            UndoMeasure.EndReplay(Status);
             Log.Flush();
             Changed?.Invoke();
             // A single-player in-progress tape ends where the saved run would resume: the player plays on from here.
@@ -1088,6 +1109,21 @@ internal sealed class ReplayController
         // A mod screen can open while the input was being prepared (ARAM: Mayhem's rune screen comes up after Neow,
         // while the map vote waits for the map), so look again right before the action is issued.
         if (!await NoScreenWaitingAsync(step)) return false;
+        if (UndoMeasure.CombatDumpOn && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            UndoMeasure.DumpCombat(step.Record.Index);
+        }
+        if (UndoMeasure.LoadOn && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            if (await UndoMeasure.AtCombatDecisionAsync(this, step) is int jump)
+            {
+                _jumpToRecord = jump;
+                Log.Line($"#{record.Index} step {step.Number}: combat load, jumping to record #{jump}");
+                return true;
+            }
+        }
         Log.Line($"#{record.Index} step {step.Number}: {action}");
         Issue(gameAction);
         if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;

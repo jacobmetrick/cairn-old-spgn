@@ -32,7 +32,10 @@ namespace Spgn;
 /// <item>Hook IDs: one per <c>hook_action</c>.</item>
 /// <item>Reward set IDs: one per <c>RewardsSetSynchronizer.BeginRewardsSet</c>, per player. A set shows on a tape as
 /// one or more reward claims in a room with no boundary or aux record between them (a combat's rewards, an event's
-/// rewards), as a treasure room's <c>treasure_relic</c>, or as a rest site's HEAL: <c>HealRestSiteOption</c> offers the
+/// rewards), as a treasure room's first <c>treasure_relic</c> for that player, or as a rest site's HEAL: a chest's set
+/// comes from <c>TreasureRoom.DoExtraRewardsIfNeeded</c> (<c>RewardsCmd.GenerateForRoomEnd</c>), once per player and
+/// room, and a Blitz chest's second pick round (<c>TreasureRoomRelicSynchronizer</c>'s rounds) only repeats the vote
+/// (BHZSEBQ0SHYG: two <c>treasure_relic</c> records, one ID). A rest site's HEAL: <c>HealRestSiteOption</c> offers the
 /// rewards its relics add (<c>RewardsCmd.OfferCustom</c>), and <c>RewardsSet.Offer</c> begins the set before it
 /// returns on an empty one, so every heal takes an ID (29DK4U7SKR7L floor 32).</item>
 /// </list>
@@ -65,6 +68,7 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
         var rewards = new Dictionary<ulong, int>();
         var choices = new Dictionary<ulong, uint>();
         var open = new HashSet<ulong>();
+        var chests = new HashSet<ulong>();
         foreach (var (at, owner, id, inCombat) in ChoiceIds(records, from, to))
         {
             if (at >= recordIndex) continue;
@@ -90,7 +94,8 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
                         if (aux.HookId is { } h) maxHookId = Math.Max(maxHookId ?? h, h);
                     }
                     else if (aux.AuxType is AuxRecord.ActionResumed) actions++;
-                    else if (aux.AuxType is AuxRecord.TreasureRelic) Add(rewards, aux.Owner);
+                    // One set per player and chest, however many pick rounds it has.
+                    else if (aux.AuxType is AuxRecord.TreasureRelic && chests.Add(aux.Owner)) Add(rewards, aux.Owner);
                     // A rest-site heal offers its relics' rewards as a set, an empty one too.
                     else if (aux is { AuxType: AuxRecord.RestOption, DataText: "HEAL" }) Add(rewards, aux.Owner);
                     if (aux.GameActionId is { } gid) maxActionId = Math.Max(maxActionId ?? gid, gid);
@@ -101,6 +106,7 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
                     break;
                 case BoundaryRecord:
                     open.Clear();
+                    chests.Clear();
                     break;
             }
         }

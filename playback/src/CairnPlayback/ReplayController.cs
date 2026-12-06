@@ -1080,6 +1080,11 @@ internal sealed class ReplayController
         // A mod screen can open while the input was being prepared (ARAM: Mayhem's rune screen comes up after Neow,
         // while the map vote waits for the map), so look again right before the action is issued.
         if (!await NoScreenWaitingAsync(step)) return false;
+        if (UndoMeasure.CombatDumpOn && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            UndoMeasure.DumpCombat(step.Record.Index);
+        }
         Log.Line($"#{record.Index} step {step.Number}: {action}");
         Issue(gameAction);
         if (await WaitForObservedActionAsync(step, record.TypeName, 10)) return true;

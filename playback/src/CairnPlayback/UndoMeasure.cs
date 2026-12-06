@@ -49,6 +49,7 @@ internal static class UndoMeasure
     public static readonly bool Enabled = Args.Contains("--cairn-measure-undo");
     public static readonly bool MementoOn = Enabled && Args.Contains("--cairn-measure-undo-memento");
     public static readonly bool StopAtNextRoom = Enabled && Args.Contains("--cairn-measure-undo-room");
+    public static readonly bool CombatDumpOn = Enabled && Args.Contains("--cairn-measure-undo-combat");
 
     private static string? _file;
     private static string _label = "";
@@ -98,6 +99,8 @@ internal static class UndoMeasure
         if (step.Record is not BoundaryRecord { Type: BoundaryType.RoomEnter }) return false;
         return ++_roomEnterSteps >= 2;
     }
+
+    public static void DumpCombat(int record) { if (CombatDumpOn) CombatDump.Write(_label, record); }
 
     public static void BeforeStep(ReplayStep step)
     {

@@ -537,7 +537,7 @@ experiment, E15 ([`../../design/mod-screen-choices.md`](../../design/mod-screen-
 it covers the same question: what mods did that the game's own records miss. Numbers were checked against E12 (keys
 22–28, no record kind) and E14 (kind 15, key 32, header key 132), which use none of them.
 
-**Mod key block.** On every record kind, keys 30–39 belong to E13: preamble and session key 30 is the inventory,
+**Mod key block.** On every record kind, keys 30 and 31 belong to E13 (narrowed from 30–39 on 2026-12-05: E14 uses key 32 and E17 keys 33 and 34): preamble and session key 30 is the inventory,
 preamble key 31 the unattributed patches, boundary key 30 the mod-state digest. The header holds no copy of keys 30
 and 31 (header key 3 already lists each mod's ID and version for tools that only read the header); earlier drafts
 named header keys 130 and 131 for copies, which are no longer written.
@@ -817,7 +817,7 @@ have.
 
 ## E14. Dev console commands: record kind 15, preamble and session key 32, header key 132
 
-E14 is unrelated to mods and uses none of E13's numbers (kinds 14 and 16, keys 30–39).
+E14 is unrelated to mods and uses none of E13's numbers (kinds 14 and 16, keys 30 and 31).
 
 **What.** Each command the game's dev console runs becomes one record, written before the command's effects, so a
 replayer can run it at the same point. The preamble and each session record say whether the full console was on and

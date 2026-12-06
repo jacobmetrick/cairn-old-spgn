@@ -239,6 +239,19 @@ internal static class GameBuild
     }
 
     /// <summary>
+    /// Upgrades a card one level without its <c>Upgraded</c> event. v0.111 and v0.113 have no silent flag
+    /// (<c>CardModel.UpgradeInternal()</c>), so the event fires there.
+    /// </summary>
+    public static void UpgradeSilently(MegaCrit.Sts2.Core.Models.CardModel card)
+    {
+#if STS2_0114_OR_LATER
+        card.UpgradeInternal(silent: true);
+#else
+        card.UpgradeInternal();
+#endif
+    }
+
+    /// <summary>
     /// A treasure relic pick for the current round. v0.114 picks carry the round (several rounds of a chest); v0.111
     /// and v0.113 have one round and no field for it.
     /// </summary>

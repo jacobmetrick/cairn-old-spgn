@@ -31,47 +31,113 @@ internal static class ModChoiceReplay
             c.Log.Line($"{where}: {record.Describe()} skipped: choice #{choice} answers the same screen (kind 2 wins).");
             return true;
         }
-        string shortName = record.Screen[(record.Screen.LastIndexOf('.') + 1)..];
+        if (!await SettleAsync(c, step)) return false;
+        string shortName = ShortName(record);
         c.SetWaiting($"Waiting for {shortName}");
         var deadline = Time.GetTicksMsec() + (ulong)(TimeoutSeconds * 1000);
         bool leftForMap = false;
         while (true)
         {
-            // A mod may open its screen only once the player heads for the map (seen: a screen that waits until the map
-            // is open with travel enabled after the opening event [source]). The pick is then recorded before the map
-            // vote, so if the screen has not come within a second and the next input is that vote, leave the room for the
-            // map as the vote would (it stops as soon as a mod's screen waits).
             var found = await WaitForScreenAsync(c, record, leftForMap ? Left(deadline) : Math.Min(1, Left(deadline)));
-            if (found == null && !leftForMap && NextInputIsMapVote(c))
+            if (found is { } f) return await AnswerFoundAsync(c, step, record, f);
+            if (leftForMap)
+            {
+                if (Left(deadline) > 0) continue;
+                c.Diverge(step, "mod screen", $"the tape has a pick on {shortName} ({record.Result}) but no such screen waits for one");
+                return false;
+            }
+            // The screen is not up. The pick is recorded when the screen's task completes, which can be before the
+            // record of the input that opened the screen is written (seen: a shop purchase whose relic opens the
+            // screen, recorded after the pick). So the screen may open only with a later input:
+            // - a mod may open it once the player heads for the map (seen: after the opening event, once the map is
+            //   open with travel enabled [source]). If the next input is the map vote, or the tape has no input left,
+            //   leave the room for the map as the vote would.
+            // - otherwise, hold the pick and go on: the next input opens the screen, and it is answered as soon as it is
+            //   up. The replay stops before the input after that if it never came.
+            var next = NextInput(c);
+            if (next == null || next.Record is ActionRecord { TypeName: "NetVoteForMapCoordAction" })
             {
                 leftForMap = true;
                 c.Log.Line($"{where}: {shortName} is not up yet; leaving the room for the map, where the mod opens it.");
                 await UiDriver.AdvanceToMapAsync(c, () => Find(record) != null);
                 continue;
             }
-            if (found == null && !leftForMap && Left(deadline) > 0) continue;
-            if (found is not { } f)
-            {
-                c.Diverge(step, "mod screen", $"the tape has a pick on {shortName} ({record.Result}) but no such screen waits for one");
-                return false;
-            }
-            var (value, error, offTape) = Resolve(f.Screen, f.ResultType, record);
-            if (error != null)
-            {
-                c.Diverge(step, shortName, error);
-                return false;
-            }
-            if (offTape != null) c.Diverge(step, shortName, offTape, pause: false);
-            if (RestoreRng(record) is { } rngNote) c.Diverge(step, shortName, rngNote, pause: false);
-            if (await ScreenAnswer.CompleteTaskAsync(c, f.Screen, f.Tcs, value) is { } failed)
-            {
-                c.Diverge(step, shortName, failed);
-                return false;
-            }
-            c.Log.Line($"{where}: {record.Describe()} answered.");
+            var held = new Held(step, record, next.Record.Index);
+            c.HeldModChoice = held;
+            c.Log.Line($"{where}: {shortName} is not up yet; the pick is held until a later input opens it (next input #{next.Record.Index}).");
+            _ = WatchAsync(c, held);
             return true;
         }
     }
+
+    /// <summary>A pick whose screen was not up when its record was reached: answered when the screen opens.</summary>
+    internal sealed class Held
+    {
+        public Held(ReplayStep step, ModChoiceRecord record, int nextInput) { Step = step; Record = record; NextInput = nextInput; }
+        public ReplayStep Step { get; }
+        public ModChoiceRecord Record { get; }
+        /// <summary>The record index of the first input after the pick: the one expected to open the screen.</summary>
+        public int NextInput { get; }
+        /// <summary>Null while waiting; then true when answered, false when answering failed (already reported).</summary>
+        public bool? Result { get; set; }
+    }
+
+    /// <summary>Answers a held pick as soon as its screen is up, until the replay settles it or stops.</summary>
+    private static async Task WatchAsync(ReplayController c, Held held)
+    {
+        Found? candidate = null;
+        while (held.Result == null && ReferenceEquals(c.HeldModChoice, held))
+        {
+            if (!await c.WaitUntilAsync(() => true, 0)) return; // stopped
+            var now = Find(held.Record);
+            if (now is { } n && candidate is { } prev && ReferenceEquals(n.Tcs, prev.Tcs))
+            {
+                held.Result = await AnswerFoundAsync(c, held.Step, held.Record, n, pause: false);
+                return;
+            }
+            candidate = now;
+            await c.NextFrameAsync();
+        }
+    }
+
+    /// <summary>
+    /// Before a step past the input a held pick waits on (or at the end of the tape, <paramref name="step"/> null): waits
+    /// for the pick to be answered, and stops the replay with the reason when its screen never came. True to go on.
+    /// </summary>
+    public static async Task<bool> SettleAsync(ReplayController c, ReplayStep? step)
+    {
+        if (c.HeldModChoice is not { } held) return true;
+        if (step != null && step.Record.Index <= held.NextInput) return true;
+        await c.WaitUntilAsync(() => held.Result != null, TimeoutSeconds);
+        c.HeldModChoice = null;
+        if (held.Result == true) return true;
+        if (held.Result == null)
+            c.Diverge(held.Step, "mod screen", $"the tape has a pick on {ShortName(held.Record)} ({held.Record.Result}), but no such screen "
+                + $"opened before the input after #{held.NextInput}");
+        return false;
+    }
+
+    private static async Task<bool> AnswerFoundAsync(ReplayController c, ReplayStep step, ModChoiceRecord record, Found f, bool pause = true)
+    {
+        string shortName = ShortName(record);
+        var (value, error, offTape) = Resolve(f.Screen, f.ResultType, record);
+        if (error != null)
+        {
+            c.Diverge(step, shortName, error, pause: pause);
+            return false;
+        }
+        if (offTape != null) c.Diverge(step, shortName, offTape, pause: false);
+        if (RestoreRng(record) is { } rngNote) c.Diverge(step, shortName, rngNote, pause: false);
+        if (await ScreenAnswer.CompleteTaskAsync(c, f.Screen, f.Tcs, value) is { } failed)
+        {
+            c.Diverge(step, shortName, failed, pause: pause);
+            return false;
+        }
+        c.Log.Line($"#{step.Record.Index} step {step.Number}: {record.Describe()} answered.");
+        return true;
+    }
+
+    private static string ShortName(ModChoiceRecord record) => record.Screen[(record.Screen.LastIndexOf('.') + 1)..];
 
     /// <summary>
     /// The index of a Choice record of the same player that follows this record before the next input, map move or
@@ -89,20 +155,16 @@ internal static class ModChoiceReplay
         return null;
     }
 
-    private static double Left(ulong deadline) => Math.Max(0, (deadline - (double)Time.GetTicksMsec()) / 1000);
-
-    /// <summary>True when the next input after this record is the local player's map vote.</summary>
-    private static bool NextInputIsMapVote(ReplayController c)
+    /// <summary>The first input or choice step after this record, or null when the tape has none left.</summary>
+    private static ReplayStep? NextInput(ReplayController c)
     {
         var steps = c.Script.Steps;
         for (int i = c.Cursor + 1; i < steps.Count; i++)
-        {
-            var s = steps[i];
-            if (s.Role is not (StepRole.Input or StepRole.Choice)) continue;
-            return s.Record is ActionRecord { TypeName: "NetVoteForMapCoordAction" };
-        }
-        return false;
+            if (steps[i].Role is StepRole.Input or StepRole.Choice) return steps[i];
+        return null;
     }
+
+    private static double Left(ulong deadline) => Math.Max(0, (deadline - (double)Time.GetTicksMsec()) / 1000);
 
     private readonly record struct Found(object Screen, FieldInfo Field, object Tcs, Type ResultType);
 

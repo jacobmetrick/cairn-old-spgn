@@ -763,7 +763,7 @@ internal static class CombatLoader
         var hand = NPlayerHand.Instance;
         if (room == null || hand == null) { fails.Add("no combat room node"); return fails; }
         foreach (var cr in loaded.Removed)
-            try { if (room.GetCreatureNodeIncludingDying(cr) is { } node) room.RemoveCreatureNode(node); }
+            try { if (GameBuild.CreatureNodeIncludingDying(room, cr) is { } node) room.RemoveCreatureNode(node); }
             catch (Exception ex) { fails.Add("remove-node:" + ex.GetType().Name); }
         foreach (var cr in loaded.Spawned)
             try { room.AddCreature(cr); }

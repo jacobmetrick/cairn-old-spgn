@@ -238,6 +238,30 @@ internal static class GameBuild
 #endif
     }
 
+    /// <summary>A creature's node, or the node of one still dying. v0.111 has only the live creatures' lookup.</summary>
+    public static MegaCrit.Sts2.Core.Nodes.Combat.NCreature? CreatureNodeIncludingDying(
+        MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom room, MegaCrit.Sts2.Core.Entities.Creatures.Creature? creature)
+    {
+#if STS2_0113_OR_LATER
+        return room.GetCreatureNodeIncludingDying(creature);
+#else
+        return room.GetCreatureNode(creature);
+#endif
+    }
+
+    /// <summary>True during a room transition. v0.111 has no such flag: false there.</summary>
+    public static bool IsChangingRooms
+    {
+        get
+        {
+#if STS2_0113_OR_LATER
+            return RunManager.Instance.IsChangingRooms;
+#else
+            return false;
+#endif
+        }
+    }
+
     /// <summary>
     /// Upgrades a card one level without its <c>Upgraded</c> event. v0.111 and v0.113 have no silent flag
     /// (<c>CardModel.UpgradeInternal()</c>), so the event fires there.

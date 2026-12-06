@@ -50,7 +50,37 @@ public static class TapeRows
             ["has_net_ids"] = t.NetIds != null,
             ["recorder"] = h.Raw.Has(2) ? h.Raw.String(2) : null,
             ["modifier_props"] = ModifierModelIds(modifierProps ?? rp.ModifierProps),
+            ["producer"] = h.RecorderName,
+            ["producer_version"] = h.RecorderVersion,
+            ["mods"] = ModsOf(t),
+            ["later_mods_affecting_gameplay"] = TapeModInventory.From(t)?.SessionChanges
+                .Select(s => s.Builds.Count(b => b.AffectsGameplay)).DefaultIfEmpty(0).Max() ?? 0,
+            ["mod_records"] = t.Records.Count(r => r.KindValue is ModStateKind or (int)RecordKind.ModChoice),
         };
+    }
+
+    /// <summary>Record kind 14, ModState (E13 part B); the Spgn reader keeps it as a plain record.</summary>
+    const int ModStateKind = 14;
+
+    /// <summary>
+    /// The loaded mods (E13 part A when the tape has it, else header key 3 without run metadata): id, version, and
+    /// what the inventory says about each, <c>affects_gameplay</c> (absent = true) and the patched methods outside UI code.
+    /// </summary>
+    static List<Dictionary<string, object?>> ModsOf(SpgnTape t)
+    {
+        var inv = TapeModInventory.From(t);
+        var mods = inv?.Mods ?? t.Header.Mods.Where(m => !m.IsRunMetadata).ToList();
+        return mods.Select((m, i) =>
+        {
+            var b = inv?.Builds is { } bs && i < bs.Count ? bs[i] : null;
+            var row = new Dictionary<string, object?> { ["id"] = m.Id, ["version"] = m.Version };
+            if (b != null)
+            {
+                row["affects_gameplay"] = b.AffectsGameplay;
+                row["patches_outside_ui"] = b.Patches?.NonUiMethods ?? 0;
+            }
+            return row;
+        }).ToList();
     }
 
     /// <summary>

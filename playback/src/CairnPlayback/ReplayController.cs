@@ -707,7 +707,7 @@ internal sealed class ReplayController
                 // for the room change to end.
                 int? floor = (step.Record as BoundaryRecord)?.TotalFloor;
                 bool settled = await WaitUntilAsync(() => floor == null || RunManager.Instance.DebugOnlyGetState()?.TotalFloor >= floor, 30)
-                    && await WaitUntilAsync(() => !RunManager.Instance.IsChangingRooms, 30);
+                    && await WaitUntilAsync(() => !GameBuild.IsChangingRooms, 30);
                 Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index}){(settled ? "" : ", room change still in progress after 30 s")}.");
                 break;
             }

@@ -267,6 +267,8 @@ public sealed class ReplayScript
     private static bool IsPurchaseEffect(TapeRecord r) => r switch
     {
         RewardClaimRecord or ChoiceRecord or ChecksumRecord or RestOptionRecord => true,
+        // A potion discarded to make room for the potions a purchase offers, between their claims (EJQXA03K2YT8 #1183).
+        ActionRecord { TypeName: "NetDiscardPotionGameAction" } => true,
         // On a joiner's tape the host's reward picks and the purchase itself are the host's messages (UKZK8EKNGQ67).
         NetMessageRecord { TypeName: "RewardSelectedMessage" or "RewardSetSkippedMessage" or "MerchantEntryPurchasedMessage" } => true,
         AuxRecord { AuxType: AuxRecord.CardSelect or AuxRecord.RewardObtained or AuxRecord.RewardSkipped or AuxRecord.HookAction } => true,

@@ -762,3 +762,85 @@ room (LHDBKP9JATAT floor 2) diverged two steps after its jump in that run.
   melody), power internal data, impaled arrows, monster spawns, the stale screen counters, and a deterministic test
   (the same jump twice). Each needs an export from the engine and a writer; the power order and the self-settled
   choice ID gap need a fix in the engine and in `RunCounters`.
+
+### 8.10 Stage 2 continued: closing the checksum gaps, a fixed harness, and rewinds (2026-12-06)
+
+**Setup.** Engine fork `cairn/modifiers` at cf94f961 (pinned in Playback 0.9.62), plus b11eaf44 on `cairn/combat-load`
+(impaled arrows, not pinned yet). Playback 0.9.66, `CombatLoader.cs` and `CombatLoadTrial.cs`, still off unless the
+measure flags are given. The reference (the game's own state at every combat decision of a normal replay) was made
+again with 0.9.62: the stage-1 dumps predate 0.9.55, which puts the ID counters back after a resume as a reload
+leaves them, so 702 of ER0ZY92QYFGU's 1,361 reference states (all after its resume) were stale.
+
+**What changed in the loader (each confirmed by a rerun).**
+- Choice IDs: the tape can't place a choice the game settles by itself (`CardSelectCmd.FromHand` with no more cards
+  than must be picked). In the four fights where it happens the game reserved it at the 1st, 3rd, a middle and a late
+  card play, so no placement rule in `RunCounters` fits. With `--cairn-measure-undo-load-logged-ids` the loader sets
+  the choice IDs the run had at the target (the reference's 4th column), as a rewind would log them while passing.
+  Without the flag it still moves them by the tape's difference.
+- Power order: sorted by the engine's power uid, but powers that are the same instances as live ones (same uid in the
+  engine's row for the live decision) keep the game's live order among themselves. All 75 order cases were one fight
+  where Thorns and Confused were applied together at the fight's start.
+- Orb values: an orb's private backing field (`_passiveVal`, `_evokeVal`) is moved by the difference to the engine's
+  value (Glass orb charge).
+- Turn number: round plus the engine's extra turns this combat (new `extra_turns` in the export).
+- Relic bools from the engine's counter, as `save.rs` maps them (Lizard Tail `WasUsed`, Maw Bank, Lava Rock, Silken
+  Tress).
+- Monsters: one the engine has and the game hasn't is created as the game spawns one (`CombatState.CreateCreature`,
+  the encounter's next free slot, `CombatManager.AddCreature`, without the spawn hooks). One the game has and the
+  engine hasn't at the target is removed. The enemy list then follows the engine's order (a monster called in can go
+  first).
+- A power kept per applier that the loader creates on a monster gets the player as applier; the Fool's impaled
+  arrows (`ImpaledPower.arrowSources`, `HitCounter`) are written from b11eaf44's export.
+- After a load the replay waits three frames and for an idle action executor before the next action. Without it,
+  jumps whose state was checksum-equal diverged on the very next action; with it (or with per-decision dumps, which
+  wait the same way) they didn't (6 rooms, confirmed).
+
+**Harness fixes (confirmed).**
+- 20 fight rooms were skipped: a start-file replay that stopped as the next fight began left the "fight seen" flag
+  set for the next replay, which then started inside that fight. Reset at each replay's start: 87 of 89 rooms now
+  jump (2 have fewer than two decisions after the first).
+- The treasure-room false failures (§8.5): stopping at the next room entry now waits until the game is on that
+  room's floor and `IsChangingRooms` is false. Last two runs of 89 rooms each (forward, backward): none.
+- Flaky `CoopTapeTests.EveryPayloadDecodesWithTheGamesTypes` ("ModelIdSerializationCache used before it was
+  initialized", about one run in three): `CharacterCardsInferenceTests` and `SimSeekTests` swap the game's net-ID
+  cache through `TapeRows` and ran in parallel with it. Both joined the `ModelIdCache` collection; 12 of 12 runs passed since.
+
+**Trials (confirmed, run, `undo-load-trials`).** 2,149 of 2,149 loaded states checksum-equal (stage 2: 1,923, 89.5%),
+on all three tapes; every fight's first decision equals the new reference; load p50 3.9 ms, p95 16 ms; all three
+tapes replayed clean around the trials.
+
+**Forward jumps (confirmed, run, `undo-load-fwd`, F → the fight's middle decision, replay to the room's end).**
+
+| | Stage 2 (§8.9) | Now |
+|---|---:|---:|
+| Room replays with a fight / jumped | 69 / 62 | 89 / 87 |
+| Diverged before the jump (harness) | 7 | 0 |
+| Loaded checksum equal at J | 43 of 62 | 87 of 87 |
+| **Clean to the room's end** | **36 of 62 (58%)** | **51 of 87 (59%)** |
+
+The 36 that diverged later, rerun with the game's state at every decision (`undo-load-fwdcont`; first differing
+field against a normal replay): hand and draw or discard pile (18 rooms, mostly after a turn start), energy (8),
+player block (7), monster HP or powers (8), none at a decision (5: the difference is inside a turn). Inferred: state
+outside the checksum that a forward load can't know, chiefly the combat history (cards played and drawn this turn,
+the Fool's melody: a forward jump has no history for the turn it lands in), power internal data, and per-card
+values.
+
+**Rewind mode (confirmed, run, `undo-load-back`).** `--cairn-measure-undo-load-jump=back`: the replay plays the
+fight to its last decision L, then loads the decision J halfway between F and L and goes on from J (the checksum
+check is wound back). What the run passed is logged at each decision: the combat history's length (it only grows
+within a fight, so the history at J is a prefix of the live one and is cut back to it) and the ID counters (choice,
+reward set, action, hook), set as logged.
+- 85 rooms jumped back: 81 checksum-equal at J (the 4 others: LHDBKP9JATAT, act 3, the Fool), 30 clean to the room's
+  end (35%). Load p50 1.1 ms.
+- Inferred why it is worse than forward although the history is right: a backward load leaves everything the loader
+  doesn't write as it was at L, later in the fight (a power's internal data, a card's own counters, relic fields such
+  as Joss Paper's), while a forward load leaves it as it was at F, which often still holds at J.
+
+**What this means.**
+- Inferred: inside the room the cursor is in, rewinding should use §8.2's in-memory copy (exact: 3,897 of 3,897
+  write-backs, 0.3–1 ms), as §6 step 4 already says. The engine loader's place is where no copy exists: landing at a
+  decision of a fight the cursor has not played in this session (a room entered by a room save, a seek by record
+  index), instead of §6's re-feed.
+- For that forward use, the next gaps by count are the turn's combat history and power internal data. Both need an
+  engine export and a writer; the history could also be rebuilt by replaying the turn's earlier actions from the
+  turn start, which a loader could land on instead (turn starts have empty history).

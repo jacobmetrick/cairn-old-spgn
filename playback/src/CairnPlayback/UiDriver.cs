@@ -738,7 +738,17 @@ internal static class UiDriver
     {
         bool Busy() => TryInventory() is { } inv && GameBuild.PurchaseInFlight(inv);
         if (!Busy()) return true;
-        if (await c.WaitUntilAsync(() => !Busy(), 30)) return true;
+        if (await c.WaitUntilAsync(() => !Busy(), 3)) return true;
+        // The previous purchase's rewards screen is still open: every claim and choice of that purchase comes before
+        // this one in the script, so what is left on it was skipped, and the player left it with its own button (the
+        // purchase ends when the screen closes). 1A8YABBLN28H #444: a skipped card reward, then the next purchase.
+        if (NOverlayStack.Instance?.Peek() is NRewardsScreen rewards && FindPendingCardReward() == null
+            && FindAll<NProceedButton>(rewards).FirstOrDefault(Usable) is { } proceed)
+        {
+            c.Log.Line($"#{step.Record.Index} step {step.Number}: left the previous purchase's rewards screen (the rest was skipped)");
+            proceed.ForceClick();
+        }
+        if (await c.WaitUntilAsync(() => !Busy(), 27)) return true;
         c.Diverge(step, "shop", "the previous purchase never finished");
         return false;
     }

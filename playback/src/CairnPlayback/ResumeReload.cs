@@ -106,10 +106,15 @@ internal sealed class ResumeReload
         Reset?.Invoke();
         // While a fight is set up CombatManager.IsInProgress is still false, but the fight has its combat state.
         bool inCombat = settingUpFight || CombatManager.Instance.IsInProgress;
+        // A combat-end save reloads into the finished combat room, which gives each player a fresh combat state
+        // (CombatRoom.StartPreFinishedCombat: Player.ResetCombatState, turn 1); other rooms load with none.
+        // YZG7Z1T6S8HN #409: the checksum after the next event recorded turn 1 where the cleared replay had 0.
+        bool finishedCombatRoom = !inCombat && state.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom;
         if (!inCombat)
-            foreach (var player in state.Players) ClearCombatState(player);
+            foreach (var player in state.Players)
+                if (finishedCombatRoom) player.ResetCombatState(); else ClearCombatState(player);
         log($"#{recordIndex}: ID counters reset for the resume before it, as a reload leaves them (open reward sets {rewards})"
-            + (inCombat ? "" : "; combat state cleared"));
+            + (inCombat ? "" : finishedCombatRoom ? "; fresh combat state, as a finished combat room loads" : "; combat state cleared"));
     }
 
     private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;

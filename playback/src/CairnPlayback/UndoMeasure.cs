@@ -66,6 +66,10 @@ internal static class UndoMeasure
     public static readonly bool LoadNoTrials = LoadOn && Args.Contains("--cairn-measure-undo-load-notrials");
     /// <summary>After the jump, write the engine's state again where the state parts from the tape (LoadGuard).</summary>
     public static readonly bool LoadGuardOn = LoadOn && Args.Contains("--cairn-measure-undo-load-guard");
+    /// <summary>Leave power internal data unwritten (<see cref="CombatLoadPowerData"/>), to measure without it.</summary>
+    public static readonly bool LoadNoPowerData = LoadOn && Args.Contains("--cairn-measure-undo-load-no-power-data");
+    /// <summary>Leave the combat history unwritten on a forward load (<see cref="CombatLoadHistory"/>), to measure without it.</summary>
+    public static readonly bool LoadNoHistory = LoadOn && Args.Contains("--cairn-measure-undo-load-no-history");
 
     public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 

@@ -958,3 +958,94 @@ but only for rooms entered in this session.
 - Not kept: a save with a finished room (the rewards after a fight: `pre_finished_room`); landing on a reward screen
   from such a save is the stretch goal.
 - Not tested: a co-op run (the path is generic; the co-op replay plays every seat).
+
+### 8.12 Stage 2 continued: the combat history and power internal data (2026-12-06)
+
+The question: §8.10 found that a forward load leaves out the fight's combat history (what this turn and this fight
+did) and power internal data, and named them the next gaps by count. With both written, how many forward jumps stay
+clean to the room's end, and is writing the history better than landing on the turn's first decision instead?
+
+**Setup.** Engine fork `cairn/modifiers` at 1bb324f8 (from branch `cairn/combat-extras`, pinned in Playback 0.9.74).
+Playback `CombatLoadHistory.cs` and `CombatLoadPowerData.cs`, called from `CombatLoader.Load`; still off unless the
+measure flags (or step back's engine states) are given. Measurement flags: `--cairn-measure-undo-load-no-history`,
+`--cairn-measure-undo-load-no-power-data` (to measure without each), and `--cairn-measure-undo-load-jump=turnstart`
+(jump to the first decision of the middle decision's turn). The harness of §8.10 (`undo-load-fwd`: 89 room starts of
+the three tapes, F → the fight's middle decision J, replay to the next room with every check on), run once per
+variant, headless.
+
+**What is written now (confirmed, code).**
+- **Combat history.** The engine ports the game's `CombatHistory` as an event log (`sts2_core::event_log`, off by
+  default). `RunManager::set_record_combat_history` arms it for each combat as the combat is installed, and the
+  export carries the fight's rows in each state (`load.history`: `[round, side, kind, fields]`). On a forward load
+  the loader keeps the live entries before the history's first card play, energy spend or potion (the fight's
+  opening: the engine builds a fight's start-of-combat and turn-1 effects before its log is armed, and the live
+  history at the fight's first decision holds exactly those) and adds an entry per engine row: card plays started and
+  finished (with a `CardPlay` per play, so block and damage inside a play point at it), draws, discards, exhausts,
+  generated cards, block gained, damage received, powers received, energy spent, orbs channeled, potions used and
+  monster moves. Each entry's player turn numbers are set from its round. A backward load keeps §8.10's cut of the
+  game's own history. Not written: afflictions, arrows shot and stars (not in the engine's log).
+- **Cards in the history.** The log names a card by its id, not its instance. An entry points at a live card of that
+  id (in the pile the event would leave it in, else anywhere in the fight, else a detached copy the player owns).
+  Inferred: a reader that compares a card with itself (Fetch, Bolas, Thrumming Hatchet) can be wrong.
+- **Power internal data.** The engine keeps one scratch `counter` per power and a `skip_next_tick` flag. A table maps
+  the counter of 24 powers to the game's field: an internal-data field (Hardened Shell, Orbit, Automation, Panache,
+  Dark Embrace, Juggling, Pale Blue Dot, Skittish, Hellraiser, Void Form, Yah), a private field (Surrounded's facing,
+  Tender, Beacon of Hope) or a dynamic var (Slow, Cacophony, Withering Presence, Toric Toughness, The Bomb, Crimson
+  Mantle, Inferno, Ennui, Thievery's gold, Monologue). The engine now also exports the power uids whose next duration
+  tick is skipped (`load.skip_ticks`), written as `SkipNextDurationTick` (Ritual: `_wasJustAppliedByEnemy`). Not
+  written: fields holding the attack or card being played (Vigor, Aim, Stretch, the card-to-amount maps of Afterimage
+  and others): they are set only while a card resolves, and a decision is between plays. Sandpit's two private fields
+  only place creature nodes on screen.
+- **Two fixes that came with the history.** A card's cost can read the history (Coda: 2 less per melody this turn),
+  so the cost fit of §8.9 now runs after the history is written; before, the game's own melody discount came on top
+  of the fit (95 of 2,090 trials not checksum-equal, all on LHDBKP9JATAT). Art of War keeps "an attack played this
+  turn" as its own flag, not in the history; it is set from the written history.
+
+**Engine export (confirmed, run).** Arming the log changes no engine state: the three tapes' 3,046 states are
+equal to those of the engine without it, apart from the new keys. Rows per state: mean 89–135, at most 447. The
+whole-tape answer grows from 7–12.5 MB to 12–26 MB, engine time from 0.2–0.4 s to 0.4–0.8 s per tape. Engine tests:
+3,406 passed (sts2-core, cairn-sim), one new (`combat_states`).
+
+**Trials.** 2,089 of 2,090 loaded states checksum-equal (one card's cost on LHDBKP9JATAT, where the cost fit fails);
+all 87 jumps checksum-equal at J.
+
+**Forward jumps (confirmed, run; clean to the room's end, of 87 jumps).**
+
+| Variant | Env | Clean |
+|---|---|---:|
+| Neither (as §8.10) | `hp-fwd-base`, `hp-fwd-h3-none` | 51 (59%) |
+| Power data only | `hp-fwd-pd` | 55 (63%) |
+| History only | `hp-fwd-hist` | 64 (74%) |
+| **History and power data** | `hp-fwd-h3-pd` | **74 (85%)** |
+| Turn start instead (no history written), no power data | `hp-fwd-turnstart` | 69 (79%) |
+| Turn start, power data | `hp-fwd-turnstart-pd` | 74 (85%) |
+| Turn start, history and power data | `hp-fwd-h3-ts-pd` | 76 (87%) |
+
+- The history-only run (64) left out entries with no live model (cards the fight had lost, monster moves, potions).
+  Writing them too (detached copies) took no further room clean: history and power data gave 68 either way before the
+  cost-fit fix below, 74 after it.
+- **History or turn start?** Inferred from the table: they measure the same (74 and 74 with power data). Landing at
+  the turn start needs the game to play the turn's earlier actions after every load (slower, and the step back of
+  §8.11 lands on any decision); writing the history needs nothing more. The history writer is the one kept; the
+  `turnstart` jump stays a measurement mode.
+- **With the guard of §8.11 step 4** (rebased on Playback 0.9.72 with its act 3 fix; `guard-fwd`'s flags, no trials):
+  without the guard 77 of 87 clean with both pieces; with the guard 80 of 87 with both pieces, against 75 with
+  neither. The guard's writes fell from 90 to 47 (`hp-g-none`, `hp-g-both`).
+- Each variant ran once; §8.9 found runs not fully repeatable, so a difference of one or two rooms is noise.
+
+**Backward jumps (confirmed, run, `undo-load-back`'s flags).** 30 of 85 clean without power data, 32 of 84 with it
+(`hp-back-h3-none`, `hp-back-h3-pd`). The history doesn't apply (a backward load cuts the game's own history back).
+Inferred: the rest is state the loader writes from J onto a run that stands at L, later in the fight (per-card values,
+relic fields), as §8.10 said.
+
+**What still differs (confirmed what, inferred why; the first differing field against a normal replay, with the
+game's state at every decision, `hp-fwd-h3-pd-cont`: 12 rooms diverged in that run).**
+- At no decision (4 rooms): the difference is inside a turn.
+- Hand and piles (4): one is an Offering card the loaded run had Bound (an affliction) and the normal one didn't; the
+  others are hands and discard piles after a later draw.
+- A monster's Sandpit amount one lower after the enemies' turn (2 rooms, 0VSKKWZQY9D2 and LHDBKP9JATAT): it ticked
+  down once more after the load. Not found.
+- Player block (1), a monster's HP and moves (1, a monster called in), many fields at once (1, ER0ZY92QYFGU).
+- What the loader doesn't write yet: the attack or card latched by a power inside a play, relic fields beyond the
+  counter table and Art of War (Joss Paper's and others), stars, afflictions and arrows in the history, and the game's
+  next choice ID where the game settles a choice by itself (the engine has no choice counter).

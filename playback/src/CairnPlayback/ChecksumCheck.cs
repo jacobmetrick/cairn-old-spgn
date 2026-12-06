@@ -19,7 +19,9 @@ namespace CairnPlayback;
 internal sealed class ChecksumCheck
 {
     private const int LookAhead = 8;
-    private static readonly Regex ObjectHash = new(@"\(\d+\)", RegexOptions.Compiled);
+    // Object hashes ("(9540996)") and creature combat IDs ("#C279"), which are not in the state checksum and
+    // can differ: 9LJM56441HVB #2202, after a resume, recorded a potion on "Test Subject #C273", the replay on "#C279".
+    private static readonly Regex ObjectHash = new(@"\(\d+\)|#C\d+", RegexOptions.Compiled);
 
     private readonly ReplayController _replay;
     private readonly List<(ReplayStep Step, ChecksumRecord Record)> _expected;
@@ -36,34 +38,23 @@ internal sealed class ChecksumCheck
         _replay = replay;
         _journal = script.Tape?.Journal != null;
         _loadedStart = script.StartRecord != null;
-        // Up to the first resume only. A resumed game reloads its save and rebuilds the room, while the replay never
-        // reloads: after that, checksums of a combat differ although every boundary still matches (in the game, first
-        // seen on 0HMKWXD21573 and GF3JAA623YPV, both at the first turn of the fight after a resume). Inferred: the
-        // full combat state includes bookkeeping that a reload restarts.
+        // Every recorded checksum, after resumes too: a resume restarts ID counters and drops combat state the replay
+        // keeps, and ResumeReload puts them back as a reload leaves them (up to 0.9.54 nothing after the first resume was
+        // compared). The checksums the game made while loading back in have no live match and are skipped as usual.
         _expected = new List<(ReplayStep, ChecksumRecord)>();
         foreach (var s in script.Steps)
-        {
-            if (s.Record is SessionRecord && s.Role is not StepRole.Discarded) { _afterResume = true; continue; }
-            if (s.Record is not ChecksumRecord c || s.Role is StepRole.Discarded or StepRole.ResumeEcho) continue;
-            if (_afterResume) NotComparedAfterResume++;
-            else _expected.Add((s, c));
-        }
+            if (s.Record is ChecksumRecord c && s.Role is not (StepRole.Discarded or StepRole.ResumeEcho))
+                _expected.Add((s, c));
     }
 
-    private bool _afterResume;
-
     /// <summary>
-    /// The replay started from a loaded save (<see cref="ReplayScript.StartRecord"/>). Unlike after a resume, its
-    /// checksums are compared as usual: on 5GA605Z88E8V, started from Spire Mentor's floor-2 save, all 34 matched the
-    /// recording (2026-12-03), so the bookkeeping a resume restarts is not in the way here.
+    /// The replay started from a loaded save (<see cref="ReplayScript.StartRecord"/>). Its checksums are compared: on
+    /// 5GA605Z88E8V, started from Spire Mentor's floor-2 save, all 34 matched the recording (2026-12-03).
     /// </summary>
     private readonly bool _loadedStart;
     private readonly bool _journal;
 
-    /// <summary>Recorded checksums after the tape's first resume, which are not compared.</summary>
-    public int NotComparedAfterResume { get; private set; }
-
-    public bool HasRecords => _expected.Count > 0 || NotComparedAfterResume > 0;
+    public bool HasRecords => _expected.Count > 0;
 
     public void Attach()
     {
@@ -114,7 +105,6 @@ internal sealed class ChecksumCheck
         $"State checksums: {Compared} of {_expected.Count} recorded compared, {Differing} differ"
         + (SkippedRecorded > 0 ? $", {SkippedRecorded} recorded ones not produced by the replay" : "")
         + (Unmatched > 0 ? $", {Unmatched} live ones without a recorded match" : "")
-        + (NotComparedAfterResume > 0 ? $"; {NotComparedAfterResume} after the tape's first resume not compared" : "")
         + (JumpedOver > 0 ? $"; {JumpedOver} jumped over by a combat load" : "")
         + (_loadedStart ? " (started from a loaded save)" : "") + ".";
 }

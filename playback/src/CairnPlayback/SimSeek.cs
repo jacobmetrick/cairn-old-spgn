@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Models;
 using Spgn;
 
 namespace CairnPlayback;
@@ -15,8 +18,9 @@ namespace CairnPlayback;
 /// save there. The replay then starts from that save instead of fast-forwarding through every earlier floor.
 /// <para>
 /// Every failure is a refusal: no library, a co-op tape, a tape from another game build than the running one, a
-/// modifier or game mode the engine doesn't model, a divergence between the engine and the tape before the target,
-/// or an engine panic (caught in the library). The caller then fast-forwards as before.
+/// modifier or game mode the engine doesn't model, a modded run (the engine decides from the header row's
+/// mods and mod records, spgn-spec E13 "Replaying a modded run without the mods"; no mod is named), a divergence
+/// between the engine and the tape before the target, or an engine panic (caught in the library). The caller then fast-forwards as before.
 /// </para>
 /// </summary>
 internal static class SimSeek
@@ -119,11 +123,30 @@ internal static class SimSeek
             catch (Exception ex) { return (null, $"the run history could not be read: {ex.Message}"); }
             if (history == null) return (null, RunHistoryLookup.NotFound);
         }
+        // Character Cards' character when the tape leaves it out (CharacterCardsInference), on the game thread: the
+        // engine rolls a daily's itself but can't read ahead for a custom run's.
+        IReadOnlyList<TapeModifierProps?>? props = null;
+        string inferredNote = "";
+        try
+        {
+            var characters = h.RunParams.Characters.Select(id => ModelDb.GetByIdOrNull<CharacterModel>(ModelId.Deserialize(id))).ToList();
+            if (characters.All(c => c != null))
+            {
+                var (completed, notes) = CharacterCardsInference.Complete(h.Seed, h.RunParams.Modifiers, h.RunParams.ModifierProps,
+                    characters!, Array.Empty<ulong>(), tape);
+                if (!ReferenceEquals(completed, h.RunParams.ModifierProps)) props = completed;
+                inferredNote = string.Join(" ", notes);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException)
+        {
+            inferredNote = $"Character Cards' character could not be inferred: {ex.Message}";
+        }
         try
         {
             return await Task.Run(() =>
             {
-                string rows = TapeRows.ToJsonl(tape, tapePath);
+                string rows = TapeRows.ToJsonl(tape, tapePath, modifierProps: props);
                 var req = new JsonObject { ["rows"] = rows, ["floor"] = floor, ["game_version"] = running };
                 if (history != null) req["history"] = history.History; // the game's file, as is
                 var (code, json) = Call("seek", req.ToJsonString());
@@ -135,6 +158,7 @@ internal static class SimSeek
                 string source = resp["source"]?.GetValue<string>() ?? "Spire Mentor's engine";
                 string note = resp["note"]?.GetValue<string>() ?? "";
                 if (history != null) note = $"floors before the tape from run history {history.FileName}" + (note.Length > 0 ? "; " + note : "");
+                if (inferredNote.Length > 0) note = inferredNote.TrimEnd('.') + (note.Length > 0 ? "; " + note : "");
                 return (new StartPoint(record, save.ToJsonString(), source), note);
             });
         }

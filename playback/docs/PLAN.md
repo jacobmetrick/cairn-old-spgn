@@ -204,6 +204,32 @@ Fifth check (0.9.7, headless, x4): all three clean in 104.8 s. Checksums: 0VSKKW
 57 (13 after its resume not compared), run A 155 of 155 (1 after its second resume not compared). 0.9.8 only stops the
 checksum summary from being logged twice.
 
+**0.9.55: checksums after resumes are compared too** (`ResumeReload`). Confirmed: a resume sets the run up again with
+new synchronizers (`RunManager.InitializeShared`), so the next action, hook, choice and reward set IDs restart at 0, and
+a loaded run has no player combat state; all are in `NetFullCombatState`. The bookkeeping inferred above was these
+counters. Found by searching, at each differing checksum, the counter values that give the recorded checksum (the
+checksum is XxHash32 of the serialized state). The replay now resets the live game's counters as a reload leaves them:
+
+- at the first record it runs after the resume (past the echoed boundaries and checksums), and outside a fight it
+  drops each player's combat state;
+- for a resume into a fight, earlier: when the live game sets that fight up (`CombatSetUp`, matched by the save point's
+  floor), because the replay entered the room before the resume and the fight's first checksum comes before it;
+- for the reward synchronizer, the finished set IDs are cleared and the sets still open are numbered from 0. A combat-end
+  save's reload offers its rewards again as set 0. Resetting only the next ID made the synchronizer refuse to finish a
+  set whose ID it had finished before, and the rewards screen never closed (bisected on F93W0Y8BBTWQ);
+- a choice the game settles itself is not counted at the reset: the live game reserves that ID when it settles it;
+- the replay's own count of teammates' choice IDs restarts too (0HMKWXD21573).
+
+Check (headless, sts2-envs `resume-cksum` and `resume-cksum-111`, 2026-12-06), every tape with a resume:
+v0.114.0, 12 tapes, 15 replays (co-op from both seats): 7,834 checksums compared, 1 differs. The one is 9LJM56441HVB
+#2073, the rest-site exit after the Battleworn Dummy event fight: the recording left the player's turn number at 4, the
+replay at 3 (found by the same search). It is not resume-related: combat state is rebuilt at each fight. All 15 replay to
+the end. MTL5GLDY9GEF (co-op without per-player states) and 4B4ZBNTFM1FB (Downfall) are refused as before.
+v0.111.0 Spirebird, 20 tapes (3 more refused for their modifiers): 20,227 compared, 57 differ, all on LND1ENVLW35P, from
+#2043 (a play of CARD.OVERCLOCK), before its only resume (#2177), so already compared up to 0.9.54; not investigated.
+All 20 replay to the end. Not checked: v0.113.1 tapes (no Playback build for that game).
+A creature's combat ID in a checksum's description (`#C279`) is now ignored when matching records, like object hashes.
+
 Where a check's time goes (0.9.9, headless, x4). Each replay log now ends with per-step timings: by kind of step, the
 slowest steps, and per 100 steps the frames, garbage collection, managed heap and scene nodes (`StepTimings`).
 Confirmed, from two headless runs:
@@ -266,6 +292,19 @@ Fixed (confirmed by re-running the tapes):
   All settings (not only model IDs) are applied with the game's own `SavedProperties.Fill`. Spire Codex journals also
   give the player their recorded `unlock_state` (the local player's own) instead of the current profile's. Not yet
   confirmed in the game: no tape or journal with recorded settings exists yet (tests use the spgn-spec vector).
+  From 0.9.50 a recording without the character, and with no run-history file for its seed, gets it inferred
+  (`CharacterCardsInference`). A daily's is rolled again with the game's own code: `NDailyRunScreen.SetupLobbyParams`
+  seeds an Rng with the canonical `dd_MM_yyyy`, takes three child Rngs, and passes the fourth to
+  `ModifierModel.Pick2Good1Bad` with the players' characters; the character is used only when the rolled modifier IDs
+  equal the tape's, in order. Otherwise the tape is read ahead: claimed card rewards and merchant character cards from
+  another character's pool (`CardModel.Pool`); exactly one such character is the answer, none or several leave the
+  refusal in place with the reason. The inferred settings also go into the header row seek by simulation sends to the
+  engine (`modifier_props`), and a start save whose modifier has no settings gets the plan's.
+  Confirmed: 25_11_2026_1P (v0.114.0) rolls the Regent, as its run-history file says, and replays clean headless from
+  the start and with seek by simulation to floor 5 (whose engine save had no `CharacterModel` and threw in the top bar
+  before the fill-in); 02_10_2026_1P (v0.111.0, Spirebird) replays clean; the roll gives the modifier IDs of all eight
+  Character Cards dailies among the user's tapes, and on 10_10_2026_1P the read-ahead and the roll agree (Defect).
+  Inferred, not seen: the read-ahead on a custom run (no such tape without settings exists).
 - **A start that failed after the run was created** left it set, and every later tape in the check run was refused
   with "State is already set". The check now goes back to the main menu first.
 

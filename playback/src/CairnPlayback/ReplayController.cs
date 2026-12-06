@@ -75,6 +75,9 @@ internal sealed class ReplayController
     public RunPlan Plan { get; }
     public ReplayLog Log { get; }
     public int Cursor { get; private set; }
+
+    /// <summary>A ModChoice pick (E13 part E) whose screen a later input opens; see <see cref="ModChoiceReplay.SettleAsync"/>.</summary>
+    internal ModChoiceReplay.Held? HeldModChoice { get; set; }
     public PlaybackMode Mode { get; private set; } = PlaybackMode.Paused;
     /// <summary>Decisions per second in autoplay.</summary>
     public double Speed { get; set; } = 2.0;
@@ -492,6 +495,7 @@ internal sealed class ReplayController
     private ChecksumCheck? _checksums;
     /// <summary>Rewind prototype (UndoMeasure, combat load): the record the replay jumps to after this step.</summary>
     private int? _jumpToRecord;
+    private ResumeReload? _resumeReload;
 
     private void InstallSelector()
     {
@@ -499,6 +503,9 @@ internal sealed class ReplayController
         _executor = RunManager.Instance.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
         _checksums = new ChecksumCheck(this, Script);
+        _resumeReload = ResumeReload.For(Script);
+        // A teammate's choice IDs count again from 0 after a resume (0HMKWXD21573 #212).
+        if (_resumeReload != null) _resumeReload.Reset += () => _teammateChoices.Clear();
         _checksums.Attach();
         var player = Me ?? throw new InvalidOperationException("No local player in the replay run.");
         // The local selector, not a per-player one: with a per-player selector the game reserves no choice ID, does
@@ -512,6 +519,7 @@ internal sealed class ReplayController
     private void OnActEntered() => Observe(BoundaryType.ActEnter);
     private void OnCombatSetUp(CombatState _)
     {
+        _resumeReload?.OnCombatSetUp(Log.Line);
         _combatBegan = null;
         _combatSetUp = CaptureNow(nameof(BoundaryType.CombatStart));
         Observe(BoundaryType.CombatStart, _combatSetUp);
@@ -706,6 +714,7 @@ internal sealed class ReplayController
                 UndoMeasure.BeforeStep(step);
                 _timings.BeginStep();
                 CombatReplaySwitch.Apply();
+                _resumeReload?.BeforeRecord(step.Record.Index, Log.Line);
                 try { ok = await ExecuteAsync(step); }
                 finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; _timings.EndStep(step); }
             }
@@ -754,6 +763,7 @@ internal sealed class ReplayController
                 break;
             }
         }
+        if (!_stopped && HeldModChoice != null) await ModChoiceReplay.SettleAsync(this, null);
         if (!_stopped)
         {
             EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
@@ -832,6 +842,10 @@ internal sealed class ReplayController
 
     private async Task<bool> ExecuteAsync(ReplayStep step)
     {
+        // E13 part E: a pick held for a screen a later input opens must be answered before the replay goes past that input.
+        if (step.Role is not (StepRole.Discarded or StepRole.ResumeEcho) && step.Record is not ModChoiceRecord
+            && !await ModChoiceReplay.SettleAsync(this, step))
+            return false;
         if (step.Record is CodexRecord codex) return await CodexDriver.ExecuteAsync(this, step, codex);
         if (step.Role is StepRole.Input or StepRole.Choice && Script.IsTeammates(step.Record))
             return await TeammateInputAsync(step);

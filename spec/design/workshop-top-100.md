@@ -35,6 +35,29 @@ Classifications are from the Workshop text unless marked otherwise: **[desc]** i
 - **Acheron (#65) and Kafka (#81)** have gacha systems: whether their randomness is seeded is unknown.
 - Ultimate Custom Run is not in the top 100.
 
+## By page language (a stand-in for region)
+
+Steam publishes no subscriber counts by country, so a US or China top 100 cannot be built. As a stand-in, each mod's
+own Workshop title and description (as the API returns them, BBCode and links removed) were sorted by script into
+**Chinese only** (Chinese characters and under 5 English words), **both** (15 or more Chinese characters and 5 or more
+English words) or **English** (the rest). This shows who each page was written for, not where its subscribers are
+**[inferred]**: Chinese players also use English-only mods, and the reverse. It cannot tell the US from other
+English-speaking regions. ARAM: Mayhem and its expansion count as English: their pages are English apart from the
+Chinese name.
+
+| Page language | Mods | In the top 50 | Lifetime subscribers (sum) | Categories |
+|---|---|---|---|---|
+| English | 55 | 28 | 10,994,285 | N 37, S 6, C 5, P 4, I 3 |
+| Chinese and English | 37 | 19 | 5,093,313 | N 30, S 2, C 2, P 1, I 1, U 1 |
+| Chinese only | 8 | 3 | 989,271 | N 8 |
+
+So Chinese-language pages (45 of 100) are mostly skins, card art, animations and UI tools. Of the mods that change a
+run, English pages hold 18 and bilingual pages 7 (Boninall's Watcher, Gojo, YuWanCard, Pengo's Tarot, Free Loadout,
+WineFox, Ryoshu). No Chinese-only page in the top 100 changes a run.
+
+- **Chinese only:** 14 LierenTV Spire mod; 18 Orchis Necrobinder Skin; 48 Silent card art rework; 61 Pig Defect skin; 80 Nailong laugh; 91 Better Menu quick SL; 93 unlock_all; 96 LowHp Play RainieLove.
+- **Chinese and English:** 9 Merchant2CuteII; 12 ModConfig (PiPi); 13 Watcher (boninall); 15 anaer necrobinderSkin; 19 neowSkin; 20 Card art: Regent; 22 More Ironclad Animations; 26 More Defect Animations; 27 Card art: Necrobinder; 31 More Necrobinder Animations; 33 Skada (PiPi); 36 RTRsMoeifyMod Ancients; 37 RTRsMoeifyMod Monsters; 38 More Silent Animations; 40 MinionLib; 44 Regent Cards Anime Rework; 46 Ironclad card art (NSFW); 47 SpeedX (PiPi); 50 DanmakuSpire; 52 Card art: Ironclad; 56 KaguyaRegentMSGKSkin; 58 Rewind (PiPi); 60 Free Loadout; 62 Claude the Saintess; 63 Ancients feminized (NSFW); 67 YuWanCard; 68 WineFox; 71 MintModSkin2; 74 Gojo Satoru; 75 CznStyleUI; 78 CZN Sereniel; 79 Pengo's Tarot Enchantments; 84 QuickLink (PiPi); 86 Alice Defect Visual Pack; 90 Ryoshu (Limbus); 95 Merchant sisters; 99 Hatsune Miku Fool skin.
+- **English:** the other 55.
 ## Extra test mods outside the top 100
 
 Chosen by the user on 2026-12-05 for variety in act structure; copies are kept in `sts2-envs\mod-builds\workshop`.

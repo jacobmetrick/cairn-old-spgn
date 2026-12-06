@@ -573,3 +573,48 @@ Of the 135 room saves:
 | Copies for the current room | Average fight, 18–40 decisions: about 35–75 MB. Longest measured, 77 decisions at 1.9 MB: about 150 MB. Freed on leaving the room |
 | Disk | None. Optional per-tape cache of the engine saves: about 15 KB xz |
 
+
+### 8.8 Engine combat states at every decision (stage 1 of a combat loader, 2026-12-05)
+
+The question: can the engine hand the game a mid-combat state, so that any decision is "load the room, then write the
+engine's state into the live combat"? Stage 1 checks whether the engine *knows* that state. Stage 2, writing it into
+the game, is not built yet.
+
+- **Engine side (confirmed, run):** `cairn-sim combat-dump TAPE OUT` (fork branch `cairn/combat-load`, 6edf0053) runs the
+  whole tape once and writes the engine's combat state (`sts2_wire::emit::combat_state_to_value`, the engine's complete
+  wire form) before every in-combat decision. Three tapes: 697, 1,361 and 988 states in **0.24, 0.44 and 0.30 s** for
+  the whole tape. About 7.7 KB of JSON per state. So a state per decision needs no storage: the engine can make any of
+  them on demand in well under a second, or all of them at tape open.
+- **Game side (prototype, branch `claude/combat-load`, off by default):** with `--cairn-measure-undo-combat`, Playback
+  writes the game's `NetFullCombatState` (what the state checksum hashes) and each monster's `NextMove` just before it
+  issues each combat action, after the game is idle.
+- **Comparison (confirmed, run):** 2,238 combat decisions of the three tapes (env `undo-combat`, all three replays
+  clean). Compared: player and monster HP, max HP, block and powers (id and amount); energy, gold, turn; every pile's
+  cards in order with upgrades; per-card energy-cost overrides (5,569 cards); each monster's next move; every run RNG
+  counter the engine tracks.
+  - **All equal at every decision**, except:
+    - Monster move names differ in spelling (`STUNNED` vs `STUN`, `FROM_BELOW` vs `BELOW_MOVE_1`), but each (monster,
+      game move) pair maps to exactly one engine move over all 182 pairs seen: a name table, not a state difference.
+    - Ambergris's extra turn: the game's power is `EXTRA_TURN`, the engine's `AMBERGRIS` (naming), and during that one
+      fight the game's turn number is one ahead of the engine's round (a counter convention: 17 decisions).
+  - Not compared yet: card afflictions (2,371 cards), keywords and enchantments (1,147), powers' internal fields,
+    monster AI counters, orbs, the RNGs' internal state words (the engine's wire form has counters only), and the
+    choice and reward ID counters. The checksum covers some of these, so stage 2's checksum test will find what is
+    missing.
+- **An earlier sample was wrong in a useful way:** taken before the replayer waited for the game to be ready, only 24%
+  matched (cards still in flight, block not yet applied). A loader must likewise act only when the game is idle.
+
+Stage 2 (the loader), as it would be built:
+1. Load the room's save and let the replay reach the fight's first decision (the game builds the creatures, the deck
+   and the screen).
+2. Write the engine's state for the target decision: move the existing `CardModel`s between piles in order
+   (`CardPile.AddInternal`/`RemoveInternal`), create cards the fight made (statuses, generated cards); set HP, block,
+   energy, stars and turn; add, remove or set powers; set each monster's next move; load each RNG with
+   `Rng.LoadFromSerializable` (needs the engine to export the four state words, not just the counter); set the ID
+   counters from the tape as seek by simulation already does.
+3. Refresh the combat screen.
+4. Check: the state checksum against the tape's recorded checksum at that decision, then replay on to the end of the
+   room with every check on. A failed check falls back to load plus re-feed (§8.4).
+
+Memory: none beyond the room save; a state is made when needed. The 0.7–1.4 GB of §8.2 was for in-game object copies
+(M) of every decision, which the loader would replace.

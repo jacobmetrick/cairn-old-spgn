@@ -52,6 +52,7 @@ internal static class CombatLoader
     private static Dictionary<string, AbstractModel>? _byKey;
     [ThreadStatic] private static JsonObject? PowerUids;
     [ThreadStatic] private static JsonObject? LoadInfo;
+    [ThreadStatic] private static Creature? PlayerCreature;
     /// <summary>The engine's power uids at the decision the game is at now (<c>liveRow</c>), if given.</summary>
     [ThreadStatic] private static JsonObject? LivePowerUids;
 
@@ -139,7 +140,9 @@ internal static class CombatLoader
 
         LoadCards(state, load, player, cs, res.Gaps);
         LoadPlayer(state, player, pcs, cs, res.Gaps);
+        PlayerCreature = player.Creature;
         LoadMonsters(state, cs, moves, res);
+        LoadImpaled(load, state, pcs, res);
         LoadRngs(load, run, player);
         if (logged != null) SetLogged(logged, res.Gaps);
         else AdvanceIds(countersFrom, countersTo, choiceIdsAtTarget, res.Gaps);
@@ -184,6 +187,7 @@ internal static class CombatLoader
         if (l.HookId is uint h) rm.ActionQueueSynchronizer.FastForwardHookId(h); else gaps.Add("hook-id");
     }
 
+    private static readonly Dictionary<int, Creature> MonstersByUid = new();
     private static readonly FieldInfo? EnemiesField = typeof(CombatState).GetField("_enemies", Any);
 
     private static readonly FieldInfo? NextActionIdField =
@@ -496,7 +500,40 @@ internal static class CombatLoader
             var st = want[i] == 2 ? ArrowStatus.Away : ArrowStatus.Retrieved;
             if (slots[i].Status != st) slots[i].Status = st;
         }
-        if (fool["impaled"] is JsonArray imp && imp.Count > 0) gaps.Add("fool-impaled");
+#endif
+    }
+
+    private static readonly FieldInfo? InternalDataField = typeof(PowerModel).GetField("_internalData", Any);
+
+    /// <summary>
+    /// The Fool's impaled arrows: each impaled monster's Impaled power holds the player's arrow slots stuck in it
+    /// (<c>arrowSources</c>, in order) and a hit counter. The engine's slot indices count destroyed arrows, which have
+    /// no slot in the game.
+    /// </summary>
+    private static void LoadImpaled(JsonObject load, JsonObject state, PlayerCombatState pcs, Result res)
+    {
+#if STS2_0113_OR_LATER
+        if (load["impaled"] is not JsonObject imp) { if (state["player"]?["fool"]?["impaled"] is JsonArray a && a.Count > 0) res.Gaps.Add("fool-impaled"); return; }
+        if (ArrowsField?.GetValue(pcs) is not List<ArrowSlot> slots) return;
+        var engineArrows = (state["player"]?["fool"]?["arrows"] as JsonArray)?.OfType<JsonArray>().Select(x => I(x[0])).ToList() ?? new List<int>();
+        int GameSlot(int engineIndex)
+        {
+            int g = 0;
+            for (int i = 0; i < engineIndex && i < engineArrows.Count; i++) if (engineArrows[i] != 3) g++;
+            return g;
+        }
+        foreach (var (uid, cr) in MonstersByUid)
+        {
+            var power = cr.Powers.FirstOrDefault(p => p is MegaCrit.Sts2.Core.Models.Powers.ImpaledPower) as MegaCrit.Sts2.Core.Models.Powers.ImpaledPower;
+            if (power == null) continue;
+            if (imp[uid.ToString()] is not JsonObject e) { res.Gaps.Add("fool-impaled-missing"); continue; }
+            var data = InternalDataField?.GetValue(power);
+            if (data?.GetType().GetField("arrowSources", Any)?.GetValue(data) is not List<ArrowSlot> sources) { res.Gaps.Add("fool-impaled-data"); continue; }
+            sources.Clear();
+            foreach (var ix in (e["slots"] as JsonArray ?? new JsonArray()).Select(x => GameSlot(I(x))))
+                if (ix < slots.Count) sources.Add(slots[ix]); else res.Gaps.Add("fool-impaled-slot");
+            if (e["hit_counter"] is JsonNode hc && power.HitCounter != I(hc)) power.HitCounter = I(hc);
+        }
 #endif
     }
 
@@ -600,6 +637,10 @@ internal static class CombatLoader
             else if (amount != 0)
             {
                 var p = canon.ToMutable();
+                // A power kept per applier on a monster was put there by the player (single player: the only other
+                // side); the game reads its Applier (whose hits count, whose arrows).
+                if (cr.IsMonster && p.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.InstancedPerApplier && PlayerCreature != null)
+                    p.Applier = PlayerCreature;
                 p.ApplyInternal(cr, amount, silent: true);
                 order.Add(p);
             }
@@ -618,6 +659,7 @@ internal static class CombatLoader
         var gaps = res.Gaps;
         var paired = new HashSet<int>();
         var byEngine = new Dictionary<int, Creature>();
+        MonstersByUid.Clear();
         var enc = (state["encounter"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
         var game = cs.Enemies.ToList();
         // Pair each game monster with the engine's next one of the same kind, in order.
@@ -635,6 +677,7 @@ internal static class CombatLoader
             }
             paired.Add(e);
             byEngine[e] = cr;
+            MonstersByUid[I(enc[e]["uid"])] = cr;
             var m = enc[e++];
             if (B(m["removed_after_death"]))
             {
@@ -663,6 +706,7 @@ internal static class CombatLoader
                 CombatManager.Instance.AddCreature(cr);
                 res.Spawned.Add(cr);
                 byEngine[k] = cr;
+                MonstersByUid[I(m["uid"])] = cr;
                 SetHpBlock(cr, I(m["hp"]), I(m["max_hp"]), I(m["block"]));
                 SetPowers(cr, m["powers"] as JsonArray, PowerUids?[I(m["uid"]).ToString()] as JsonArray, null, gaps);
                 SetMove(cr, m, moves, gaps);

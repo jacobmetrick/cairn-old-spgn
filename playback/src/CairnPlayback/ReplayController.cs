@@ -703,7 +703,11 @@ internal sealed class ReplayController
             {
                 // Let the room entry finish before the run is torn down: its async continuation (a treasure room's
                 // relic session, an event) would otherwise run against the next run's synchronizers (rewind §8.5).
-                bool settled = await WaitUntilAsync(() => !GameBuild.IsChangingRooms, 30);
+                // The step comes before the game has entered that room: wait for the floor to be the record's, then
+                // for the room change to end.
+                int? floor = (step.Record as BoundaryRecord)?.TotalFloor;
+                bool settled = await WaitUntilAsync(() => floor == null || RunManager.Instance.DebugOnlyGetState()?.TotalFloor >= floor, 30)
+                    && await WaitUntilAsync(() => !GameBuild.IsChangingRooms, 30);
                 Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index}){(settled ? "" : ", room change still in progress after 30 s")}.");
                 break;
             }

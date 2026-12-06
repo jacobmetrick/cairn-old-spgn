@@ -349,7 +349,8 @@ Today (confirmed in mentor-accuracy unless marked):
   - relic and card `props` (for example Happy Flower's `TurnsSeen`);
   - minimal history stats;
   - `max_energy` fixed at 3;
-  - each act's Ancient floor has no map-move save.
+  - each act's Ancient floor has no engine save (`seek --all` saves on map-move records). The game itself does save
+    there, after the boss.
   A save with an applicable gap fails or skews the post-load check. So the gap list in the seek result must be checked
   against the run's relics. For example, any relic with props means "load, but expect differences in that relic's
   counter", or "don't use E here".
@@ -381,12 +382,12 @@ the tape opens, plus an in-memory copy (M) at every decision of the room the cur
 load; moving inside the room is a swap. Nothing goes to disk.
 
 1. **No-save reload path from a running replay** (§1.3, §1.2). `RunSetup.StartFromSave` already loads without touching
-   the profile, but only from the main menu. Add the tear-down from a live run, and reset what a refused load leaves
-   behind (§8.5: a stale relic-picking session broke the next run). **Do first.**
+   the profile, but only from the main menu. Add the tear-down from a live run, and never start it while a room entry
+   is still running (§8.5: a pending room entry leaked into the next run). **Do first.**
 2. **Room saves for the whole tape at open.** One `cairn-sim seek --all` pass through the C ABI (0.5–1.2 s for 45 rooms,
    §8.3), kept in memory: about 1.1 MB, or 0.25 MB gzipped. Replace a room's engine save with the game's own
    `ToSave(null)` when the replay enters that room (0.7 ms, §8.1). Fall back to G and S where the engine refuses
-   (modifier and co-op runs, act Ancients, and the treasure-room load failure of §8.5).
+   (modifier and co-op runs, mods the engine does not model, act Ancients).
 3. **Step to any room** (back or forward): load that room's save, then pause before its first decision. Measured: load
    p50 1.6 s, p95 4.6 s headless (§8.4).
 4. **M for the current room.** Before each decision of the room the cursor is in, take an in-place copy of the model
@@ -404,8 +405,13 @@ can't make it), costs 0.7–1.4 GB of managed heap per run, made that replay 3�
 and can't be written to disk (§8.2). The room-save-plus-current-room design reaches every decision for about 1 MB of
 saves and at most about 150 MB of copies.
 
-Engine-side work that would widen E coverage, in order of payoff for the user's own runs: the treasure-room load
-failure (§8.5), co-op runs, then the act Ancient floors (no map move, so no save).
+Engine-side work that would widen E coverage, in order of payoff for the user's own runs: co-op runs, then a save at
+each act's Ancient floor. The game itself saves there (`EnterMapPointInternal` calls `SaveRun` before entering any map
+point, the Ancient included; confirmed in code). Only `cairn-sim seek --all` writes none, because it saves on map-move
+records.
+
+Runs the engine can't model (unsupported mods) keep the non-sim path: S, then G for every room the replay enters,
+and M for the current room. Reaching a room not yet played means a fast replay forward from the last G.
 
 ---
 
@@ -527,15 +533,28 @@ not to answer every step.
 
 Of the 135 room saves:
 - **128 replayed their room with every state checksum equal.** That includes all three floor-48 bosses.
-- **1 checksum difference:** 0VSKKWZQY9D2 floor 36, record #1298, leaving the RELIC_TRADER event. This is the
-  event-room-exit kind of difference from the earlier sweep.
+- **1 checksum difference:** 0VSKKWZQY9D2 floor 36, record #1298, leaving the RELIC_TRADER event.
 - **6 loads refused:** the treasure rooms of floors 26 and 41, on all three tapes, with "Attempted to start new relic
-  picking session while one was already occurring!".
-  - Inferred: the engine's save for an act 2 or act 3 treasure room carries a relic pick in progress.
-  - Worse, the failed load left that session behind. The next fresh run in the same game (ER0ZY92QYFGU and
-    LHDBKP9JATAT from their start) got stuck at `RunStart` with the TreasureRoomRelics counter one ahead.
-  - In a run with no failed load, the same full tapes were clean.
-  - So the reload path must reset `TreasureRoomRelicSynchronizer`, and the engine's treasure-room save needs a fix.
+  picking session while one was already occurring!". The next fresh run in the same game (ER0ZY92QYFGU and
+  LHDBKP9JATAT from their start) then got stuck at `RunStart` with the TreasureRoomRelics counter one ahead.
+
+**All seven are artifacts of the measurement harness, not of the saves.**
+- **Confirmed (run):** loaded in a fresh game with no previous replay, the floor-26, floor-36 and floor-41 saves of
+  0VSKKWZQY9D2 replayed to the end of the run with every check clean (env `undo-recheck`). A second pass of the whole
+  set refused only 5 loads (LHDBKP9JATAT floor 26 was clean that time), and both full tapes after a refusal were clean.
+- **Confirmed (code):** `TreasureRoom.EnterInternal` awaits asset preloads, then calls
+  `RunManager.Instance.TreasureRoomRelicSynchronizer.BeginRelicPicking()`, which throws if a session is open.
+  `RunManager.InitializeShared` builds a new `TreasureRoomRelicSynchronizer` and `EventSynchronizer` for every run
+  set-up. `BeginRelicPicking` rolls the TreasureRoomRelics RNG.
+- **Confirmed (log):** each refused room is the room entry where the replay of the room before it stopped
+  (`--cairn-measure-undo-room`). Before the floor-36 difference the game logged "Beginning new event
+  EVENT.RELIC_TRADER (24595133), but event EVENT.RELIC_TRADER (8840840) ... is not yet finished!".
+- **Inferred:** the stop returned to the menu while that room entry's async continuation was still pending. It then ran
+  against the *next* run's freshly built synchronizer: it opened a relic session (or an event) there and rolled its RNG.
+  So the load that followed saw a session already open, or a second event. Act 2/3 treasure rooms are hit because the
+  act's treasure assets are not cached yet, so the preload yields. Whether a step-back hits this depends on timing.
+- **So:** E saves were clean for all 135 rooms tested. The reload path (§6 step 1) must not tear down a run while a
+  room entry is in flight: wait for `RunManager` to finish changing rooms, or drain the action queue, before loading.
 
 ### 8.6 What is not measured yet
 

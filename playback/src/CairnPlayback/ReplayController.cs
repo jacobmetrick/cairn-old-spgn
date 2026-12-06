@@ -97,6 +97,11 @@ internal sealed class ReplayController
 
     public event Action? Changed;
 
+    /// <summary>The option "Show attention" (spgn-spec E17).</summary>
+    internal AttentionShow Attention { get; } = new();
+    internal void NotifyChanged() => Changed?.Invoke();
+    internal bool IsStopped => _stopped;
+
     // ---------------------------------------------------------------- lifecycle
 
     /// <param name="viewSlot">Co-op tapes: the slot of the player whose view to show (default: the recording player).</param>
@@ -315,6 +320,9 @@ internal sealed class ReplayController
     /// </summary>
     public bool TakeOverPending { get; private set; }
 
+    /// <summary>True once the replay handed the run to the player: the game's run timer runs on its own from then on.</summary>
+    internal bool HasHandedOff { get; private set; }
+
     /// <summary>Single player: pauses the replay and lets the player's next move take the run over.</summary>
     public void TakeOver()
     {
@@ -350,9 +358,11 @@ internal sealed class ReplayController
         if (!TakeOverPending || _stopped) return;
         TakeOverPending = false;
         int last = LastPerformedRecordIndex;
+        HasHandedOff = true;
         Stop($"you took over ({move}); the run is yours (it is not saved)");
         // The run is the player's now: the replay controls go.
         ReplayOverlay.Hide();
+        HandOffRunTime.Apply(Tape, last, Log.Line);
         PlaybackStatus.RaiseHandedOff(TapePath, last, "the player took over");
     }
 
@@ -685,6 +695,7 @@ internal sealed class ReplayController
             {
                 if (!await GateAsync()) break;
             }
+            if (!_preExecuted.Contains(step.Record.Index)) await Attention.ShowBeforeAsync(this, step.Record.Index);
             Waiting = null;
             bool ok;
             try
@@ -718,11 +729,21 @@ internal sealed class ReplayController
             }
             Cursor++;
             Changed?.Invoke();
+            if (CheckMode && TimerProbe.Enabled) await TimerProbe.AfterStepAsync(this);
+            // --cairn-check-takeover: Take over headless, through the same path as the button and the player's move.
+            if (CheckMode && CanTakeOver && BulkCheck.TakeOverAfter is int after && LastPerformedRecordIndex >= after)
+            {
+                HandedOffInCheck = true;
+                TakeOver();
+                HandOffToPlayer("a check's --cairn-check-takeover");
+                break;
+            }
         }
         if (!_stopped)
         {
             EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
             Finished = true;
+            if (AttentionShow.Enabled) Log.Line($"attention: {Attention.EntriesShown} entries shown, {Attention.ViewsOpened} views opened");
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
             // An in-progress tape ends at the room the run would resume from; what was recorded after it is undone
             // by a resume, so it was skipped.
@@ -750,6 +771,8 @@ internal sealed class ReplayController
             {
                 HandedOffInCheck = CheckMode;
                 if (!CheckMode) ReplayOverlay.Hide();
+                HasHandedOff = true;
+                HandOffRunTime.Apply(Tape, LastPerformedRecordIndex, Log.Line);
                 PlaybackStatus.RaiseHandedOff(TapePath, LastPerformedRecordIndex, "the in-progress tape ended at its resume point");
             }
             ReportToCheck();
@@ -819,6 +842,9 @@ internal sealed class ReplayController
                 return await ExpectedAsync(step);
             case StepRole.Choice:
                 return await ChoiceAsync(step);
+            case StepRole.Input when step.Record is ModChoiceRecord modChoice:
+                // E13 part E: the screen this answers is waiting, so NoScreenWaitingAsync must not run first.
+                return await ModChoiceReplay.AnswerAsync(this, step, modChoice);
             case StepRole.Input:
                 if (_preExecuted.Contains(step.Record.Index)) return await ConfirmPreExecutedAsync(step);
                 if (!await NoScreenWaitingAsync(step)) return false;

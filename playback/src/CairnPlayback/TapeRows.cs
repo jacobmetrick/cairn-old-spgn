@@ -11,8 +11,8 @@ namespace CairnPlayback;
 
 /// <summary>
 /// A tape as one JSON row per record, payloads decoded with the game's own reader: the rows Spire Mentor's tape
-/// driver (cairn-sim) reads. mentor-accuracy's tape-convert links this file, so the mod and the offline converter
-/// write the same rows.
+/// driver (cairn-sim) reads. This is the only copy: mentor-accuracy's tape-convert compiles this file, so the mod's
+/// seek by simulation and the offline test harness write the same rows. Fix rows here, never in tape-convert.
 /// Player net IDs are never written: in co-op they can be Steam IDs. Owners become player indexes, in first-seen
 /// order.
 /// </summary>
@@ -47,13 +47,32 @@ public static class TapeRows
             ["records"] = t.Records.Count,
             ["has_net_ids"] = t.NetIds != null,
             ["recorder"] = h.Raw.Has(2) ? h.Raw.String(2) : null,
+            ["modifier_props"] = ModifierModelIds(rp),
         };
+    }
+
+    /// <summary>
+    /// The modifiers' saved model-ID settings (E10), same order as "modifiers", e.g. Character Cards'
+    /// <c>{"model_ids": {"CharacterModel": "CHARACTER.REGENT"}}</c>; null where a modifier has none, and null for the
+    /// whole list when no modifier has any. Spire Mentor's engine needs Character Cards' character from here on a
+    /// custom run (a daily's it rolls itself).
+    /// </summary>
+    static List<Dictionary<string, object?>?>? ModifierModelIds(RunParams rp)
+    {
+        if (rp.ModifierProps.All(p => p is null || p.ModelIds.Count == 0)) return null;
+        return rp.ModifierProps
+            .Select(p => p is null || p.ModelIds.Count == 0
+                ? null
+                : new Dictionary<string, object?> { ["model_ids"] = p.ModelIds })
+            .ToList();
     }
 
     /// <summary>
     /// Writes the header row and one row per record, each a JSON object on its own line.
     /// <paramref name="combatStates"/> decodes the combat state of checksum records (slow, and the driver doesn't read
     /// it); <paramref name="rawStates"/> adds their bytes and the game's text dump.
+    /// A state read with another build's layout can ask for gigabytes (a list length read from the wrong bits): the first
+    /// failed allocation ends the tape with <see cref="OutOfMemoryException"/> rather than writing rows past it.
     /// </summary>
     public static void Write(SpgnTape tape, string fileName, TextWriter w, bool combatStates = true, bool rawStates = false)
     {
@@ -113,6 +132,7 @@ public static class TapeRows
                     if (r.GetType().GetProperty("Owner")?.GetValue(r) is ulong o) row["owner"] = Owner(o);
                     break;
             }
+            if (row.GetValueOrDefault("error") is string e && e.Contains(nameof(OutOfMemoryException))) throw new OutOfMemoryException();
             w.WriteLine(JsonSerializer.Serialize(row, Json));
         }
     }
@@ -169,6 +189,7 @@ public static class TapeRows
         }
         catch (Exception ex)
         {
+            if ((ex.InnerException ?? ex) is OutOfMemoryException oom) throw oom; // ends this tape: see Write
             error = (ex.InnerException ?? ex).Message;
             return null;
         }

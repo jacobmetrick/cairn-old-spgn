@@ -1,5 +1,7 @@
 # The Workshop's 25 most-subscribed mods under E13
 
+The 100 most-subscribed, against E13 as built, are in [`workshop-top-100.md`](workshop-top-100.md) (2026-12-05).
+
 Companion to [`mod-declared-data.md`](mod-declared-data.md). Read 2026-12-03, from the Slay the Spire 2 Workshop sorted
 by total unique subscribers (6,292 items in the list). Workshop pages and Steam's public file-details API for the
 descriptions; the public source for the content mods where one exists. Workshop pages are the authors' own words, not

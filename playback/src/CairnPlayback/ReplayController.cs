@@ -743,11 +743,17 @@ internal sealed class ReplayController
             {
                 _jumpToRecord = null;
                 int to = -1;
-                for (int k = Cursor; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == jumpTo) { to = k; break; }
-                if (to >= 0)
+                for (int k = 0; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == jumpTo) { to = k; break; }
+                if (to >= Cursor)
                 {
                     int skipped = _checksums?.SkipBefore(jumpTo) ?? 0;
                     Log.Line($"Combat load: steps {Cursor}..{to - 1} jumped over ({skipped} recorded checksums not expected)");
+                    Cursor = to;
+                }
+                else if (to >= 0)
+                {
+                    int again = _checksums?.RewindTo(jumpTo) ?? 0;
+                    Log.Line($"Combat load: back to step {to} from {Cursor} ({again} recorded checksums expected again)");
                     Cursor = to;
                 }
                 else Log.Line($"Combat load: no step for record #{jumpTo}; replay goes on from the load");

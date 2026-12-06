@@ -23,7 +23,7 @@ using MegaCrit.Sts2.Core.Saves;
 namespace CairnPlayback;
 
 /// <summary>
-/// Rewind prototype, stage 2 (docs/UNDO-VIA-SIMULATOR.md Â§8.8â€“8.9), off by default: writes Spire Mentor's engine
+/// Rewind prototype, stage 2 (docs/UNDO-VIA-SIMULATOR.md §8.8–8.9), off by default: writes Spire Mentor's engine
 /// state for a combat decision (<c>cairn_sim_call("combat_states")</c>, one row) into the live single-player combat.
 /// The game must be idle in the same fight (its player's turn, nothing executing). Existing <see cref="CardModel"/>s
 /// are moved between piles by their combat card number; cards the fight made since are created and numbered as the
@@ -49,6 +49,9 @@ internal static class CombatLoader
 
     private static Dictionary<string, AbstractModel>? _byKey;
     [ThreadStatic] private static JsonObject? PowerUids;
+    [ThreadStatic] private static JsonObject? LoadInfo;
+    /// <summary>The engine's power uids at the decision the game is at now (<c>liveRow</c>), if given.</summary>
+    [ThreadStatic] private static JsonObject? LivePowerUids;
 
     /// <summary>Upper-case letters and digits only: the engine's and the game's spellings of one name meet here.</summary>
     public static string Norm(string? s) => Regex.Replace((s ?? "").ToUpperInvariant(), "[^A-Z0-9]", "");
@@ -71,7 +74,7 @@ internal static class CombatLoader
                 if (cat == "POTION" && entry.EndsWith("_POTION")) _byKey.TryAdd(Key(cat, entry[..^7]), m);
                 if (cat == "ORB" && entry.EndsWith("_ORB")) _byKey.TryAdd(Key(cat, entry[..^4]), m);
             }
-            // Naming differences seen in stage 1 (Â§8.8).
+            // Naming differences seen in stage 1 (§8.8).
             if (_byKey.TryGetValue(Key("POWER", "EXTRA_TURN"), out var extra)) _byKey.TryAdd(Key("POWER", "AMBERGRIS"), extra);
         }
         if (_byKey.TryGetValue(Key(category, engineName), out var hit)) return hit;
@@ -80,7 +83,7 @@ internal static class CombatLoader
         return engineName.EndsWith(suffix) && _byKey.TryGetValue(Key(category, engineName[..^suffix.Length]), out hit) ? hit : null;
     }
 
-    /// <summary>(game monster id, engine move) to the game's move state id, from stage 1's pairs (Â§8.8).</summary>
+    /// <summary>(game monster id, engine move) to the game's move state id, from stage 1's pairs (§8.8).</summary>
     public sealed class MoveTable
     {
         private readonly Dictionary<(string, string), string> _map = new();
@@ -109,10 +112,13 @@ internal static class CombatLoader
         public readonly List<string> Gaps = new();
         public double Ms;
         public List<CardModel> HandBefore = new();
+        /// <summary>Monsters the loader created (spawned after the live decision); the screen gets their nodes.</summary>
+        public readonly List<Creature> Spawned = new();
     }
 
     /// <summary>Writes <paramref name="row"/> (<c>{s, state, load}</c>) into the live combat.</summary>
-    public static Result Load(JsonObject row, Spgn.RunCounters countersFrom, Spgn.RunCounters countersTo, MoveTable moves)
+    public static Result Load(JsonObject row, Spgn.RunCounters countersFrom, Spgn.RunCounters countersTo, MoveTable moves,
+        IReadOnlyList<uint>? choiceIdsAtTarget = null, JsonObject? liveRow = null, Logged? logged = null)
     {
         var res = new Result();
         long t0 = Stopwatch.GetTimestamp();
@@ -124,15 +130,54 @@ internal static class CombatLoader
         var load = row["load"] as JsonObject ?? throw new InvalidDataException("row has no load (engine older than b5c49f7a?)");
         res.HandBefore = pcs.Hand.Cards.ToList();
         PowerUids = load["power_uids"] as JsonObject;
+        LoadInfo = load;
+        LivePowerUids = liveRow?["load"]?["power_uids"] as JsonObject;
 
         LoadCards(state, load, player, cs, res.Gaps);
         LoadPlayer(state, player, pcs, cs, res.Gaps);
-        LoadMonsters(state, cs, moves, res.Gaps);
+        LoadMonsters(state, cs, moves, res);
         LoadRngs(load, run, player);
-        AdvanceIds(countersFrom, countersTo, res.Gaps);
+        if (logged != null) SetLogged(logged, res.Gaps);
+        else AdvanceIds(countersFrom, countersTo, choiceIdsAtTarget, res.Gaps);
         try { pcs.RecalculateCardValues(); } catch (Exception ex) { res.Gaps.Add("recalc:" + ex.GetType().Name); }
         res.Ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         return res;
+    }
+
+    /// <summary>
+    /// What a rewind logs as the run passes each combat decision: the length of the fight's history (it only grows
+    /// within a fight, so the history at an earlier decision is a prefix of the live one) and the run's ID counters.
+    /// </summary>
+    public sealed record Logged(int HistoryCount, List<uint> ChoiceIds, List<int> RewardIds, uint? ActionId, uint? HookId);
+
+    private static readonly FieldInfo? HistoryEntriesField =
+        typeof(MegaCrit.Sts2.Core.Combat.History.CombatHistory).GetField("_entries", Any);
+    private static readonly FieldInfo? HistoryChangedField =
+        typeof(MegaCrit.Sts2.Core.Combat.History.CombatHistory).GetField("Changed", Any);
+
+    public static Logged Snapshot()
+    {
+        var rm = RunManager.Instance;
+        int history = (HistoryEntriesField?.GetValue(CombatManager.Instance.History) as IList)?.Count ?? -1;
+        return new Logged(history, rm.PlayerChoiceSynchronizer.ChoiceIds.ToList(), rm.RewardsSetSynchronizer.GetNextRewardIds().ToList(),
+            NextActionIdField?.GetValue(rm.ActionQueueSet) as uint?, NextHookIdField?.GetValue(rm.ActionQueueSynchronizer) as uint?);
+    }
+
+    /// <summary>A rewind to a decision the run passed: the history cut back to its length there, the counters as logged.</summary>
+    private static void SetLogged(Logged l, List<string> gaps)
+    {
+        var rm = RunManager.Instance;
+        var history = CombatManager.Instance.History;
+        if (HistoryEntriesField?.GetValue(history) is IList entries && l.HistoryCount >= 0 && l.HistoryCount <= entries.Count)
+        {
+            while (entries.Count > l.HistoryCount) entries.RemoveAt(entries.Count - 1);
+            (HistoryChangedField?.GetValue(history) as Action)?.Invoke();
+        }
+        else gaps.Add("history");
+        rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(l.ChoiceIds.ToList());
+        rm.RewardsSetSynchronizer.FastForwardRewardIds(l.RewardIds.ToList());
+        if (l.ActionId is uint a) rm.ActionQueueSet.FastForwardNextActionId(a); else gaps.Add("action-id");
+        if (l.HookId is uint h) rm.ActionQueueSynchronizer.FastForwardHookId(h); else gaps.Add("hook-id");
     }
 
     private static readonly FieldInfo? NextActionIdField =
@@ -144,8 +189,12 @@ internal static class CombatLoader
     /// The run's ID counters (choice, reward set, action, hook) moved on by what the tape counts between the live
     /// decision and the target. <see cref="Spgn.RunCounters.Before"/> counts from the tape's last resume, while a
     /// replay that went through a resume counts from the run's start, so only the difference is used.
+    /// Choice IDs logged when the game was last at the target (<paramref name="choiceIdsAtTarget"/>, a rewind to a
+    /// decision the run has passed) are set as they were: the tape can't tell which card play reserved a choice the
+    /// game settled by itself (§8.9), so the difference can be one short inside such a fight.
     /// </summary>
-    private static void AdvanceIds(Spgn.RunCounters from, Spgn.RunCounters to, List<string> gaps)
+    private static void AdvanceIds(Spgn.RunCounters from, Spgn.RunCounters to, IReadOnlyList<uint>? choiceIdsAtTarget,
+        List<string> gaps)
     {
         var rm = RunManager.Instance;
         long dChoice = (long)(to.NextChoiceIds.Values.DefaultIfEmpty(0u).Max()) - from.NextChoiceIds.Values.DefaultIfEmpty(0u).Max();
@@ -153,7 +202,9 @@ internal static class CombatLoader
         long dAction = (long)to.NextActionId - from.NextActionId;
         long dHook = (long)to.NextHookId - from.NextHookId;
         if (dChoice < 0 || dReward < 0 || dAction < 0 || dHook < 0) { gaps.Add("ids-resume-between"); return; }
-        if (dChoice > 0)
+        if (choiceIdsAtTarget is { Count: > 0 })
+            rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(choiceIdsAtTarget.ToList());
+        else if (dChoice > 0)
         {
             var ids = rm.PlayerChoiceSynchronizer.ChoiceIds.ToList();
             if (ids.Count == 0) ids.Add(0);
@@ -337,13 +388,15 @@ internal static class CombatLoader
         if (state["player"] is not JsonObject p) { gaps.Add("player"); return; }
         var cr = player.Creature;
         SetHpBlock(cr, I(p["hp"]), I(p["max_hp"]), I(p["block"]));
-        SetPowers(cr, p["powers"] as JsonArray, PowerUids?["player"] as JsonArray, gaps);
+        SetPowers(cr, p["powers"] as JsonArray, PowerUids?["player"] as JsonArray, LivePowerUids?["player"] as JsonArray, gaps);
         pcs.Energy = I(p["energy"]);
         StarsField?.SetValue(pcs, I(p["stars"]));
         if (GoldProp?.GetSetMethod(true) != null) GoldProp.SetValue(player, I(p["gold"]));
         int round = I(state["round"], 1);
         cs.RoundNumber = round;
-        TurnNumberProp?.SetValue(pcs, round);
+        // The game counts an extra turn (one the player takes again before the enemies) as a turn; the engine's round
+        // doesn't, and exports how many it gave (<c>extra_turns</c>).
+        TurnNumberProp?.SetValue(pcs, round + I(LoadInfo?["extra_turns"]));
         // Potions: drop the ones the engine no longer has; add the ones it gained.
         var want = (p["potions"] as JsonArray)?.Select(x => Norm(S(x))).ToList() ?? new List<string>();
         var left = new List<string>(want);
@@ -371,9 +424,10 @@ internal static class CombatLoader
     {
         var q = pcs.OrbQueue;
         if (OrbsField?.GetValue(q) is not IList list) { if (orbs?.Count > 0) gaps.Add("orbs"); return; }
-        var want = orbs?.OfType<JsonObject>().Select(o => S(o["type"]) ?? "").ToList() ?? new List<string>();
+        var rows = orbs?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
+        var want = rows.Select(o => S(o["type"]) ?? "").ToList();
         var have = q.Orbs.ToList();
-        if (have.Select(o => Norm(o.Id.Entry)).SequenceEqual(want.Select(w => Norm(w) + "ORB"))) return;
+        if (have.Select(o => Norm(o.Id.Entry)).SequenceEqual(want.Select(w => Norm(w) + "ORB"))) { SetOrbValues(have, rows, gaps); return; }
         var pool = new List<OrbModel>(have);
         var next = new List<OrbModel>();
         foreach (string w in want)
@@ -387,6 +441,36 @@ internal static class CombatLoader
         }
         list.Clear();
         foreach (var o in next) list.Add(o);
+        SetOrbValues(next, rows, gaps);
+    }
+
+    /// <summary>
+    /// An orb whose value changes as it works keeps that in a private backing field (<c>_passiveVal</c>,
+    /// <c>_evokeVal</c>) under the modified value the game shows: move the field by the difference to the engine's.
+    /// </summary>
+    private static void SetOrbValues(List<OrbModel> live, List<JsonObject> rows, List<string> gaps)
+    {
+        for (int i = 0; i < live.Count && i < rows.Count; i++)
+        {
+            var o = live[i];
+            Fit(o, "_passiveVal", () => o.PassiveVal, rows[i]["passive"]);
+            Fit(o, "_evokeVal", () => o.EvokeVal, rows[i]["evoke"]);
+        }
+
+        void Fit(OrbModel o, string field, Func<decimal> shown, JsonNode? engine)
+        {
+            if (engine == null) return;
+            decimal want = I(engine);
+            decimal now;
+            try { now = shown(); } catch { return; }
+            if (now == want) return;
+            var f = o.GetType().GetField(field, Any);
+            if (f?.FieldType != typeof(decimal)) return;
+            decimal before = (decimal)f.GetValue(o)!;
+            f.SetValue(o, Math.Max(0m, before + (want - now)));
+            try { if (shown() != want) { f.SetValue(o, before); gaps.Add($"orb-value:{o.Id.Entry}{field}"); } }
+            catch { f.SetValue(o, before); }
+        }
     }
 
     private static readonly FieldInfo? ArrowsField = typeof(PlayerCombatState).GetField("_arrows", Any);
@@ -414,6 +498,13 @@ internal static class CombatLoader
     /// The engine's relic counter as the game's saved property, and the modulo the game applies on each increment.
     /// Taken from Spire Mentor's cairn-sim (<c>save.rs</c> <c>relic_prop</c>, jacobmetrick/spire-mentor fork, MIT).
     /// </summary>
+    /// <summary>The engine's counter → a saved bool (nonzero = true), also from cairn-sim <c>save.rs</c>.</summary>
+    private static readonly Dictionary<string, string> RelicBools = new()
+    {
+        ["LIZARD_TAIL"] = "WasUsed", ["MAW_BANK"] = "HasItemBeenBought", ["LAVA_ROCK"] = "HasTriggered",
+        ["SILKEN_TRESS"] = "IsUsed",
+    };
+
     private static readonly Dictionary<string, (string Prop, int? Mod)> RelicProps = new()
     {
         ["HAPPY_FLOWER"] = ("TurnsSeen", 3), ["FAKE_HAPPY_FLOWER"] = ("TurnsSeen", 5),
@@ -432,6 +523,15 @@ internal static class CombatLoader
             byKey[Norm(S(r["id"]))] = I(r["counter"]);
         foreach (var relic in player.Relics)
         {
+            if (RelicBools.TryGetValue(relic.Id.Entry, out string? bp))
+            {
+                byKey.TryGetValue(Norm(relic.Id.Entry), out int c);
+                var bi = relic.GetType().GetProperty(bp, Any);
+                if (bi == null || bi.PropertyType != typeof(bool) || bi.GetSetMethod(true) == null) { gaps.Add("relic-prop:" + relic.Id.Entry); continue; }
+                try { if ((bool)bi.GetValue(relic)! != (c != 0)) bi.SetValue(relic, c != 0); }
+                catch (Exception) { gaps.Add("relic:" + relic.Id.Entry); }
+                continue;
+            }
             if (!RelicProps.TryGetValue(relic.Id.Entry, out var rp)) continue;
             byKey.TryGetValue(Norm(relic.Id.Entry), out int counter);
             if (rp.Mod is int mod) counter = ((counter % mod) + mod) % mod;
@@ -450,7 +550,7 @@ internal static class CombatLoader
         if (cr.Block != block) BlockProp?.SetValue(cr, block);
     }
 
-    private static void SetPowers(Creature cr, JsonArray? powers, JsonArray? uids, List<string> gaps)
+    private static void SetPowers(Creature cr, JsonArray? powers, JsonArray? uids, JsonArray? liveUids, List<string> gaps)
     {
         var want = new List<(PowerModel Canon, int Amount, int Uid)>();
         int i = 0;
@@ -465,9 +565,14 @@ internal static class CombatLoader
         }
         if (uids == null || uids.Count != (powers?.Count ?? 0)) gaps.Add("power-uids");
         // The game lists a creature's powers in the order they were applied; the engine hands out power uids in
-        // that order.
-        want = want.OrderBy(w => w.Uid).ToList();
+        // that order. A power the creature has had since the live decision (the same uid there) keeps the game's own
+        // place, which the engine's uids can't always tell apart (powers applied together at the fight's start); those
+        // all come before the ones applied since.
         var have = cr.Powers.ToList();
+        var since = new HashSet<int>((liveUids ?? new JsonArray()).Select(u => I(u)));
+        int LivePlace((PowerModel Canon, int Amount, int Uid) w) =>
+            since.Contains(w.Uid) && have.FindIndex(h => h.Id == w.Canon.Id) is int k and >= 0 ? k : int.MaxValue;
+        want = want.OrderBy(LivePlace).ThenBy(w => w.Uid).ToList();
         var order = new List<PowerModel>();
         var kept = new HashSet<PowerModel>(ReferenceEqualityComparer.Instance);
         foreach (var (canon, amount, _) in want)
@@ -495,8 +600,10 @@ internal static class CombatLoader
         }
     }
 
-    private static void LoadMonsters(JsonObject state, CombatState cs, MoveTable moves, List<string> gaps)
+    private static void LoadMonsters(JsonObject state, CombatState cs, MoveTable moves, Result res)
     {
+        var gaps = res.Gaps;
+        var paired = new HashSet<int>();
         var enc = (state["encounter"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
         var game = cs.Enemies.ToList();
         // Pair each game monster with the engine's next one of the same kind, in order.
@@ -506,6 +613,7 @@ internal static class CombatLoader
             string mid = Norm(cr.Monster?.Id.Entry);
             while (e < enc.Count && Norm(S(enc[e]["kind"])) != mid) e++;
             if (e >= enc.Count) { gaps.Add("monster-unpaired:" + cr.Monster?.Id.Entry); continue; }
+            paired.Add(e);
             var m = enc[e++];
             if (B(m["removed_after_death"]))
             {
@@ -513,8 +621,28 @@ internal static class CombatLoader
                 continue;
             }
             SetHpBlock(cr, I(m["hp"]), I(m["max_hp"]), I(m["block"]));
-            SetPowers(cr, m["powers"] as JsonArray, PowerUids?[I(m["uid"]).ToString()] as JsonArray, gaps);
+            SetPowers(cr, m["powers"] as JsonArray, PowerUids?[I(m["uid"]).ToString()] as JsonArray,
+                LivePowerUids?[I(m["uid"]).ToString()] as JsonArray, gaps);
             SetMove(cr, m, moves, gaps);
+        }
+        // The engine's monsters with no game creature: spawned after the live decision. Create them as the game's
+        // spawn does (CombatState.CreateCreature, then into the combat), without its hooks: their state is set below.
+        for (int k = 0; k < enc.Count; k++)
+        {
+            var m = enc[k];
+            if (paired.Contains(k) || B(m["removed_after_death"]) || B(m["is_dead"])) continue;
+            if (Canonical("MONSTER", S(m["kind"]) ?? "") is not MonsterModel canon) { gaps.Add("monster-unknown:" + S(m["kind"])); continue; }
+            try
+            {
+                var cr = cs.CreateCreature(canon.ToMutable(), CombatSide.Enemy, null);
+                cs.AddCreature(cr);
+                CombatManager.Instance.AddCreature(cr);
+                res.Spawned.Add(cr);
+                SetHpBlock(cr, I(m["hp"]), I(m["max_hp"]), I(m["block"]));
+                SetPowers(cr, m["powers"] as JsonArray, PowerUids?[I(m["uid"]).ToString()] as JsonArray, null, gaps);
+                SetMove(cr, m, moves, gaps);
+            }
+            catch (Exception ex) { gaps.Add($"monster-spawn:{S(m["kind"])}:{ex.GetType().Name}"); }
         }
         int alive = enc.Count(m => !B(m["removed_after_death"]));
         if (alive != cs.Enemies.Count) gaps.Add("monster-count");
@@ -602,6 +730,9 @@ internal static class CombatLoader
         var room = NCombatRoom.Instance;
         var hand = NPlayerHand.Instance;
         if (room == null || hand == null) { fails.Add("no combat room node"); return fails; }
+        foreach (var cr in loaded.Spawned)
+            try { room.AddCreature(cr); }
+            catch (Exception ex) { fails.Add("spawn-node:" + ex.GetType().Name); }
         var now = pcs.Hand.Cards.ToList();
         foreach (var card in loaded.HandBefore.Where(c => !now.Contains(c)))
         {

@@ -201,15 +201,15 @@ aux = {
   ? 5 => int,                   ; index
   ? 6 => any,                   ; data 2
   ? 7 => int,                   ; gold
-  ? 8 => uint32,                ; cairn: game action ID (hook_action, action_resumed)
+  ? 8 => uint32,                ; cairn: game action ID (hook_action, action_resumed, action_cancelled)
   ? 9 => uint32,                ; cairn: hook ID (hook_action)
-  ? 10 => tstr,                 ; cairn: GameActionType name (hook_action)
+  ? 10 => tstr,                 ; cairn: GameActionType name (hook_action, action_cancelled)
   record-timing,                ; cairn (E12)
   * int => any
 }
 aux-type = "event_option" / "rest_option" / "treasure_relic" / "card_select" / "shop_purchase"
          / "reward_obtained" / "reward_skipped" / "crystal_sphere_board" / "crystal_sphere_click"
-         / "hook_action" / "action_resumed" / tstr     ; action_resumed: cairn
+         / "hook_action" / "action_resumed" / "action_cancelled" / tstr   ; action_resumed, action_cancelled: cairn
 
 fault = { 0 => 6, 1 => anchor, 2 => tstr, record-timing, * int => any }
 

@@ -11,8 +11,8 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
+| Producer version | `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -52,6 +52,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E14 | kind **15**, preamble and session key **32**, header key **132** | record, preamble, Session, header | dev console commands, the full-console setting, the run's debug flag, a summary of console use | skips the commands (unknown kind): a replay diverges at a run-changing one and the run looks clean |
 | E16 | key **9** | run params | the run's start time (the game's `start_time`, which names its run-history file) | ignores it; finds the run-history file by seed and other run params, which can be ambiguous |
 | E17 | keys **33**, **34** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
+| E18 | aux **`action_cancelled`** | Aux | an action the game gave an ID and cancelled before it ran | ignores it; a replayer's action IDs run low after the cancellation |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -1070,6 +1071,44 @@ Hovers are the largest part; the recorder's `min_hover_ms` trades them for space
 ### Without it
 
 A reader ignores keys 33 and 34 (unknown keys, core 9.2) and reads every record as before.
+
+## E18. Aux `action_cancelled`
+
+**What.** New aux type `action_cancelled`: an action the game enqueued, and so gave an action ID, that it cancelled
+before the action ran. Cairn Recorder 0.5.4. **[source]**, **[tests]**; **not yet seen in a played run.**
+
+| Key | Type | Content |
+|---|---|---|
+| 3 | uint | The action's owner net ID (`GameAction.OwnerId`). |
+| 4 | text | The action's class name, e.g. `PlayCardAction`. For diagnosis only. |
+| 8 | uint | The action's game action ID (`GameAction.Id`), as in E4 and E5. |
+| 10 | text | The action's `GameActionType` name, as on `hook_action` (E5). |
+
+Written when the game cancels the action (`GameAction.BeforeCancelled`), only for an action that never started: an
+action cancelled while it waits on a choice already ran, and its ID is on its Action or `hook_action` record.
+
+**Why.** The game hands out the next action ID (`ActionQueueSet.GetAndIncrementActionId`) as it enqueues an action,
+before it decides whether to cancel it, and it cancels queued actions later as well (confirmed in the decompiled
+v0.111.0, v0.113.1 and v0.114.0 code, `ActionQueueSet`):
+
+- at enqueue: a card play while a choice cancels card plays, a player's combat action after the end of their turn, a
+  combat action after the combat's end;
+- later: `CombatEnded` (every queued combat action), `StartCancellingAllPlayerDrivenCombatActions` (end of turn),
+  `PauseActionForPlayerChoice` with `CancelPlayCardActions`, `CancelNonExecutingActionsForPlayer`.
+
+A cancelled action never runs, so no Action or `hook_action` record holds its ID, yet the ID is gone, and every
+state checksum holds the action ID counter (`NetFullCombatState.lastExecutedActionId`). A replayer that issues each
+recorded action once the game is idle cancels none of these, so without this record its action IDs run low from the
+cancellation on, and every later checksum differs (Spirebird tape LND1ENVLW35P, v0.111.0: 57 checksums at floor 46
+differ only in that field, 816 recorded and 814 replayed, after a fight that ended on a quick chain of card plays).
+
+**Reading.** A replayer SHOULD classify `action_cancelled` as information, and SHOULD make its game skip the action ID
+when the game would next hand it out. Action IDs start again at 0 after a resume (Session record), so an ID counts only
+in its own session. A reader counting the action IDs a save does not hold counts this one too.
+
+**Without it.** A reader ignores the unknown aux type (core 9.2). Older Cairn tapes have no such record: on them an ID
+that no Action, `hook_action` or resume accounts for is a cancelled action's, but where it fell is not known.
+
 ---
 
 ## Differences in values (no new numbers)
@@ -1141,3 +1180,7 @@ E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on C
   each step: the recording player's pile and deck views open as the game's own screens for their recorded time scaled
   by the replay speed (at most 3 s) and close before the step; the rest are panel and log lines. Checked headless on
   two v0.114 tapes with injected keys (6 of 6 replays clean); not yet on a played tape.
+- **Cancelled actions, E18** (0.9.73, `CancelledActionIdsTests`): `action_cancelled` is information. While a replay
+  runs, the game's action ID counter skips each ID the tape's current session names (`CancelledActionIds`, a prefix on
+  `ActionQueueSet.EnqueueWithoutSynchronizing` and `ResumeActionWithoutSynchronizing`, the two callers of
+  `GetAndIncrementActionId`); a resume switches to the next session's IDs. Not yet checked on a played tape.

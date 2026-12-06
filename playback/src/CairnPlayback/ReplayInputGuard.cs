@@ -87,7 +87,7 @@ internal static class ReplayInputGuard
     [HarmonyPrefix]
     public static bool BeforeEndTurn() => !Refuse("end the turn");
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     // v0.111: the map screen queues the vote itself; the replay queues its own (GameBuild.VoteForMapCoord), so this
     // path is only the player's.
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen), nameof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.OnMapPointSelectedLocally))]
@@ -140,7 +140,7 @@ internal static class ReplayInputGuard
         return false;
     }
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     // v0.111: a shop slot's click buys through MerchantEntry.OnTryPurchaseWrapper, which the replay (GameBuild.PurchaseLocal)
     // and Lord's Parasol call too; the slot's own handler is only the player's.
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.Shops.NMerchantSlot), "OnSelected")]

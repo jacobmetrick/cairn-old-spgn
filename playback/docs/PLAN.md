@@ -230,6 +230,35 @@ v0.111.0 Spirebird, 20 tapes (3 more refused for their modifiers): 20,227 compar
 All 20 replay to the end. Not checked: v0.113.1 tapes (no Playback build for that game).
 A creature's combat ID in a checksum's description (`#C279`) is now ignored when matching records, like object hashes.
 
+**0.9.57: the two checksum differences left after 0.9.55.** Each was found from the replay's own state dump (a Spirebird
+repro tape of the replay, decoded with tape-convert `TAPE_CONVERT_RAW=1`) and by searching the field value that gives the
+recorded XxHash32.
+
+- **9LJM56441HVB #2073 (turn number 4 recorded, 3 replayed): fixed in Playback** (`CombatEndOrder.cs`). Confirmed in the
+  decompiled v0.114.0 code: the Battleworn Dummy escapes at the enemy turn's end (`AfterSideTurnEnd`), `CheckWinCondition`
+  runs `EndCombatInternal`, which sets `IsInProgress` false, so `EndEnemyTurn` then runs `SwitchSides` and the turn
+  number becomes 4. That needs `EndCombatInternal` to get past `CombatWon`. A fight without rewards proceeds from
+  `NCombatUi.OnCombatWon` through `ProceedWithoutRewards`: `Cmd.Wait(1f)`, then the event resumes and
+  `CombatManager.Reset` drops the combat. Under Instant fast mode or `NonInteractiveMode` (a fast-forward, a headless
+  check) that wait is skipped, the room proceeds inside `CombatWon`, and neither `CombatEnded` nor `SwitchSides` runs.
+  This was also why the replay never saw `CombatEnded` for these fights (the fallback `EndWonCombatWithoutEndedEvent`).
+  Now, in a replay whose game skips that wait, the room proceeds a frame later, unless the tape says the recording's game
+  was at Instant too (E12 key 28.1). Generic: any fight without rewards, no event named. 9LJM56441HVB: 917 of 917
+  checksums equal (was 916), and the fallback no longer fires.
+- **LND1ENVLW35P #2043-#2155 (57 differences): the tape, not Playback; not fixed.** Confirmed: the recorded checksum at
+  #2043 is the replay's state with `lastExecutedActionId` 816 instead of 814 (every other field equal), and every
+  difference is an action checksum of that one fight (floor 46). The rest-site exit (#2171) and the boss fight after the
+  resume match again (no action ID in them, or reset by the resume). The previous fight ended on a quick chain of
+  OVERCLOCK plays (#2029). `ActionQueueSet.EnqueueWithoutSynchronizing` gives an action its ID before checking whether
+  to cancel it, and actions still queued when a combat ends are cancelled. Inferred: two card plays were queued after
+  the killing one and cancelled; the Spirebird tape has executed actions only, so the replay cannot know those two IDs
+  were taken. A recorder that wrote cancelled actions (or the ID at each action) would close this.
+
+Check (headless, sts2-envs `reg0957-114` and `reg0957-111`, 2026-12-06), the same sets as 0.9.55: v0.114.0, 15 replays
+of 13 tapes: 7,834 checksums compared, **0 differ** (was 1), all clean to the end, MTL5GLDY9GEF refused as before.
+v0.111.0 Spirebird, 20 tapes: 21,263 compared, 57 differ, all LND1ENVLW35P as above; all 20 replay to the end, 3 refused
+for their modifiers as before. Unit tests: 282 passed.
+
 Where a check's time goes (0.9.9, headless, x4). Each replay log now ends with per-step timings: by kind of step, the
 slowest steps, and per 100 steps the frames, garbage collection, managed heap and scene nodes (`StepTimings`).
 Confirmed, from two headless runs:

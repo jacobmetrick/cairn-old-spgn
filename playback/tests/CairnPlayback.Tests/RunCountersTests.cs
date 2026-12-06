@@ -63,6 +63,22 @@ public class RunCountersTests
     }
 
     /// <summary>
+    /// A Blitz chest has two pick rounds, so the tape has two <c>treasure_relic</c> records for it, but the game offers
+    /// one reward set per player and chest (<c>TreasureRoom.DoExtraRewardsIfNeeded</c>). From the game's dumps of a
+    /// full replay of BHZSEBQ0SHYG (v0.114.0), the next reward set ID at the room exits after the chests of floors 6, 14
+    /// and 22, and at Tanx's: counting each pick gave 6, 14, 15 and 24.
+    /// </summary>
+    [TapeFact("BHZSEBQ0SHYG")]
+    public void ABlitzChestTakesOneRewardSetIdForBothRounds()
+    {
+        var tape = SpgnTape.Load(TestTapes.Path("BHZSEBQ0SHYG"));
+        Assert.Equal(5, RunCounters.Before(tape, 160).NextRewardIds.Values.Sum());
+        Assert.Equal(12, RunCounters.Before(tape, 444).NextRewardIds.Values.Sum());
+        Assert.Equal(13, RunCounters.Before(tape, 581).NextRewardIds.Values.Sum());
+        Assert.Equal(21, RunCounters.Before(tape, 717).NextRewardIds.Values.Sum());
+    }
+
+    /// <summary>
     /// ER0ZY92QYFGU was saved and resumed at record 1021; the resumed game counted every ID from 0 again (its choice
     /// IDs restart on the tape). A start from the floor-20 save at record 1228 counts from the resume: choices 0-12,
     /// so 13, where counting the whole tape gave 74 (the first session's).

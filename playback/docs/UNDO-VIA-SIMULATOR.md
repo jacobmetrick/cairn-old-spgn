@@ -365,9 +365,13 @@ Today (confirmed in mentor-accuracy unless marked):
     0VSKKWZQY9D2 and ER0ZY92QYFGU clean to the end (env `simseek-0954`).
   - **Blitz** differs. `EnterAct` moves to the Ancient itself, so the tape has no map move there, and it records
     `ActEnter` after the Ancient's room entry. Seek saves at the act vote. Playback must drop that `ActEnter` on a
-    start (Playback 0.9.53). With it, BHZSEBQ0SHYG floors 9 and 17 replay to the end
-    with one checksum difference (`nextRewardIds`). The non-Ancient Blitz floors 10 and 18 show the same difference,
-    so Playback's reward-set count is off on this Blitz tape (inferred: a Blitz-only miscount in `RunCounters`).
+    start (Playback 0.9.53).
+  - **Blitz reward-set IDs** (Playback 0.9.58). A Blitz chest has two relic pick rounds, so the tape has two
+    `treasure_relic` records for it. **Confirmed (code):** the game offers one reward set per player and chest
+    (`TreasureRoom.DoExtraRewardsIfNeeded`), and the second round only repeats the vote. `RunCounters` counted each
+    pick, so every start after a Blitz chest set `nextRewardIds` too high (15 where the game had 13). **Confirmed
+    (run):** with 0.9.58, BHZSEBQ0SHYG starts at floors 9, 10, 17 and 18 replay clean to the end, as do the full
+    tape and the standard checks (env `blitz-reward-ids`).
   A save with an applicable gap fails or skews the post-load check. So the gap list in the seek result must be checked
   against the run's relics. For example, any relic with props means "load, but expect differences in that relic's
   counter", or "don't use E here".

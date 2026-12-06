@@ -225,7 +225,9 @@ v0.114.0, 12 tapes, 15 replays (co-op from both seats): 7,834 checksums compared
 #2073, the rest-site exit after the Battleworn Dummy event fight: the recording left the player's turn number at 4, the
 replay at 3 (found by the same search). It is not resume-related: combat state is rebuilt at each fight. All 15 replay to
 the end. MTL5GLDY9GEF (co-op without per-player states) and 4B4ZBNTFM1FB (Downfall) are refused as before.
-The v0.111.0 Spirebird results are in the next paragraph. Not checked: v0.113.1 tapes (no Playback build for that game).
+v0.111.0 Spirebird, 20 tapes (3 more refused for their modifiers): 20,227 compared, 57 differ, all on LND1ENVLW35P, from
+#2043 (a play of CARD.OVERCLOCK), before its only resume (#2177), so already compared up to 0.9.54; not investigated.
+All 20 replay to the end. Not checked: v0.113.1 tapes (no Playback build for that game).
 A creature's combat ID in a checksum's description (`#C279`) is now ignored when matching records, like object hashes.
 
 Where a check's time goes (0.9.9, headless, x4). Each replay log now ends with per-step timings: by kind of step, the

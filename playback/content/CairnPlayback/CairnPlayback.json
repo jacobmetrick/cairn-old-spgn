@@ -3,7 +3,7 @@
   "name": "Cairn Playback",
   "author": "Jacob Metrick",
   "description": "Replays a run inside the game from a Cairn Recorder or Spirebird .spgn tape (or, best effort, a Spire Codex replay journal), step by step or on autoplay, and reports where the replay diverges from the recording. Formerly SPGN Replay.",
-  "version": "0.9.58",
+  "version": "0.9.59",
   "has_pck": false,
   "has_dll": true,
   "min_game_version": "0.114.0",

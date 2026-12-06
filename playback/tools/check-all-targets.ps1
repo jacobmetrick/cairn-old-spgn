@@ -43,7 +43,7 @@ foreach ($version in $all) {
         continue
     }
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $log = Join-Path ([IO.Path]::GetTempPath()) "cairn-check-$target.log"
+    $log = Join-Path ([IO.Path]::GetTempPath()) "cairn-check-$target-$PID.log"
     & dotnet test (Join-Path $root 'tests\CairnPlayback.Tests') -c Release -v q --nologo `
         "-p:Sts2Path=$($game.FullName)" "-p:GameTarget=$target" *> $log
     $code = $LASTEXITCODE

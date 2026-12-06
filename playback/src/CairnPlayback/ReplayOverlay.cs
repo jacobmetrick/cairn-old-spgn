@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.Helpers;
 using Godot;
 
 namespace CairnPlayback;
@@ -60,6 +61,10 @@ internal static class ReplayOverlay
 
         var buttons = new HBoxContainer();
         buttons.AddThemeConstantOverride("separation", 6);
+        buttons.AddChild(MakeButton("Back", "Go back to the previous decision: the replay starts again at that decision's room and stops at it", () =>
+        {
+            if (_controller is { } c && StepBack.CanStepBack(c)) TaskHelper.RunSafely(StepBack.RequestAsync(c));
+        }));
         buttons.AddChild(MakeButton("Step", "Perform the next recorded decision", () => _controller?.Step()));
         _playPause = MakeButton("Play", "Autoplay at the chosen speed", TogglePlay);
         buttons.AddChild(_playPause);
@@ -171,7 +176,7 @@ internal static class ReplayOverlay
 
     private static string AttentionText() => AttentionShow.Enabled ? "Attention: on" : "Attention: off";
 
-    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "â€¦";
 
     private static Label MakeLabel(int size, Color color)
     {

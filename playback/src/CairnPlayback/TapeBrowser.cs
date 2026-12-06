@@ -33,6 +33,7 @@ internal static class TapeBrowser
         // Returning to the main menu ends any replay.
         ReplayController.Active?.Stop("returned to the main menu");
         ReplayOverlay.Hide();
+        if (StepBack.OnMainMenu()) return;
         BulkCheck.OnMainMenu();
 
         var button = ReplayOverlay.MakeButton("Replay tape…", "Replay a .spgn tape or a Spire Codex journal", () => Open(__instance));

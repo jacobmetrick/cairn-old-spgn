@@ -61,6 +61,13 @@ internal static class CombatLoadTrial
         return _ref;
     }
 
+    /// <summary>The game's checksum at decision <paramref name="s"/> in a normal replay (the reference), or null.</summary>
+    public static uint? RefChecksum(string tapeFileName, int s)
+    {
+        string key = tapeFileName.Length >= 12 ? tapeFileName[..12] : tapeFileName;
+        return Ref().TryGetValue((key, s), out uint sum) ? sum : null;
+    }
+
     private static async Task<Dictionary<int, JsonObject>?> StatesAsync(ReplayController rc)
     {
         if (StatesByTape.TryGetValue(rc.TapePath, out var have)) return have;
@@ -213,7 +220,7 @@ internal static class CombatLoadTrial
     }
 
     /// <summary>A screenshot of the game window after <paramref name="frames"/> frames (windowed runs only).</summary>
-    private static async Task ShotAsync(ReplayController rc, string name, int frames)
+    internal static async Task ShotAsync(ReplayController rc, string name, int frames)
     {
         for (int i = 0; i < frames; i++) await rc.NextFrameAsync();
         try

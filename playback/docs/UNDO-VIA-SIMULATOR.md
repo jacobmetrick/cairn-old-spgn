@@ -872,8 +872,7 @@ pulse). 0VSKKWZQY9D2 floor 15, round 1 → 2: draw 10, discard 5 and "End Turn 2
 Playback 0.9.68).** `EngineStates` (step 2): when a replay starts at a room (a start point, or a seek to a floor), a
 worker thread asks the engine for its combat states at the records of up to 6 rooms before the landing
 (`combat_states` with `records`) and keeps the nearest whole rooms that cover at least 15 combat decisions. It runs
-while the game loads the room. Off unless `--cairn-engine-states` or the undo measurements turn it on (nothing
-uses the states yet).
+while the game loads the room. Off unless `--cairn-engine-states` or the undo measurements turn it on.
 - 89 landings, no engine refusal or error; 3,027 states kept, every one equal to the engine's whole-tape dump of
   §8.10 (which the loader writes 2,149 of 2,149 checksum-equal).
 - Time from the replay's start to the states being ready: p50 159 ms, p95 228 ms, max 256 ms (the engine replays the
@@ -882,3 +881,37 @@ uses the states yet).
   run's first rooms.
 - All 89 replays finished their room with no divergence while the engine ran.
 - Not measured: the frame time while the engine runs (one core, about 0.2 s).
+
+**Step back (confirmed, run, `stepback`, 19 room starts of the three tapes, 15 step backs in a row from each landing's
+first fight decision, headless; `stepback-shot`, windowed; Playback 0.9.70).** `StepBack` (step 3), the overlay's
+**Back** button: the previous decision on the whole tape's script (a replay from a save marks the steps before it as
+discarded) is the target. The replay starts again from the latest room save at or before the target (the engine's for
+the target's floor, else the floor before, else the replay's own start or the run's start), through the main menu, and
+fast-forwards. At the fight's first action it writes the engine's state for the target and jumps there when the target
+is a fight decision: an action with an engine state, or a choice right after one (the game waits inside that action for
+the choice, which a state can't recreate, so the action's state is loaded and the game plays it up to the choice).
+Anything else (rewards after the fight, events, the map) is reached by fast-forwarding the game. The replay pauses at
+the target.
+- 285 step backs, no error or hang. 198 through the engine (187 at the target, 11 at the action before a choice), 87 by
+  the game.
+- Checksum at the target against a normal replay's (the reference; fight decisions only): 156 of 164 equal through the
+  engine; 1 of 1 by the game. The 8 others are one fight (LHDBKP9JATAT floor 4) at decisions before the game settled a
+  hand choice by itself: such a choice is not on the tape, RunCounters places its ID at the fight's start, and where
+  it really happened can't be told from the tape. Once the tape shows a later recorded choice before the target, the
+  ID is known to have been used, and the step back adds it (4 step backs; before this fix those were the ones that
+  differed). Inferred fix for the 8: the engine exports the game's choice ID counter with each state.
+- Time from the button to the pause at the target: p50 2.8 s, p95 5.1 s, max 8.2 s headless (engine p50 2.7 s, game
+  p50 3.0 s); windowed 4.3–6.1 s. The room load dominates, so the engine path is only a little faster than the game's
+  own fast-forward, which is exact.
+- Playing on from the last target to the room's end (the check's verdict): 10 of 19 clean, as §8.10's forward jumps
+  (state the loader doesn't write: the turn's combat history, power internal data; another session adds these).
+- On screen (windowed, LHDBKP9JATAT floor 4 and 0VSKKWZQY9D2 floor 15, 4 step backs each): the fight at the target
+  with its hand, piles, powers and "End Turn N"; a reward screen at a card reward after the gold was taken.
+- Not done: the in-memory copy for decisions played in this session (§8.2), which would avoid the room load inside the
+  current room; a cover for the main-menu flash; co-op runs (the engine refuses them, so a step back fast-forwards from
+  the replay's own start or the run's start, which can take minutes).
+- Default: the Back button replays in the game (exact) unless `--cairn-engine-states` is given, until step 4 checks
+  every action after a load.
+- Once, after about 50 restarts in a row, the game's asset loader failed while starting the run on the main menu's
+  first frame and the replay hung; the step back now waits 10 frames on the main menu first (not seen since, 285 step
+  backs).

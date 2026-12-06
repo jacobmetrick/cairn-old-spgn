@@ -7,7 +7,7 @@ namespace CairnPlayback;
 /// <summary>
 /// Stepping back across rooms (docs/UNDO-VIA-SIMULATOR.md §8.11, step 2): when a replay lands at a room's start, the
 /// engine replays the tape up to that room on a worker thread (<c>cairn_sim_call("combat_states")</c>) and keeps its
-/// combat state before each decision of the rooms just before it. Nothing here touches the game, so it runs while the
+/// combat state before each decision of the landing room and the rooms just before it. Nothing here touches the game, so it runs while the
 /// user watches the room; <see cref="CombatLoader"/> writes one of these states into the game to step back to it.
 /// <para>Kept: the nearest whole rooms (at most <see cref="MaxRooms"/>) until at least <see cref="MinDecisions"/>
 /// combat decisions are covered. A whole tape's states run to 7–12 MB of JSON, so only that window is asked for and
@@ -35,11 +35,16 @@ internal sealed class EngineStates
     public string? Error { get; private set; }
     public double Ms { get; private set; }
     private readonly SortedDictionary<int, JsonObject> _states = new();
+    private readonly object _lock = new();
 
-    private EngineStates(SpgnTape tape, string tapePath, int landing)
+    private EngineStates(SpgnTape tape, string tapePath, int landing, EngineStates? before)
     {
         TapePath = tapePath;
         Landing = landing;
+        // A step back lands in a room the previous window covered: its states stay usable at once (§8.11 step 3).
+        if (before != null && before.TapePath == tapePath)
+            lock (before._lock)
+                foreach (var (s, o) in before._states) _states[s] = o;
         Ready = Task.Run(() => Compute(tape));
     }
 
@@ -47,9 +52,10 @@ internal sealed class EngineStates
     /// previous replay's states.</summary>
     public static EngineStates? Prefetch(SpgnTape? tape, string tapePath, int landing)
     {
+        var before = Current;
         Current = null;
         if (!On || tape == null || landing <= 0 || SimSeek.LibraryPath() == null) return null;
-        var e = new EngineStates(tape, tapePath, landing);
+        var e = new EngineStates(tape, tapePath, landing, before);
         Current = e;
         // Reported on the game thread (Prefetch is called from it): the log and the measurement file are not shared.
         _ = e.Ready.ContinueWith(_ => e.Report(), TaskScheduler.FromCurrentSynchronizationContext());
@@ -60,13 +66,21 @@ internal sealed class EngineStates
     public static int? RoomStartAt(SpgnTape tape, int floor) =>
         tape.Records.FirstOrDefault(r => r is BoundaryRecord { Type: BoundaryType.RoomEnter } b && b.TotalFloor == floor)?.Index;
 
-    /// <summary>The kept combat decisions before the landing, nearest first.</summary>
-    public IReadOnlyList<int> DecisionsBefore(int record) =>
-        _states.Keys.Where(s => s < record).OrderByDescending(s => s).ToList();
+    /// <summary>The kept combat decisions before <paramref name="record"/>, nearest first.</summary>
+    public IReadOnlyList<int> DecisionsBefore(int record)
+    {
+        lock (_lock) return _states.Keys.Where(s => s < record).OrderByDescending(s => s).ToList();
+    }
 
-    public JsonObject? State(int record) => _states.GetValueOrDefault(record);
+    public JsonObject? State(int record)
+    {
+        lock (_lock) return _states.GetValueOrDefault(record);
+    }
 
-    public int Count => _states.Count;
+    public int Count
+    {
+        get { lock (_lock) return _states.Count; }
+    }
 
     /// <summary>The room starts before <paramref name="landing"/>, nearest first: every RoomEnter record.</summary>
     internal static List<int> RoomStartsBefore(IReadOnlyList<TapeRecord> records, int landing, int max)
@@ -76,6 +90,19 @@ internal sealed class EngineStates
             if (records[i].Index < landing && records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter })
                 starts.Add(records[i].Index);
         return starts;
+    }
+
+    /// <summary>The record after the landing room: the next room entry past the one at or after the landing.</summary>
+    internal static int LandingRoomEnd(IReadOnlyList<TapeRecord> records, int landing)
+    {
+        bool inRoom = false;
+        foreach (var r in records)
+        {
+            if (r.Index < landing || r is not BoundaryRecord { Type: BoundaryType.RoomEnter }) continue;
+            if (inRoom) return r.Index;
+            inRoom = true;
+        }
+        return int.MaxValue;
     }
 
     /// <summary>Of the states (record → room start), the nearest whole rooms that cover <see cref="MinDecisions"/>.</summary>
@@ -100,10 +127,12 @@ internal sealed class EngineStates
         try
         {
             var starts = RoomStartsBefore(tape.Records, Landing, MaxRooms);
-            if (starts.Count == 0) { Error = "no room before the landing"; return; }
+            // The landing room too: a step back inside it loads from these.
+            int end = LandingRoomEnd(tape.Records, Landing);
+            int first = starts.Count > 0 ? starts[^1] : Landing;
             var records = new JsonArray();
             foreach (var r in tape.Records)
-                if (r.Index >= starts[^1] && r.Index < Landing) records.Add(r.Index);
+                if (r.Index >= first && r.Index < end) records.Add(r.Index);
             string rows = TapeRows.ToJsonl(tape, TapePath);
             var (code, json) = SimSeek.Call("combat_states", new JsonObject { ["rows"] = rows, ["records"] = records }.ToJsonString());
             var resp = JsonNode.Parse(json) as JsonObject;
@@ -111,10 +140,11 @@ internal sealed class EngineStates
             var all = new Dictionary<int, JsonObject>();
             foreach (var n in states)
                 if (n is JsonObject o && o["s"] is JsonNode s) all[s.GetValue<int>()] = o;
-            var keep = RoomsToKeep(starts, all.Keys);
+            var keep = RoomsToKeep(starts, all.Keys.Where(k => k < Landing));
             int from = keep.Count > 0 ? keep[^1] : Landing;
-            foreach (var (s, o) in all)
-                if (s >= from) _states[s] = o;
+            lock (_lock)
+                foreach (var (s, o) in all)
+                    if (s >= from) _states[s] = o;
             RoomStarts = keep;
         }
         catch (Exception ex) { Error = ex.GetType().Name + ": " + ex.Message; }
@@ -129,17 +159,18 @@ internal sealed class EngineStates
             {
                 string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
                 Directory.CreateDirectory(dir);
-                File.WriteAllLines(Path.Combine(dir, $"engine-states-{Path.GetFileNameWithoutExtension(TapePath)}-{Landing}.jsonl"),
-                    _states.Values.Select(o => o.ToJsonString()));
+                List<string> lines;
+                lock (_lock) lines = _states.Values.Select(o => o.ToJsonString()).ToList();
+                File.WriteAllLines(Path.Combine(dir, $"engine-states-{Path.GetFileNameWithoutExtension(TapePath)}-{Landing}.jsonl"), lines);
             }
             catch (Exception ex) { UndoMeasure.Write("states-dump", ex.GetType().Name); }
         }
         if (UndoMeasure.Enabled)
-            UndoMeasure.Write("states", Path.GetFileName(TapePath), Landing, RoomStarts.Count, _states.Count, $"{Ms:F0}",
+            UndoMeasure.Write("states", Path.GetFileName(TapePath), Landing, RoomStarts.Count, Count, $"{Ms:F0}",
                 (Error ?? "").Replace('\t', ' ').Replace('\n', ' '));
         if (ReplayController.Active is { TapePath: var p } rc && p == TapePath)
             rc.Log.Line(Error == null
-                ? $"Engine states for stepping back: {_states.Count} combat decision(s) in the {RoomStarts.Count} room(s) before record #{Landing}, in {Ms:F0} ms."
+                ? $"Engine states for stepping back: {Count} combat decision(s) in the {RoomStarts.Count} room(s) before record #{Landing}, in {Ms:F0} ms."
                 : $"Engine states for stepping back not made: {Error}.");
     }
 }

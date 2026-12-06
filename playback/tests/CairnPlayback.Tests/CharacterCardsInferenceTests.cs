@@ -10,6 +10,7 @@ using static CairnPlayback.CharacterCardsInference;
 /// a copy of <c>ModifierModel.Pick2Good1Bad</c> over the v0.111.0 to v0.114.0 lists, and card pools come from a small
 /// table. The mod calls the game's own.
 /// </summary>
+[Collection("ModelIdCache")] // TapeRows swaps the game's net-ID cache (TapeIdScope)
 public class CharacterCardsInferenceTests
 {
     const string CC = ModifierId;

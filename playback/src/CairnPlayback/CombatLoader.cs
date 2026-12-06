@@ -114,6 +114,8 @@ internal static class CombatLoader
         public List<CardModel> HandBefore = new();
         /// <summary>Monsters the loader created (spawned after the live decision); the screen gets their nodes.</summary>
         public readonly List<Creature> Spawned = new();
+        /// <summary>Monsters the loader took out (not in the engine's encounter at the target).</summary>
+        public readonly List<Creature> Removed = new();
     }
 
     /// <summary>Writes <paramref name="row"/> (<c>{s, state, load}</c>) into the live combat.</summary>
@@ -179,6 +181,8 @@ internal static class CombatLoader
         if (l.ActionId is uint a) rm.ActionQueueSet.FastForwardNextActionId(a); else gaps.Add("action-id");
         if (l.HookId is uint h) rm.ActionQueueSynchronizer.FastForwardHookId(h); else gaps.Add("hook-id");
     }
+
+    private static readonly FieldInfo? EnemiesField = typeof(CombatState).GetField("_enemies", Any);
 
     private static readonly FieldInfo? NextActionIdField =
         typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSet).GetField("_nextId", Any);
@@ -570,9 +574,12 @@ internal static class CombatLoader
         // all come before the ones applied since.
         var have = cr.Powers.ToList();
         var since = new HashSet<int>((liveUids ?? new JsonArray()).Select(u => I(u)));
-        int LivePlace((PowerModel Canon, int Amount, int Uid) w) =>
-            since.Contains(w.Uid) && have.FindIndex(h => h.Id == w.Canon.Id) is int k and >= 0 ? k : int.MaxValue;
-        want = want.OrderBy(LivePlace).ThenBy(w => w.Uid).ToList();
+        want = want.OrderBy(w => w.Uid).ToList();
+        // Among the powers that are the same instances as live ones, the game's live order wins; they keep the places
+        // the uid order gives that group.
+        var slots = Enumerable.Range(0, want.Count).Where(k => since.Contains(want[k].Uid) && have.Any(h => h.Id == want[k].Canon.Id)).ToList();
+        var liveOrder = slots.Select(k => want[k]).OrderBy(w => have.FindIndex(h => h.Id == w.Canon.Id)).ToList();
+        for (int k = 0; k < slots.Count; k++) want[slots[k]] = liveOrder[k];
         var order = new List<PowerModel>();
         var kept = new HashSet<PowerModel>(ReferenceEqualityComparer.Instance);
         foreach (var (canon, amount, _) in want)
@@ -604,6 +611,7 @@ internal static class CombatLoader
     {
         var gaps = res.Gaps;
         var paired = new HashSet<int>();
+        var byEngine = new Dictionary<int, Creature>();
         var enc = (state["encounter"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
         var game = cs.Enemies.ToList();
         // Pair each game monster with the engine's next one of the same kind, in order.
@@ -612,8 +620,15 @@ internal static class CombatLoader
         {
             string mid = Norm(cr.Monster?.Id.Entry);
             while (e < enc.Count && Norm(S(enc[e]["kind"])) != mid) e++;
-            if (e >= enc.Count) { gaps.Add("monster-unpaired:" + cr.Monster?.Id.Entry); continue; }
+            if (e >= enc.Count)
+            {
+                // Not in the engine's encounter at the target: it came in after the target (a rewind past a spawn).
+                cs.RemoveCreature(cr);
+                res.Removed.Add(cr);
+                continue;
+            }
             paired.Add(e);
+            byEngine[e] = cr;
             var m = enc[e++];
             if (B(m["removed_after_death"]))
             {
@@ -641,11 +656,19 @@ internal static class CombatLoader
                 cs.AddCreature(cr);
                 CombatManager.Instance.AddCreature(cr);
                 res.Spawned.Add(cr);
+                byEngine[k] = cr;
                 SetHpBlock(cr, I(m["hp"]), I(m["max_hp"]), I(m["block"]));
                 SetPowers(cr, m["powers"] as JsonArray, PowerUids?[I(m["uid"]).ToString()] as JsonArray, null, gaps);
                 SetMove(cr, m, moves, gaps);
             }
             catch (Exception ex) { gaps.Add($"monster-spawn:{S(m["kind"])}:{ex.GetType().Name}"); }
+        }
+        // The game's enemy order is the engine's encounter order (a monster called in can go first, 2026-12-06
+        // LHDBKP9JATAT floor 12): reorder the live list when it holds the same creatures.
+        if (EnemiesField?.GetValue(cs) is List<Creature> list)
+        {
+            var want = byEngine.OrderBy(kv => kv.Key).Select(kv => kv.Value).Where(list.Contains).ToList();
+            if (want.Count == list.Count && !want.SequenceEqual(list)) { list.Clear(); list.AddRange(want); }
         }
         int alive = enc.Count(m => !B(m["removed_after_death"]));
         if (alive != cs.Enemies.Count) gaps.Add("monster-count");
@@ -733,6 +756,9 @@ internal static class CombatLoader
         var room = NCombatRoom.Instance;
         var hand = NPlayerHand.Instance;
         if (room == null || hand == null) { fails.Add("no combat room node"); return fails; }
+        foreach (var cr in loaded.Removed)
+            try { if (room.GetCreatureNodeIncludingDying(cr) is { } node) room.RemoveCreatureNode(node); }
+            catch (Exception ex) { fails.Add("remove-node:" + ex.GetType().Name); }
         foreach (var cr in loaded.Spawned)
             try { room.AddCreature(cr); }
             catch (Exception ex) { fails.Add("spawn-node:" + ex.GetType().Name); }

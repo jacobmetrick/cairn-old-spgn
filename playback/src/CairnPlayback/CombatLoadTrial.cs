@@ -163,6 +163,7 @@ internal static class CombatLoadTrial
         long t0 = Stopwatch.GetTimestamp();
         var screen = CombatLoader.RefreshScreen(loaded);
         double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        await SettleAsync(rc);
         uint sum = UndoMeasure.Checksum();
         UndoMeasure.Write("jump", f, jump, sum == refs[(key, jump)] ? 1 : 0, $"{loaded.Ms:F2}", $"{screenMs:F2}",
             string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen));
@@ -188,7 +189,9 @@ internal static class CombatLoadTrial
         long t0 = Stopwatch.GetTimestamp();
         var screen = CombatLoader.RefreshScreen(loaded);
         double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        await SettleAsync(rc);
         uint sum = UndoMeasure.Checksum();
+        if (!(refs.TryGetValue((key, j), out uint w0) && sum == w0)) CombatDump.Write(tape, j, "undo-load", $"back-from-{l}");
         UndoMeasure.Write("jump", f, j, refs.TryGetValue((key, j), out uint want) && sum == want ? 1 : 0, $"{loaded.Ms:F2}",
             $"{screenMs:F2}", string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen), $"back-from-{l}");
         if (UndoMeasure.LoadShot)
@@ -197,6 +200,16 @@ internal static class CombatLoadTrial
             await ShotAsync(rc, $"{key}-L{l}-J{j}-after-60frames", 59);
         }
         return j;
+    }
+
+    /// <summary>
+    /// After a load the game has deferred work (state-changed callbacks, card value updates) queued for the next frames:
+    /// let it run, and the action executor go idle, before the replay issues the next action.
+    /// </summary>
+    private static async Task SettleAsync(ReplayController rc)
+    {
+        for (int i = 0; i < 3; i++) await rc.NextFrameAsync();
+        await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
     }
 
     /// <summary>A screenshot of the game window after <paramref name="frames"/> frames (windowed runs only).</summary>

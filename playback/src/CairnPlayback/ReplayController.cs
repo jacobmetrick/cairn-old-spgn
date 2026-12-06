@@ -698,7 +698,14 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
-            if (UndoMeasure.ShouldStop(step, Script.StartRecord)) { Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index})."); break; }
+            if (UndoMeasure.ShouldStop(step, Script.StartRecord))
+            {
+                // Let the room entry finish before the run is torn down: its async continuation (a treasure room's
+                // relic session, an event) would otherwise run against the next run's synchronizers (rewind §8.5).
+                bool settled = await WaitUntilAsync(() => !RunManager.Instance.IsChangingRooms, 30);
+                Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index}){(settled ? "" : ", room change still in progress after 30 s")}.");
+                break;
+            }
             if (step.IsDecision && Seeking && SeekTargetReached())
                 EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))

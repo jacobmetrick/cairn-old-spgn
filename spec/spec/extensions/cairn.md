@@ -752,14 +752,21 @@ value may diverge.
 
 ### Part E: record kind 16, ModChoice
 
-**Built:** Cairn Recorder 0.5.2 writes it; Cairn Playback 0.9.48 answers it. **[source]** Neither knows any mod by name:
+**Built:** Cairn Recorder 0.5.2 writes it; Cairn Playback 0.9.48 answers it (0.9.51 for the order and resume rules below). **[source]** Neither knows any mod by name:
 the screen is found through `NOverlayStack.Push` and a reflection scan for `TaskCompletionSource<>` fields, and replay
 completes the same task. **[game]** headless (game v0.114.0): Downfall replays clean (83/83 steps), its screens still
 covered by Choice records. An ARAM: Mayhem tape recorded before Recorder 0.5.2 (one rune pick, with rerolls) replays
 past the pick to its end, but its mod-state digest and later checksums differ: the mod keeps the screen's history
 (rerolls, options shown, enemy hexes) in saved properties and saves the run right after the pick **[source]**, and that
-tape has no ModState change records (part B, occasion 3). **Not yet seen:** a faithful replay of a run recorded with
-0.5.2 that has rerolls; Auto-Anthonyology (its Card Tinkering has no task, so part E does not cover it **[source]**).
+tape has no ModState change records (part B, occasion 3). **[run]** Two ARAM: Mayhem runs played with Recorder 0.5.2 (with
+the Extra Expansion Pack) replay clean with Playback 0.9.51: every checksum (260) and mod-state digest (19) matches, through
+a pick after three rerolls, a pick on a screen a shop relic opens, and a pick made just before a save and exit.
+
+**Order and resumes.** A pick is written when the screen's task completes, which can be before the record of the input
+that opened the screen (a shop purchase). A replayer that finds no such screen waiting holds the pick and answers the
+screen when a later input opens it; if the tape has no input left, or the next is a map vote, it leaves the room for the
+map. A mod may save the run itself right after the pick: the ModState change record (part B, occasion 3) that follows
+marks that save, so a save and exit after it does not undo the pick. **Not yet seen:** Auto-Anthonyology (its Card Tinkering has no task, so part E does not cover it **[source]**).
 
 **What.** The result of a screen a mod shows itself, when the pick never reaches the game's
 `PlayerChoiceSynchronizer` and so never becomes a Choice record (kind 2): ARAM: Mayhem's rune picks in single player,

@@ -44,7 +44,11 @@ public class ModStateTests
     /// modifier; the save taken just before Continue gives, through Playback's copy of the walker and digest, the
     /// digest the recorder wrote on every room entry from floor 2 on, and the same entry as occasion 2.
     /// </summary>
+#if STS2_0113_OR_LATER // A v0.114 save: the v0.111 build's game types walk it to another digest (so since 0.9.21).
     [LiveFact("BC4CTTQ7JP0D_*.spgn", "before-continue.save")]
+#else
+    [Fact(Skip = "A v0.114 save, walked with v0.111's game types")]
+#endif
     public void LiveTapeAndSaveAgreeWithPlaybacksDigest()
     {
         string tapePath = Live("BC4CTTQ7JP0D_*.spgn")!, savePath = Live("before-continue.save")!;

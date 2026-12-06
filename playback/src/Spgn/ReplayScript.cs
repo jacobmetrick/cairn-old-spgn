@@ -152,6 +152,16 @@ public sealed class ReplayScript
                 throw new ArgumentException($"Record #{record} does not begin a room: {s.Record} comes before the room's entry.", nameof(record));
         }
         var steps = Steps.Select(s => s.Record.Index < record && s.Role != StepRole.Discarded ? s with { Role = StepRole.Discarded } : s).ToList();
+        // A load enters the saved room through RunManager.LoadIntoLatestMapCoord and never runs EnterAct, so an act
+        // entry recorded between the start and the room's first decision does not come again. In Blitz, EnterAct moves
+        // to the act's first point (its Ancient) itself and records ActEnter after that room's entry (v0.114.0).
+        for (int i = 0; i < steps.Count; i++)
+        {
+            var s = steps[i];
+            if (s.Record.Index < record || s.Role is StepRole.Discarded or StepRole.ResumeEcho) continue;
+            if (s.IsDecision) break;
+            if (s.Record is BoundaryRecord { Type: BoundaryType.ActEnter }) steps[i] = s with { Role = StepRole.Discarded };
+        }
         return new ReplayScript(Source, Tape, steps, LocalPlayerId)
         {
             ResumePoint = ResumePoint,

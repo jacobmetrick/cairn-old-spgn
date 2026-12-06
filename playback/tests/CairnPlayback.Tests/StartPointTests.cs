@@ -58,6 +58,37 @@ public class StartPointTests
         Assert.Throws<ArgumentOutOfRangeException>(() => full.StartingAt(full.Tape!.Records[^1].Index + 1000));
     }
 
+    private const string Blitz = "BHZSEBQ0SHYG";
+
+    /// <summary>
+    /// Blitz (BHZSEBQ0SHYG, v0.114.0): EnterAct moves to the act's Ancient itself, so the act entry is recorded after
+    /// the Ancient's room entry, where a start from the save made in that move begins. A load never runs EnterAct.
+    /// </summary>
+    [TapeFact(Blitz)]
+    public void ABlitzAncientStartDropsTheActEntryALoadDoesNotRepeat()
+    {
+        var full = ReplayScript.Build(SpgnTape.Load(TestTapes.Path(Blitz)));
+        var records = full.Tape!.Records;
+        var starts = new List<int>();
+        for (int i = 0; i + 1 < records.Count; i++)
+            if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter, Room: "EventRoom" }
+                && records[i + 1] is BoundaryRecord { Type: BoundaryType.ActEnter } && i > 10)
+                starts.Add(records[i].Index);
+        Assert.Equal(2, starts.Count);
+        foreach (int start in starts)
+        {
+            var script = full.StartingAt(start);
+            int firstDecision = script.Steps.First(s => s.Record.Index >= start && s.IsDecision).Record.Index;
+            var actEnter = script.Steps.Single(s => s.Record.Index > start && s.Record.Index < firstDecision
+                && s.Record is BoundaryRecord { Type: BoundaryType.ActEnter });
+            Assert.Equal(StepRole.Discarded, actEnter.Role);
+            Assert.NotEqual(StepRole.Discarded, script.Steps.Single(s => s.Record.Index == start).Role);
+            for (int i = 0; i < full.Steps.Count; i++)
+                if (full.Steps[i].Record.Index > firstDecision)
+                    Assert.Equal(full.Steps[i].Role, script.Steps[i].Role);
+        }
+    }
+
     [Fact]
     public void AStartFileRoundTrips()
     {

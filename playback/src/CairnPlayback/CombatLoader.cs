@@ -645,6 +645,11 @@ internal static class CombatLoader
                 // side); the game reads its Applier (whose hits count, whose arrows).
                 if (cr.IsMonster && p.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.InstancedPerApplier && PlayerCreature != null)
                     p.Applier = PlayerCreature;
+                // An instanced power on a monster targets a player (PowerModel.Target: "used on instanced powers that
+                // each target a player"); the game sets it when the monster applies it, and a power that reads it
+                // fails at the next turn without it (an act 3 fight's turn loop died at the enemy turn, §8.11 step 4).
+                if (cr.IsMonster && p.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced && PlayerCreature != null)
+                    p.Target = PlayerCreature;
                 p.ApplyInternal(cr, amount, silent: true);
                 order.Add(p);
             }

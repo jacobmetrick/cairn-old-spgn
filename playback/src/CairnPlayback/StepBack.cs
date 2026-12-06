@@ -29,6 +29,7 @@ internal static class StepBack
     private static long _started;
     private static int _remaining;
     private static string? _how;
+    private static string? _source;
     private static readonly Dictionary<(string, int), StartPoint?> Starts = new();
     private static CombatLoader.MoveTable? _moves;
 
@@ -75,9 +76,61 @@ internal static class StepBack
         await NGame.Instance!.ReturnToMainMenu();
     }
 
-    /// <summary>The latest room save at or before <paramref name="target"/>: the engine's for the target's floor (or the
-    /// floor before, when its save comes after the target), else the replay's own start, else the run's start.</summary>
+    // ---------------------------------------------------------------- the game's own room saves (§5.5 "G")
+
+    private static readonly Dictionary<int, StartPoint> GameSaves = new();
+    private static string? _gameSavesTape;
+    private static MegaCrit.Sts2.Core.Saves.SerializableRun? _lastSave;
+    public static bool NoEngineSaves => UndoMeasure.HasArg("--cairn-stepback-no-engine-saves");
+
+    /// <summary>The game would save now (a replay runs with saving off): keep a room-entry save for the room entry
+    /// that follows. A save with a finished room (the rewards after a fight) is not kept.</summary>
+    public static void OnSavePoint(MegaCrit.Sts2.Core.Rooms.AbstractRoom? preFinishedRoom)
+    {
+        if (preFinishedRoom != null) { _lastSave = null; return; }
+        try { _lastSave = RunManager.Instance.ToSave(null); }
+        catch (Exception ex) { _lastSave = null; ModEntry.LogError($"Step back: could not take the run's save: {ex.Message}"); }
+    }
+
+    /// <summary>On each room entry during a replay: the save taken just before is that room's entry save, kept as a
+    /// start point at the room's first record (the one after leaving the previous room, as the engine's saves).</summary>
+    public static void OnRoomEntered(ReplayController rc)
+    {
+        var save = _lastSave;
+        _lastSave = null;
+        if (save == null || rc.Script.Tape is not { } tape || RunManager.Instance.DebugOnlyGetState()?.TotalFloor is not int floor) return;
+        if (_gameSavesTape != rc.TapePath) { GameSaves.Clear(); _gameSavesTape = rc.TapePath; }
+        int from = rc.Cursor < rc.Script.Steps.Count ? rc.Script.Steps[rc.Cursor].Record.Index : int.MaxValue;
+        var records = tape.Records;
+        int k = -1;
+        for (int i = 0; i < records.Count; i++)
+            if (records[i].Index >= from && records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter } b && b.TotalFloor == floor) { k = i; break; }
+        if (k < 0) return;
+        while (k > 0 && records[k - 1] is BoundaryRecord { Type: not BoundaryType.RoomExit }) k--;
+        int start = records[k].Index;
+        if (GameSaves.ContainsKey(start)) return;
+        try
+        {
+            string json = MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(save);
+            GameSaves[start] = new StartPoint(start, json, "the game, earlier in this session");
+        }
+        catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the room save: {ex.Message}"); }
+    }
+
+    /// <summary>The latest room save at or before <paramref name="target"/>: the game's own from this session or the
+    /// engine's for the target's floor (or the floor before, when its save comes after the target), whichever is later
+    /// (the game's on a tie: it is the game's own resume path); else the replay's own start, else the run's start.</summary>
     private static async Task<StartPoint?> StartFor(ReplayController rc, SpgnTape tape, int target)
+    {
+        StartPoint? game = _gameSavesTape == rc.TapePath
+            ? GameSaves.Values.Where(g => g.Record <= target).OrderByDescending(g => g.Record).FirstOrDefault() : null;
+        StartPoint? engine = NoEngineSaves ? null : await EngineStartFor(rc, tape, target);
+        if (game != null && (engine == null || game.Record >= engine.Record)) return game;
+        if (engine != null) return engine;
+        return rc.StartPointUsed is { } own && own.Record <= target ? own : null;
+    }
+
+    private static async Task<StartPoint?> EngineStartFor(ReplayController rc, SpgnTape tape, int target)
     {
         int? floor = tape.Records.LastOrDefault(r => r.Index <= target && r is BoundaryRecord { Type: BoundaryType.RoomEnter })
             is BoundaryRecord { TotalFloor: int f } ? f : null;
@@ -99,7 +152,7 @@ internal static class StepBack
             }
             if (sp != null && sp.Record <= target) return sp;
         }
-        return rc.StartPointUsed is { } own && own.Record <= target ? own : null;
+        return null;
     }
 
     /// <summary>Called when the main menu is ready. True when a step back starts its replay (the menu's other work waits).</summary>
@@ -120,6 +173,7 @@ internal static class StepBack
         _started = p.Started;
         _remaining = p.Remaining;
         _how = null;
+        _source = p.Start?.Source ?? "the run's start";
         try
         {
             var rc = await ReplayController.StartAsync(p.TapePath, p.ViewSlot, check: p.Check, start: p.Start, stepBackTo: p.Target);
@@ -192,7 +246,7 @@ internal static class StepBack
             uint sum = UndoMeasure.Checksum();
             int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
             if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
-            UndoMeasure.Write("stepback", tape, target, _how != null ? "engine" : "game", $"{ms:F0}", refOk, (_how ?? "").Replace('\t', ' '));
+            UndoMeasure.Write("stepback", tape, target, _how != null ? "engine" : "game", $"{ms:F0}", refOk, (_how ?? "").Replace('\t', ' '), _source);
             bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
             int left = _remaining - 1;
             if (_remaining > 0 || shot)

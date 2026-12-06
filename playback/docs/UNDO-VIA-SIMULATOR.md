@@ -936,3 +936,25 @@ guard), then plays to the next room with every check on.
   data, being added by another session); once those are written, fewer writes should be needed.
 - The guard runs only after an engine load: step back with `--cairn-engine-states`, or the measurements. A normal
   replay is unchanged (the three full tapes replay clean).
+
+**The act 3 hang (confirmed, run, `guard-33` and `guard-fwd`, Playback 0.9.72).** The first fight of act 3 hung on
+all three tapes after a load: the game's turn loop died at the enemies' turn start with a null reference in
+`SandpitPower.AllAffectedCreatures`, which reads the power's `Target`. The game sets `PowerModel.Target` when a monster
+applies an instanced power ("used on instanced powers that each target a player"); the loader created the power without
+it. It now sets the player creature as the target of an instanced power it creates on a monster, as it sets the
+applier of a per-applier one. The three rooms play on clean; all 89: 77 clean to the room's end (from 74), 90 writes.
+
+**The game's own room saves (step 5, confirmed, run, `stepback-g`, 4 rooms, 10 step backs each with the engine's saves
+turned off, `--cairn-stepback-no-engine-saves`; Playback 0.9.72).** At each point the game would save (a replay runs
+with saving off, but `RunSaveManager.SaveRun` is still called), the run's `ToSave(null)` is taken; on the room entry
+that follows it is kept as a start point at the room's first record (the one after leaving the previous room, where the
+engine's saves start). A step back starts from the latest of the game's saves and the engine's at or before the target
+(the game's on a tie: its own resume path). This is §5.5's **G**: it needs no engine, so it covers co-op and modded runs,
+but only for rooms entered in this session.
+- 40 step backs: the first of each run had no earlier save in the session and fast-forwarded from the run's start or
+  an older room (5.9–20.7 s); every later one started from a game save (p50 about 2.5 s).
+- The engine's states loaded on top of the game's saves: every target with a reference checksum equal, except
+  LHDBKP9JATAT floor 4's self-settled choice (3, as before).
+- Not kept: a save with a finished room (the rewards after a fight: `pre_finished_room`); landing on a reward screen
+  from such a save is the stretch goal.
+- Not tested: a co-op run (the path is generic; the co-op replay plays every seat).

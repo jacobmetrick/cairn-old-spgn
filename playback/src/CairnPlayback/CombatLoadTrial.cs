@@ -134,7 +134,7 @@ internal static class CombatLoadTrial
         var mF = Memento.Capture(Memento.Roots(), live);
         var countersF = RunCounters.Before(rc.Tape!, f);
         UndoMeasure.Write("fight", f, floor, samples.Count, refF ? 1 : 0, _moves.Count);
-        foreach (int n in samples)
+        foreach (int n in UndoMeasure.LoadNoTrials ? new List<int>() : samples)
         {
             int errors = mF.Restore();
             string ok, gaps, ms;
@@ -172,6 +172,7 @@ internal static class CombatLoadTrial
         double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         await SettleAsync(rc);
         uint sum = UndoMeasure.Checksum();
+        if (UndoMeasure.LoadGuardOn) LoadGuard.Arm(rc, jump, _moves);
         UndoMeasure.Write("jump", f, jump, sum == refs[(key, jump)] ? 1 : 0, $"{loaded.Ms:F2}", $"{screenMs:F2}",
             string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen));
         if (UndoMeasure.LoadShot)

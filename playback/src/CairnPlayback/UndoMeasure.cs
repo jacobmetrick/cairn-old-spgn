@@ -62,6 +62,10 @@ internal static class UndoMeasure
     public static readonly bool LoadShot = LoadOn && Args.Contains("--cairn-measure-undo-load-shot");
     /// <summary>Use the choice IDs the reference logged at the target (a rewind to a passed decision) instead of the tape's count.</summary>
     public static readonly bool LoadLoggedIds = LoadOn && Args.Contains("--cairn-measure-undo-load-logged-ids");
+    /// <summary>Only the jump, without the trials before it (§8.11 step 4: playing on from a load).</summary>
+    public static readonly bool LoadNoTrials = LoadOn && Args.Contains("--cairn-measure-undo-load-notrials");
+    /// <summary>After the jump, write the engine's state again where the state parts from the tape (LoadGuard).</summary>
+    public static readonly bool LoadGuardOn = LoadOn && Args.Contains("--cairn-measure-undo-load-guard");
 
     public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 

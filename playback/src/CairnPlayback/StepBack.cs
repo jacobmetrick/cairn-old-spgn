@@ -169,6 +169,7 @@ internal static class StepBack
         bool settledSince = pending > 0 && tape.Records.Any(r => r.Index > s && r.Index < loadAt && r is ChoiceRecord);
         var loaded = CombatLoader.Load(to, countersFrom, RunCounters.Before(tape, loadAt), _moves, null, from);
         if (settledSince) sync.FastForwardChoiceIds(sync.ChoiceIds.Select(x => (uint)(x + pending)).ToList());
+        LoadGuard.Arm(rc, loadAt, _moves);
         var screen = CombatLoader.RefreshScreen(loaded);
         for (int i = 0; i < 3; i++) await rc.NextFrameAsync();
         await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);

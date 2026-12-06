@@ -253,6 +253,7 @@ internal sealed class ReplayController
         _selectorScope?.Dispose();
         _selectorScope = null;
         _broker.Clear();
+        LoadGuard.ReplayEnded(this);
         if (!Finished) foreach (string line in _timings.Report()) Log.Line(line);
         // Cairn E13 part C: the player's own config values go back once the replay is over.
         if (DeclaredConfigReplay.Restore() is { } restored) Log.Line(restored);
@@ -713,6 +714,7 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
+            LoadGuard.BeforeStep(this, step);
             if (UndoMeasure.ShouldStop(step, Script.StartRecord) && !StepBack.Before(step))
             {
                 // Let the room entry finish before the run is torn down: its async continuation (a treasure room's
@@ -807,6 +809,7 @@ internal sealed class ReplayController
         if (!_stopped)
         {
             EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
+            LoadGuard.ReplayEnded(this);
             Finished = true;
             if (AttentionShow.Enabled) Log.Line($"attention: {Attention.EntriesShown} entries shown, {Attention.ViewsOpened} views opened");
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
@@ -1168,6 +1171,11 @@ internal sealed class ReplayController
         {
             await WaitUntilAsync(() => !Restarting, 60);
             if (_stopped) return true;
+        }
+        if (LoadGuard.Pending && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            await LoadGuard.HealAsync(this, step);
         }
         if (UndoMeasure.LoadOn && CombatManager.Instance.IsInProgress)
         {

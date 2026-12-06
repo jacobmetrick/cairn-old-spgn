@@ -915,3 +915,24 @@ the target.
 - Once, after about 50 restarts in a row, the game's asset loader failed while starting the run on the main menu's
   first frame and the replay hung; the step back now waits 10 frames on the main menu first (not seen since, 285 step
   backs).
+
+**Playing on after a load (confirmed, run, `guard-fwd`, the 89 room starts of the three tapes, headless, Playback
+0.9.71).** `LoadGuard` (step 4): after an engine load, until the fight ends on the tape, a state checksum that differs
+from the tape's is held instead of reported, and at the next fight action the engine's state for that decision is
+written again (same tape counters at both ends, so no ID moves). A difference still open when the fight ends (no
+engine state left to write), or after 8 writes, is reported as the divergence it was. Test: each room's fight jumps
+to its middle decision (`--cairn-measure-undo-load-jump=mid`, `-notrials` skips §8.9's trials, `-guard` arms the
+guard), then plays to the next room with every check on.
+- Clean to the room's end: 74 of 89, against 51 of 87 for the same jumps without the guard (§8.10). 87 jumps, 84
+  checksum-equal at the target (the 3 others: LHDBKP9JATAT floor 4's self-settled choice, §8.11 step 3, and two more).
+- 26 fights parted from the tape after the jump: 23 came back clean after 1–8 writes (11 after one); 92 writes in all,
+  p50 0.4 ms.
+- Still diverging (15): 3 rooms, the first fight of act 3 on every tape (floor 33), matched after one write but then hung
+  after the turn's end (the enemies' turn never started; cause not found); 3 still differing after 8 writes; 2 where
+  the tape has a hand choice the game didn't ask for (the write at the action before it doesn't recreate what the
+  choice depends on); 1 deck checksum at the fight's end; the rest a difference after the fight's last action, with no
+  engine state left to write.
+- Inferred: most of what the writes repair is the state the loader doesn't write yet (combat history, power internal
+  data, being added by another session); once those are written, fewer writes should be needed.
+- The guard runs only after an engine load: step back with `--cairn-engine-states`, or the measurements. A normal
+  replay is unchanged (the three full tapes replay clean).

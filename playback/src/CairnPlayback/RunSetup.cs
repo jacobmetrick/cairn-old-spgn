@@ -67,6 +67,7 @@ internal static class RunSetup
 
         var history = FindRunHistory(source.Seed);
         var modifiers = new List<ModifierModel>();
+        (IReadOnlyList<TapeModifierProps?> Props, List<string> Notes)? inferred = null;
         for (int i = 0; i < source.Modifiers.Count; i++)
         {
             string id = source.Modifiers[i];
@@ -76,7 +77,27 @@ internal static class RunSetup
             // The k-th modifier with this ID: a custom run can hold one modifier more than once with different settings.
             int occurrence = source.Modifiers.Take(i).Count(m => m == id);
             var recorded = i < source.ModifierProps.Count ? source.ModifierProps[i] : null;
-            var mutable = ModifierWithProps(model, id, recorded, occurrence, history, source.Label, notes);
+            string label = source.Label;
+            string? unresolved = null;
+            // Character cards without its character, in the recording or the run history: infer it (daily roll, then
+            // reading ahead). The run history, when there is one, is the game's own record and wins.
+            if (id == CharacterCardsInference.ModifierId && !HasCharacter(recorded)
+                && !(history is { } hh && HasCharacter(HistoryProps(hh.Root, id, occurrence))))
+            {
+                if (inferred == null)
+                {
+                    inferred = CharacterCardsInference.Complete(source.Seed, source.Modifiers, source.ModifierProps, characters,
+                        multiplayer ? script.PlayerIds : Array.Empty<ulong>(), script.Tape);
+                    notes.AddRange(inferred.Value.Notes);
+                }
+                if (HasCharacter(inferred.Value.Props[i]))
+                {
+                    recorded = inferred.Value.Props[i];
+                    label = "inference above";
+                }
+                else unresolved = inferred.Value.Notes.FirstOrDefault();
+            }
+            var mutable = ModifierWithProps(model, id, recorded, occurrence, history, label, notes, unresolved);
             modifiers.Add(mutable);
         }
         // The recorded mods and their builds are compared with this game's in ModBuildCheck, before the plan is made.
@@ -226,7 +247,7 @@ internal static class RunSetup
     /// neither source gives stops the replay with the reason.
     /// </summary>
     private static ModifierModel ModifierWithProps(ModifierModel canonical, string id, TapeModifierProps? recorded, int occurrence,
-        (string Name, JsonElement Root)? history, string label, List<string> notes)
+        (string Name, JsonElement Root)? history, string label, List<string> notes, string? unresolved = null)
     {
         ModifierModel? modifier = null;
         var props = recorded;
@@ -249,12 +270,15 @@ internal static class RunSetup
             try { _ = cards.CharacterModel; }
             catch (InvalidOperationException)
             {
-                throw new NotSupportedException($"This custom run's {id} modifier adds another character's cards, and the recording does not say whose " +
-                    "(Cairn Recorder writes it from 0.2.0). The game's run-history file for this seed has it; replay on the computer that played the run.");
+                throw new NotSupportedException($"This run's {id} modifier adds another character's cards, and the recording does not say whose " +
+                    "(Cairn Recorder writes it from 0.2.0). " + (unresolved is { } why ? why + " " : "") +
+                    "The game's run-history file for this seed has it; replay on the computer that played the run.");
             }
         }
         return modifier;
     }
+
+    private static bool HasCharacter(TapeModifierProps? p) => p != null && p.ModelIds.ContainsKey("CharacterModel");
 
     /// <summary>The <paramref name="occurrence"/>-th <c>props</c> of modifier <paramref name="id"/> in a run-history file.</summary>
     private static TapeModifierProps? HistoryProps(JsonElement root, string id, int occurrence)
@@ -340,6 +364,12 @@ internal static class RunSetup
             if (slot < 0) throw new InvalidDataException($"The start save's player {i + 1} is not one of the recording's players.");
             save.Players[i].UnlockState = plan.PlayerUnlocks[slot].ToSerializable();
         }
+        // A modifier the save has without settings gets the plan's (from the recording, run history or inference):
+        // Spire Mentor's engine (3197032b) writes Character Cards without its CharacterModel, and the game's top bar
+        // throws on such a modifier (seen on 25_11_2026_1P with seek by simulation).
+        for (int i = 0; i < save.Modifiers.Count && i < plan.Modifiers.Count; i++)
+            if (save.Modifiers[i].Props == null && save.Modifiers[i].Id == plan.Modifiers[i].Id)
+                save.Modifiers[i] = plan.Modifiers[i].ToSerializable();
         var state = RunState.FromSerializable(save);
         MegaCrit.Sts2.Core.Multiplayer.Game.INetGameService service = plan.IsCoop
             ? new ReplayHostService(plan.LocalPlayerId)

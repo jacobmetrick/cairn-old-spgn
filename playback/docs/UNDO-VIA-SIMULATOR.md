@@ -81,7 +81,7 @@ frames, overlay hidden), restricted to the records between the anchor and the ta
 | **One action / one decision back** | G of the current room (E if this session never entered it) | This room's records up to target | The common case. Later: M ring of the last ~20 decisions makes it instant. |
 | **To the start of a turn** | Same | Up to the turn's first record | Same as Rewind's turn rewind; turns are only a nicer UI label for a record index. |
 | **To a room's entry** | G or E | None | One load. |
-| **To a floor (any room, far back)** | G if cached, else E from the engine cache | None, or a few records if the floor has no map move (each act's Ancient, see §5.4) | This is where the simulator earns its place. |
+| **To a floor (any room, far back)** | G if cached, else E from the engine cache | None | This is where the simulator earns its place. |
 | **Forward again (redo)** | Same as any target | Same | Undo and seek are the same operation; redo needs no stack, only the tape. |
 
 Why not A alone for in-room targets: the engine cannot hand a mid-combat state to the game (§2), so A only covers room
@@ -348,9 +348,26 @@ Today (confirmed in mentor-accuracy unless marked):
 - **Export gaps:**
   - relic and card `props` (for example Happy Flower's `TurnsSeen`);
   - minimal history stats;
-  - `max_energy` fixed at 3;
-  - each act's Ancient floor has no engine save (`seek --all` saves on map-move records). The game itself does save
-    there, after the boss.
+  - `max_energy` fixed at 3.
+
+  Each act's Ancient floor is no longer a gap (engine `b9206cdc`, 2026-12-05). The game saves there, after the boss
+  (`EnterMapCoord` -> `EnterMapPointInternal` -> `SaveRun`, before the Ancient's room is entered). `seek --all` now
+  writes that save too:
+  - **Confirmed (code):** the engine already stands on the Ancient's screen at that move. It has healed, rolled the
+    options (Dusty Tome's Rewards read) and fired the room-entered hooks (Maw Bank, Terminal), but has not yet
+    advanced the act. So the save is built from a copy of the run taken when the boss rewards close, advanced into
+    the new act without those entry effects. The potion belt comes from the live run, because the engine resolves the
+    boss reward's potion swaps on the Ancient screen.
+  - **Confirmed (run):** floors 18 and 34 of 0VSKKWZQY9D2, ER0ZY92QYFGU and LHDBKP9JATAT (v0.114.0), each loaded in a
+    fresh game (env `undo-ancients`, `undo-ancients-2`), replayed to the end with every check clean. Every other
+    floor's save is unchanged.
+  - Playback's `native/cairn-sim.lock` still pins `3197032b`; its shipped engine makes these saves after the lock moves
+    to `b9206cdc` or later.
+  - **Blitz** differs. `EnterAct` moves to the Ancient itself, so the tape has no map move there, and it records
+    `ActEnter` after the Ancient's room entry. Seek saves at the act vote. Playback must drop that `ActEnter` on a
+    start (branch `claude/blitz-ancient-start`, not merged). With it, BHZSEBQ0SHYG floors 9 and 17 replay to the end
+    with one checksum difference (`nextRewardIds`). The non-Ancient Blitz floors 10 and 18 show the same difference,
+    so Playback's reward-set count is off on this Blitz tape (inferred: a Blitz-only miscount in `RunCounters`).
   A save with an applicable gap fails or skews the post-load check. So the gap list in the seek result must be checked
   against the run's relics. For example, any relic with props means "load, but expect differences in that relic's
   counter", or "don't use E here".
@@ -387,7 +404,7 @@ load; moving inside the room is a swap. Nothing goes to disk.
 2. **Room saves for the whole tape at open.** One `cairn-sim seek --all` pass through the C ABI (0.5–1.2 s for 45 rooms,
    §8.3), kept in memory: about 1.1 MB, or 0.25 MB gzipped. Replace a room's engine save with the game's own
    `ToSave(null)` when the replay enters that room (0.7 ms, §8.1). Fall back to G and S where the engine refuses
-   (modifier and co-op runs, mods the engine does not model, act Ancients).
+   (modifier and co-op runs, mods the engine does not model).
 3. **Step to any room** (back or forward): load that room's save, then pause before its first decision. Measured: load
    p50 1.6 s, p95 4.6 s headless (§8.4).
 4. **M for the current room.** Before each decision of the room the cursor is in, take an in-place copy of the model
@@ -405,10 +422,8 @@ can't make it), costs 0.7–1.4 GB of managed heap per run, made that replay 3�
 and can't be written to disk (§8.2). The room-save-plus-current-room design reaches every decision for about 1 MB of
 saves and at most about 150 MB of copies.
 
-Engine-side work that would widen E coverage, in order of payoff for the user's own runs: co-op runs, then a save at
-each act's Ancient floor. The game itself saves there (`EnterMapPointInternal` calls `SaveRun` before entering any map
-point, the Ancient included; confirmed in code). Only `cairn-sim seek --all` writes none, because it saves on map-move
-records.
+Engine-side work that would widen E coverage for the user's own runs: co-op runs. Single-player base-game runs have
+a save for every room after the run start, each act's Ancient floor included (§5.4, engine `b9206cdc`).
 
 Runs the engine can't model (unsupported mods) keep the non-sim path: S, then G for every room the replay enters,
 and M for the current room. Reaching a room not yet played means a fast replay forward from the last G.
@@ -503,8 +518,9 @@ the checksum taken with that copy. Then it wrote the live state back and replaye
 ### 8.3 Simulator speed
 
 `cairn-sim seek TAPE --all DIR` makes the save at every map move in one pass, including writing 45 pretty-printed
-start files: 0.47 s (0VSKKWZQY9D2), 0.67 s (ER0ZY92QYFGU), 1.18 s (LHDBKP9JATAT). It covers 45 of 48 floors; each
-act's Ancient floor has no map move, so it has no save.
+start files: 0.47 s (0VSKKWZQY9D2), 0.67 s (ER0ZY92QYFGU), 1.18 s (LHDBKP9JATAT). At the time it covered 45 of
+48 floors and skipped each act's Ancient floor. Since engine `b9206cdc` it covers 47 (floors 2-48; floor 1 is the run
+start), §5.4.
 
 It can't make anything finer that the game can load. The engine can clone its own state at every decision
 (`RunManager` is `Clone`), but the game has no reader for a mid-room state (§2).

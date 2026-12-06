@@ -75,6 +75,9 @@ internal sealed class ReplayController
     public RunPlan Plan { get; }
     public ReplayLog Log { get; }
     public int Cursor { get; private set; }
+
+    /// <summary>A ModChoice pick (E13 part E) whose screen a later input opens; see <see cref="ModChoiceReplay.SettleAsync"/>.</summary>
+    internal ModChoiceReplay.Held? HeldModChoice { get; set; }
     public PlaybackMode Mode { get; private set; } = PlaybackMode.Paused;
     /// <summary>Decisions per second in autoplay.</summary>
     public double Speed { get; set; } = 2.0;
@@ -734,6 +737,7 @@ internal sealed class ReplayController
                 break;
             }
         }
+        if (!_stopped && HeldModChoice != null) await ModChoiceReplay.SettleAsync(this, null);
         if (!_stopped)
         {
             EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
@@ -811,6 +815,10 @@ internal sealed class ReplayController
 
     private async Task<bool> ExecuteAsync(ReplayStep step)
     {
+        // E13 part E: a pick held for a screen a later input opens must be answered before the replay goes past that input.
+        if (step.Role is not (StepRole.Discarded or StepRole.ResumeEcho) && step.Record is not ModChoiceRecord
+            && !await ModChoiceReplay.SettleAsync(this, step))
+            return false;
         if (step.Record is CodexRecord codex) return await CodexDriver.ExecuteAsync(this, step, codex);
         if (step.Role is StepRole.Input or StepRole.Choice && Script.IsTeammates(step.Record))
             return await TeammateInputAsync(step);

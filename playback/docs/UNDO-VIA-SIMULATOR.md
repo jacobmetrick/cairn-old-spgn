@@ -958,3 +958,21 @@ but only for rooms entered in this session.
 - Not kept: a save with a finished room (the rewards after a fight: `pre_finished_room`); landing on a reward screen
   from such a save is the stretch goal.
 - Not tested: a co-op run (the path is generic; the co-op replay plays every seat).
+
+**Stepping back into a reward screen (the stretch goal; confirmed, run, `stepback-g`, windowed and headless, Playback
+0.9.73).** The game saves when a fight ends, with the room finished (`RunSaveManager.SaveRun(preFinishedRoom)`,
+`pre_finished_room` in the save), and a load of that save puts the run back on the fight's reward screen
+(`NGame.LoadRun(state, save.PreFinishedRoom)`, which Playback's start from a save already calls). Step back keeps that
+save too, as a start point at the record after the fight's CombatEnd boundary; `ReplayScript.StartingAt` accepts such a
+start (`AfterFightEnd`), and the room entry the load raises again is not taken as the tape's next one.
+- 4 runs of 2 step backs, each ending on a reward decision (a card reward, a potion), the replay then playing on through
+  the rewards into the next room with every check on: 4 of 4 clean after two fixes below. Step back to a reward
+  decision from the fight's end save: 1.8–2.4 s (from the room's start it replayed the whole fight).
+- On screen: the fight's loot screen with what was left to take (gold and the relic taken, the card reward open).
+- Not kept, because a replay from them parted from the tape (0VSKKWZQY9D2): the game's save at the end of an act's last
+  fight (its boss: diverged when leaving the next act's Ancient event, while a replay from the engine's save before that
+  fight is clean), and the game's room-entry save of an act's first room (the Ancient). Step backs there start from an
+  earlier save and replay. Cause not found.
+- The engine makes no such save (its saves are at room starts); a step back into the rewards of a fight the session
+  hasn't passed still replays that fight (from its room start, with the engine's state at the fight's last action
+  when the engine states are on).

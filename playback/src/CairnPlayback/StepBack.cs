@@ -87,9 +87,48 @@ internal static class StepBack
     /// that follows. A save with a finished room (the rewards after a fight) is not kept.</summary>
     public static void OnSavePoint(MegaCrit.Sts2.Core.Rooms.AbstractRoom? preFinishedRoom)
     {
-        if (preFinishedRoom != null) { _lastSave = null; return; }
+        if (preFinishedRoom != null)
+        {
+            _lastSave = null;
+            KeepCombatEndSave(preFinishedRoom);
+            return;
+        }
         try { _lastSave = RunManager.Instance.ToSave(null); }
         catch (Exception ex) { _lastSave = null; ModEntry.LogError($"Step back: could not take the run's save: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// The save the game writes when a fight ends, with the room finished (<c>pre_finished_room</c>): loading it puts
+    /// the run back on that fight's reward screen, as a resume does. Kept as a start point at the record after the
+    /// fight's CombatEnd boundary, so a step back to a reward decision needs no replay of the fight.
+    /// </summary>
+    private static void KeepCombatEndSave(MegaCrit.Sts2.Core.Rooms.AbstractRoom room)
+    {
+        if (ReplayController.Active is not { Script.Tape: { } tape } rc || RunManager.Instance.DebugOnlyGetState()?.TotalFloor is not int floor) return;
+        if (_gameSavesTape != rc.TapePath) { GameSaves.Clear(); _gameSavesTape = rc.TapePath; }
+        int from = rc.Cursor < rc.Script.Steps.Count ? rc.Script.Steps[Math.Max(0, rc.Cursor - 1)].Record.Index : int.MaxValue;
+        var records = tape.Records;
+        int k = -1;
+        for (int i = 0; i < records.Count - 1; i++)
+            if (records[i].Index >= from && records[i] is BoundaryRecord { Type: BoundaryType.CombatEnd } b && b.TotalFloor == floor) { k = i; break; }
+        if (k < 0) return;
+        int start = records[k + 1].Index;
+        if (GameSaves.ContainsKey(start)) return;
+        // The last fight of an act (its boss): a load of this save parted from the tape at the next act's Ancient
+        // (0VSKKWZQY9D2 floor 33, §8.11), where a replay from an earlier room save does not. Not kept.
+        for (int i = k + 1; i < records.Count; i++)
+        {
+            if (records[i] is not BoundaryRecord { Type: BoundaryType.RoomEnter }) continue;
+            for (int j = i + 1; j < records.Count && records[j] is BoundaryRecord; j++)
+                if (records[j] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
+            break;
+        }
+        try
+        {
+            string json = MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(RunManager.Instance.ToSave(room));
+            GameSaves[start] = new StartPoint(start, json, "the game's save at the fight's end, earlier in this session");
+        }
+        catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the fight's end save: {ex.Message}"); }
     }
 
     /// <summary>On each room entry during a replay: the save taken just before is that room's entry save, kept as a
@@ -106,9 +145,18 @@ internal static class StepBack
         for (int i = 0; i < records.Count; i++)
             if (records[i].Index >= from && records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter } b && b.TotalFloor == floor) { k = i; break; }
         if (k < 0) return;
+        int enter = k;
         while (k > 0 && records[k - 1] is BoundaryRecord { Type: not BoundaryType.RoomExit }) k--;
         int start = records[k].Index;
         if (GameSaves.ContainsKey(start)) return;
+        // An act's first room (its Ancient): a load of this save parted from the tape when leaving the event (0VSKKWZQY9D2
+        // floor 35, §8.11). Not kept: a step back there starts from the previous fight's end save instead.
+        for (int i = k; i < enter; i++)
+            if (records[i] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
+        for (int i = enter - 1; i >= 0 && records[i] is not BoundaryRecord { Type: BoundaryType.RoomEnter }; i--)
+            if (records[i] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
+        for (int i = enter + 1; i < records.Count && records[i] is BoundaryRecord; i++)
+            if (records[i] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
         try
         {
             string json = MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(save);

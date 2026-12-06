@@ -139,13 +139,25 @@ public sealed class ReplayScript
     /// This script for a replay that starts from a save at tape record <paramref name="record"/> (see
     /// <see cref="StartPoint"/>): every step before it becomes <see cref="StepRole.Discarded"/>, as the records a
     /// save-and-quit undid are, and the rest keep their roles. Decision numbers stay the whole tape's. The record must
-    /// begin a room: no player input or choice may come before the room's entry boundary.
+    /// begin a room: no player input or choice may come before the room's entry boundary. Or it comes right after a
+    /// fight's end (<see cref="AfterFightEnd"/>): a save with the room finished, which a load puts back on the fight's
+    /// reward screen.
     /// </summary>
+    /// <summary>True when the tape's record before <paramref name="record"/> is a fight's CombatEnd boundary.</summary>
+    public bool AfterFightEnd(int record)
+    {
+        if (Tape == null) return false;
+        var records = Tape.Records;
+        for (int i = 1; i < records.Count; i++)
+            if (records[i].Index == record) return records[i - 1] is BoundaryRecord { Type: BoundaryType.CombatEnd };
+        return false;
+    }
+
     public ReplayScript StartingAt(int record)
     {
         if (Tape == null) throw new InvalidOperationException("Only a tape can start from a save.");
         if (!Steps.Any(s => s.Record.Index == record)) throw new ArgumentOutOfRangeException(nameof(record), $"No record #{record} on the tape.");
-        foreach (var s in Steps.Where(s => s.Record.Index >= record && s.Role is not (StepRole.Discarded or StepRole.ResumeEcho)).OrderBy(s => s.Record.Index))
+        foreach (var s in Steps.Where(s => !AfterFightEnd(record) && s.Record.Index >= record && s.Role is not (StepRole.Discarded or StepRole.ResumeEcho)).OrderBy(s => s.Record.Index))
         {
             if (s.Record is BoundaryRecord { Type: BoundaryType.RoomEnter }) break;
             if (s.IsDecision)

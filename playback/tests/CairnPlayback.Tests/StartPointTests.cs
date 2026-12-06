@@ -110,4 +110,22 @@ public class StartPointTests
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
+
+    /// <summary>A save at a fight's end (the room finished) puts the run on the reward screen: a replay can start at the
+    /// record after the fight's CombatEnd, and the reward decisions after it stay decisions (§8.11).</summary>
+    [TapeFact(Solo)]
+    public void AStartRightAfterAFightsEndIsAllowed()
+    {
+        var full = ReplayScript.Build(SpgnTape.Load(TestTapes.Path(Solo)), null);
+        var records = full.Tape!.Records;
+        int k = records.ToList().FindIndex(r => r is BoundaryRecord { Type: BoundaryType.CombatEnd });
+        Assert.True(k >= 0 && k + 1 < records.Count);
+        int start = records[k + 1].Index;
+        Assert.True(full.AfterFightEnd(start));
+        Assert.False(full.AfterFightEnd(records[k].Index));
+        var script = full.StartingAt(start);
+        Assert.Equal(start, script.StartRecord);
+        Assert.All(script.Steps.Where(s => s.Record.Index < start), s => Assert.Equal(StepRole.Discarded, s.Role));
+        Assert.Contains(script.Steps, s => s.Record.Index >= start && s.IsDecision);
+    }
 }

@@ -559,6 +559,14 @@ internal sealed class ReplayController
     private void OnCombatBegan(CombatState _) => _combatBegan = CaptureNow("combat began");
     private void OnRoomEntered()
     {
+        // A start from a save with the fight finished (StepBack): the load enters that room again, which the tape
+        // doesn't record (its next room entry is the next room's).
+        if (!_loadedRoomEntered && Script.StartRecord is int start && Script.AfterFightEnd(start))
+        {
+            _loadedRoomEntered = true;
+            Log.Line($"Loaded the save at the fight's end: back on its reward screen (record #{start}).");
+            return;
+        }
         var snapshot = CaptureNow(nameof(BoundaryType.RoomEnter));
         if (snapshot != null && _combatBegan != null
             && RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom)

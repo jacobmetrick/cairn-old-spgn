@@ -281,6 +281,20 @@ of 13 tapes: 7,834 checksums compared, **0 differ** (was 1), all clean to the en
 v0.111.0 Spirebird, 20 tapes: 21,263 compared, 57 differ, all LND1ENVLW35P as above; all 20 replay to the end, 3 refused
 for their modifiers as before. Unit tests: 282 passed.
 
+**0.9.67: cancelled actions' IDs (spgn-spec E18, Cairn Recorder 0.5.4).** Follow-up to LND1ENVLW35P above.
+Confirmed in the decompiled v0.111.0, v0.113.1 and v0.114.0 `ActionQueueSet`: an action gets its ID before the queue
+decides to cancel it (a card play during a choice that cancels card plays, a player's action after their turn ended, a
+combat action after the combat ended), and queued actions are cancelled later too (`CombatEnded`, end of turn). Cairn
+Recorder up to 0.5.3 wrote the game's ID on every action that ran (E4, E5) but nothing for a cancelled one, so Cairn tapes
+had the same gap as Spirebird's, only visible as a missing ID. A scan of 23 Cairn tapes (v0.114.0, recorder 0.1.0 to
+0.5.3) found no such gap: every missing ID is a resume's (`action_resumed` count), so no existing tape shows a
+cancellation. Recorder 0.5.4 writes aux `action_cancelled` (key 8 the ID, key 10 the action type, key 4 the class name)
+for an action cancelled before it ran (`GameAction.BeforeCancelled`, unsubscribed when the action starts). Playback skips
+those IDs while it replays (`CancelledActionIds`: a prefix on `EnqueueWithoutSynchronizing` and
+`ResumeActionWithoutSynchronizing`, the two callers of `GetAndIncrementActionId`, which is small enough to be inlined),
+per tape session; a resume reset switches to the next session's IDs. `RunCounters` already counts the ID through aux key
+8. Not yet checked on a played tape: that needs a run that ends a fight with card plays still queued, recorded on 0.5.4.
+
 Where a check's time goes (0.9.9, headless, x4). Each replay log now ends with per-step timings: by kind of step, the
 slowest steps, and per 100 steps the frames, garbage collection, managed heap and scene nodes (`StepTimings`).
 Confirmed, from two headless runs:

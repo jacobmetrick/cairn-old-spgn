@@ -601,7 +601,8 @@ internal sealed class ReplayController
     /// raised in the replay, while the recorders wrote a combat end there (9LJM56441HVB and ER0ZY92QYFGU floor 45/38:
     /// every state checksum of the fight matched, then the replay waited for the end forever). So while the replay waits
     /// for a combat end, a combat won a second ago and over since then counts as ended, with the CombatWon snapshot; a
-    /// CombatEnded raised later for that same room is ignored.
+    /// CombatEnded raised later for that same room is ignored. The cause, a skipped <c>Cmd.Wait</c> that lets the room
+    /// proceed inside CombatWon, is handled by <see cref="ProceedAfterCombatEnds"/> since 0.9.61; this stays as a fallback.
     /// </summary>
     private void EndWonCombatWithoutEndedEvent()
     {

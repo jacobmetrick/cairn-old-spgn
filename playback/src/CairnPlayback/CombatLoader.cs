@@ -7,7 +7,9 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
+#if STS2_0113_OR_LATER // v0.111 has no Fool
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
+#endif
 using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Rngs;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -271,7 +273,7 @@ internal static class CombatLoader
                 int level = c["upgrade_level"] is JsonNode ul ? I(ul) : (B(c["upgraded"]) ? 1 : 0);
                 if (level > card.CurrentUpgradeLevel)
                 {
-                    while (card.CurrentUpgradeLevel < level) card.UpgradeInternal(silent: true);
+                    while (card.CurrentUpgradeLevel < level) GameBuild.UpgradeSilently(card);
                     card.FinalizeUpgradeInternal();
                 }
                 else if (level < card.CurrentUpgradeLevel) gaps.Add("card-downgrade:" + id);
@@ -482,6 +484,9 @@ internal static class CombatLoader
     /// <summary>The Fool's arrow slots: engine status 1 Retrieved, 2 Away, 3 Destroyed (no slot in the game).</summary>
     private static void LoadArrows(JsonObject fool, PlayerCombatState pcs, List<string> gaps)
     {
+#if !STS2_0113_OR_LATER
+        gaps.Add("arrows");
+#else
         if (ArrowsField?.GetValue(pcs) is not List<ArrowSlot> slots || fool["arrows"] is not JsonArray arrows) { gaps.Add("arrows"); return; }
         var want = arrows.OfType<JsonArray>().Select(a => I(a[0])).Where(st => st != 3).ToList();
         while (slots.Count > want.Count) slots.RemoveAt(slots.Count - 1);
@@ -492,6 +497,7 @@ internal static class CombatLoader
             if (slots[i].Status != st) slots[i].Status = st;
         }
         if (fool["impaled"] is JsonArray imp && imp.Count > 0) gaps.Add("fool-impaled");
+#endif
     }
 
     /// <summary>

@@ -227,8 +227,46 @@ replay at 3 (found by the same search). It is not resume-related: combat state i
 the end. MTL5GLDY9GEF (co-op without per-player states) and 4B4ZBNTFM1FB (Downfall) are refused as before.
 v0.111.0 Spirebird, 20 tapes (3 more refused for their modifiers): 20,227 compared, 57 differ, all on LND1ENVLW35P, from
 #2043 (a play of CARD.OVERCLOCK), before its only resume (#2177), so already compared up to 0.9.54; not investigated.
-All 20 replay to the end. Not checked: v0.113.1 tapes (no Playback build for that game).
+All 20 replay to the end.
+v0.113.1 (0.9.57, the new `-GameTarget v0113` build; sts2-envs `v0113-check`), all 33 SpgnRecorder tapes, 11 with
+resumes (17 resume resets): 21,086 checksums compared, 1 differs; 29 replay to the end clean. Not clean:
+YZG7Z1T6S8HN #409, the Sunken Statue exit (GRAB_SWORD) 11 records after a resume into combat-end rewards (#398), one
+checksum, the next ones agree; 1A8YABBLN28H #444 (Blitz, before its resumes), "the previous purchase never finished"
+after a Blitz enchanted card reward entry and its card choice; EJQXA03K2YT8 #1182 (Blitz, after its resumes), a
+Blitz potion reward not on screen after a card upgrade entry and its deck choice; 1AXWQUHUDX2Z #70, a debug session
+(a relic from nowhere), a tape limitation. None investigated yet. Seek by simulation is not used on v0.113.1: engine
+ebb524f9's `seek` checks the tape's build string ("v0.113.1") against its model names ("v0.113.0") instead of
+parsing it (its `GameVersion` parser maps 0.113.1 to its 0.113.0 model), so it refuses and Playback fast-forwards.
 A creature's combat ID in a checksum's description (`#C279`) is now ignored when matching records, like object hashes.
+
+**0.9.61: the two checksum differences left after 0.9.55.** Each was found from the replay's own state dump (a Spirebird
+repro tape of the replay, decoded with tape-convert `TAPE_CONVERT_RAW=1`) and by searching the field value that gives the
+recorded XxHash32.
+
+- **9LJM56441HVB #2073 (turn number 4 recorded, 3 replayed): fixed in Playback** (`CombatEndOrder.cs`). Confirmed in the
+  decompiled v0.114.0 code: the Battleworn Dummy escapes at the enemy turn's end (`AfterSideTurnEnd`), `CheckWinCondition`
+  runs `EndCombatInternal`, which sets `IsInProgress` false, so `EndEnemyTurn` then runs `SwitchSides` and the turn
+  number becomes 4. That needs `EndCombatInternal` to get past `CombatWon`. A fight without rewards proceeds from
+  `NCombatUi.OnCombatWon` through `ProceedWithoutRewards`: `Cmd.Wait(1f)`, then the event resumes and
+  `CombatManager.Reset` drops the combat. Under Instant fast mode or `NonInteractiveMode` (a fast-forward, a headless
+  check) that wait is skipped, the room proceeds inside `CombatWon`, and neither `CombatEnded` nor `SwitchSides` runs.
+  This was also why the replay never saw `CombatEnded` for these fights (the fallback `EndWonCombatWithoutEndedEvent`).
+  Now, in a replay whose game skips that wait, the room proceeds a frame later, unless the tape says the recording's game
+  was at Instant too (E12 key 28.1). Generic: any fight without rewards, no event named. 9LJM56441HVB: 917 of 917
+  checksums equal (was 916), and the fallback no longer fires.
+- **LND1ENVLW35P #2043-#2155 (57 differences): the tape, not Playback; not fixed.** Confirmed: the recorded checksum at
+  #2043 is the replay's state with `lastExecutedActionId` 816 instead of 814 (every other field equal), and every
+  difference is an action checksum of that one fight (floor 46). The rest-site exit (#2171) and the boss fight after the
+  resume match again (no action ID in them, or reset by the resume). The previous fight ended on a quick chain of
+  OVERCLOCK plays (#2029). `ActionQueueSet.EnqueueWithoutSynchronizing` gives an action its ID before checking whether
+  to cancel it, and actions still queued when a combat ends are cancelled. Inferred: two card plays were queued after
+  the killing one and cancelled; the Spirebird tape has executed actions only, so the replay cannot know those two IDs
+  were taken. A recorder that wrote cancelled actions (or the ID at each action) would close this.
+
+Check (headless, sts2-envs `reg0957-114` and `reg0957-111`, 2026-12-06), the same sets as 0.9.55: v0.114.0, 15 replays
+of 13 tapes: 7,834 checksums compared, **0 differ** (was 1), all clean to the end, MTL5GLDY9GEF refused as before.
+v0.111.0 Spirebird, 20 tapes: 21,263 compared, 57 differ, all LND1ENVLW35P as above; all 20 replay to the end, 3 refused
+for their modifiers as before. Unit tests: 282 passed.
 
 Where a check's time goes (0.9.9, headless, x4). Each replay log now ends with per-step timings: by kind of step, the
 slowest steps, and per 100 steps the frames, garbage collection, managed heap and scene nodes (`StepTimings`).

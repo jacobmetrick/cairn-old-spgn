@@ -57,6 +57,8 @@ internal static class UndoMeasure
     internal static string Label => _label;
     /// <summary>Screenshots before the trials and after the jump (checks/shots), for a windowed run.</summary>
     public static readonly bool LoadShot = LoadOn && Args.Contains("--cairn-measure-undo-load-shot");
+    /// <summary>Use the choice IDs the reference logged at the target (a rewind to a passed decision) instead of the tape's count.</summary>
+    public static readonly bool LoadLoggedIds = LoadOn && Args.Contains("--cairn-measure-undo-load-logged-ids");
 
     public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 
@@ -87,6 +89,7 @@ internal static class UndoMeasure
         _label = Path.GetFileName(tapePath) + (startRecord is int r ? $"@{r}" : "");
         _originTicks = Stopwatch.GetTimestamp();
         _roomEnters = 0;
+        CombatLoadTrial.OutOfCombat(); // a replay can start right in a fight, after one that stopped at that fight
         _roomEnterSteps = 0;
         Held.Clear();
         _prev = _fightFirst = _prevFightFirst = null;

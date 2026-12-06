@@ -4,6 +4,7 @@ using Xunit;
 
 namespace CairnPlayback.Tests;
 
+[Collection("ModelIdCache")] // TapeRows swaps the game's net-ID cache (TapeIdScope)
 public class SimSeekTests
 {
     [Fact]

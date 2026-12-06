@@ -13,7 +13,7 @@
     build.ps1 reads the same list.
   -->
   <PropertyGroup>
-    <Sts2GameVersions>0.111;0.114</Sts2GameVersions>
+    <Sts2GameVersions>0.111;0.113;0.114</Sts2GameVersions>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -106,7 +106,7 @@ internal static class CoopView
     /// <summary>A Blitz merchant purchase, as <c>MerchantEntryPurchasedMessage</c> for that player's entry of this type.</summary>
     private static async Task<bool> BlitzPurchaseAsync(ReplayController c, ReplayStep step, ReplayHostService host, AuxRecord aux, string entryType)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         // v0.111 has no MerchantEntryPurchasedMessage: a teammate's purchase cannot be delivered to the host.
         await Task.CompletedTask;
         c.Diverge(step, "shop", $"{c.PlayerLabel(aux.Owner)}'s purchase cannot be replayed on game v0.111 (no purchase message)");
@@ -342,7 +342,7 @@ internal static class CoopView
     /// <summary>A purchase, as <c>MerchantEntryPurchasedMessage</c> with the entry's ID in that player's own shop.</summary>
     private static async Task<bool> PurchaseAsync(ReplayController c, ReplayStep step, ReplayHostService host, ShopBuyRecord buy)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         // v0.111 has no MerchantEntryPurchasedMessage: a teammate's purchase cannot be delivered to the host.
         await Task.CompletedTask;
         c.Diverge(step, "shop", $"{c.PlayerLabel(buy.Owner ?? 0)}'s purchase cannot be replayed on game v0.111 (no purchase message)");

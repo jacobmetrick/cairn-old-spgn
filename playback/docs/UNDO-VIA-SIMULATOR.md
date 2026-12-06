@@ -361,11 +361,11 @@ Today (confirmed in mentor-accuracy unless marked):
   - **Confirmed (run):** floors 18 and 34 of 0VSKKWZQY9D2, ER0ZY92QYFGU and LHDBKP9JATAT (v0.114.0), each loaded in a
     fresh game (env `undo-ancients`, `undo-ancients-2`), replayed to the end with every check clean. Every other
     floor's save is unchanged.
-  - Playback's `native/cairn-sim.lock` still pins `3197032b`; its shipped engine makes these saves after the lock moves
-    to `b9206cdc` or later.
+  - Playback 0.9.54 ships engine `b9206cdc`. **Confirmed (run):** an in-game sim seek to floor 34 then replays
+    0VSKKWZQY9D2 and ER0ZY92QYFGU clean to the end (env `simseek-0954`).
   - **Blitz** differs. `EnterAct` moves to the Ancient itself, so the tape has no map move there, and it records
     `ActEnter` after the Ancient's room entry. Seek saves at the act vote. Playback must drop that `ActEnter` on a
-    start (branch `claude/blitz-ancient-start`, not merged). With it, BHZSEBQ0SHYG floors 9 and 17 replay to the end
+    start (Playback 0.9.53). With it, BHZSEBQ0SHYG floors 9 and 17 replay to the end
     with one checksum difference (`nextRewardIds`). The non-Ancient Blitz floors 10 and 18 show the same difference,
     so Playback's reward-set count is off on this Blitz tape (inferred: a Blitz-only miscount in `RunCounters`).
   A save with an applicable gap fails or skews the post-load check. So the gap list in the seek result must be checked

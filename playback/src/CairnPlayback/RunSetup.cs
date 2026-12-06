@@ -404,6 +404,13 @@ internal static class RunSetup
         if (next.Count > 0) RunManager.Instance.RewardsSetSynchronizer.FastForwardRewardIds(next);
     }
 
+    /// <summary>Rewind prototype (CombatLoader): the ID counters as the recording had them before a combat decision.</summary>
+    internal static void FastForwardIdsForLoader(RunState state, Spgn.RunCounters counters)
+    {
+        FastForwardChoiceIds(state, counters.NextChoiceIds, coop: false);
+        FastForwardRunCounters(state, counters, coop: false);
+    }
+
     private static readonly FieldInfo? StarsField =
         typeof(PlayerCombatState).GetField("_stars", BindingFlags.Instance | BindingFlags.NonPublic);
 

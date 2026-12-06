@@ -16,7 +16,7 @@ namespace CairnPlayback;
 /// </summary>
 internal static class CombatDump
 {
-    private static string? _file;
+    private static readonly Dictionary<string, string> Files = new();
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -35,7 +35,7 @@ internal static class CombatDump
             writer.WriteStringValue(value.ToString());
     }
 
-    public static void Write(string label, int record)
+    public static void Write(string label, int record, string prefix = "undo-combat", string? tag = null)
     {
         try
         {
@@ -49,19 +49,22 @@ internal static class CombatDump
             {
                 ["tape"] = label,
                 ["s"] = record,
+                ["tag"] = tag,
                 ["checksum"] = rm.ChecksumTracker.GenerateChecksum(state),
                 ["creatures"] = state.Creatures,
                 ["players"] = state.Players,
                 ["rng"] = state.Rng,
                 ["moves"] = moves,
+                ["nextChoiceIds"] = state.nextChoiceIds,
+                ["nextRewardIds"] = state.nextRewardIds,
             };
-            if (_file == null)
+            if (!Files.TryGetValue(prefix, out var file))
             {
                 string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
                 Directory.CreateDirectory(dir);
-                _file = Path.Combine(dir, $"undo-combat-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl");
+                Files[prefix] = file = Path.Combine(dir, $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl");
             }
-            File.AppendAllText(_file, JsonSerializer.Serialize(line, Options) + "\n");
+            File.AppendAllText(file, JsonSerializer.Serialize(line, Options) + "\n");
         }
         catch (Exception ex)
         {

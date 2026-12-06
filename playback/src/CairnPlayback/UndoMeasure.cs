@@ -50,6 +50,13 @@ internal static class UndoMeasure
     public static readonly bool MementoOn = Enabled && Args.Contains("--cairn-measure-undo-memento");
     public static readonly bool StopAtNextRoom = Enabled && Args.Contains("--cairn-measure-undo-room");
     public static readonly bool CombatDumpOn = Enabled && Args.Contains("--cairn-measure-undo-combat");
+    /// <summary>Stage 2 of the combat loader (<see cref="CombatLoadTrial"/>).</summary>
+    public static readonly bool LoadOn = Enabled && Args.Contains("--cairn-measure-undo-load");
+    /// <summary>Which decision a fight jumps to after the trials: mid (default), last, second, none.</summary>
+    public static readonly string LoadJump = Args.FirstOrDefault(a => a.StartsWith("--cairn-measure-undo-load-jump="))?.Split('=', 2)[1] ?? "mid";
+    internal static string Label => _label;
+
+    public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 
     private static string? _file;
     private static string _label = "";
@@ -59,7 +66,7 @@ internal static class UndoMeasure
     private static Memento? _prev, _fightFirst, _prevFightFirst;
     private static bool _wasInCombat;
 
-    private static void Write(string kind, params object?[] cols)
+    internal static void Write(string kind, params object?[] cols)
     {
         if (_file == null)
         {
@@ -106,6 +113,7 @@ internal static class UndoMeasure
     {
         if (!Enabled) return;
         bool inCombat = CombatManager.Instance.IsInProgress;
+        if (!inCombat) CombatLoadTrial.OutOfCombat();
         Write("step", step.Number, step.Record.Index, step.Role, step.IsDecision ? 1 : 0, inCombat ? 1 : 0, $"{MsSince(_originTicks):F1}");
         if (!MementoOn) return;
         if (!inCombat) { if (_wasInCombat) { _prevFightFirst = _fightFirst ?? _prevFightFirst; _fightFirst = null; _prev = null; } _wasInCombat = false; return; }
@@ -115,7 +123,7 @@ internal static class UndoMeasure
         catch (Exception ex) { Write("error", step.Record.Index, ex.GetType().Name, ex.Message.Replace('\t', ' ').Replace('\n', ' ')); }
     }
 
-    private static uint Checksum()
+    internal static uint Checksum()
     {
         var rm = RunManager.Instance;
         var state = NetFullCombatState.FromRun(rm.DebugOnlyGetState()!, null);

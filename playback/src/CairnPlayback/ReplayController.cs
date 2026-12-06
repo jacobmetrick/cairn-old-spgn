@@ -490,6 +490,8 @@ internal sealed class ReplayController
 
     private MegaCrit.Sts2.Core.GameActions.ActionExecutor? _executor;
     private ChecksumCheck? _checksums;
+    /// <summary>Rewind prototype (UndoMeasure, combat load): the record the replay jumps to after this step.</summary>
+    private int? _jumpToRecord;
 
     private void InstallSelector()
     {
@@ -728,6 +730,19 @@ internal sealed class ReplayController
                 if (choice == UserChoice.Retry) continue;
             }
             Cursor++;
+            if (_jumpToRecord is int jumpTo)
+            {
+                _jumpToRecord = null;
+                int to = -1;
+                for (int k = Cursor; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == jumpTo) { to = k; break; }
+                if (to >= 0)
+                {
+                    int skipped = _checksums?.SkipBefore(jumpTo) ?? 0;
+                    Log.Line($"Combat load: steps {Cursor}..{to - 1} jumped over ({skipped} recorded checksums not expected)");
+                    Cursor = to;
+                }
+                else Log.Line($"Combat load: no step for record #{jumpTo}; replay goes on from the load");
+            }
             Changed?.Invoke();
             if (CheckMode && TimerProbe.Enabled) await TimerProbe.AfterStepAsync(this);
             // --cairn-check-takeover: Take over headless, through the same path as the button and the player's move.
@@ -1084,6 +1099,16 @@ internal sealed class ReplayController
         {
             await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
             UndoMeasure.DumpCombat(step.Record.Index);
+        }
+        if (UndoMeasure.LoadOn && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            if (await UndoMeasure.AtCombatDecisionAsync(this, step) is int jump)
+            {
+                _jumpToRecord = jump;
+                Log.Line($"#{record.Index} step {step.Number}: combat load, jumping to record #{jump}");
+                return true;
+            }
         }
         Log.Line($"#{record.Index} step {step.Number}: {action}");
         Issue(gameAction);

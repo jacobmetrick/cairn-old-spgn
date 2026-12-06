@@ -114,9 +114,10 @@ internal sealed class ReplayController
     /// <param name="replayAnyway">Replay a tape that needs a mod this game has not loaded (<see cref="ModBuildRefusedException"/>).</param>
     /// <param name="simSeekFloor">A check only (<see cref="BulkCheck.SimSeekArgument"/>): start from the engine's save at this floor.</param>
     public static async Task<ReplayController> StartAsync(string tapePath, int? viewSlot = null, int? seekFloor = null, bool check = false,
-        StartPoint? start = null, bool replayAnyway = false, int? simSeekFloor = null)
+        StartPoint? start = null, bool replayAnyway = false, int? simSeekFloor = null, int? stepBackTo = null)
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
+        if (stepBackTo == null) StepBack.FreshReplay();
         UndoMeasure.BeginReplay(tapePath, start?.Record);
         ReplayScript script;
         List<DecodedAction> actions = new();
@@ -165,7 +166,13 @@ internal sealed class ReplayController
             foreach (var m in TapeDecoder.DecodeMessages(coopTape))
                 controller._messages[m.Record.Index] = m;
         Active = controller;
+        controller.ViewSlot = viewSlot;
+        controller.StartPointUsed = start;
         controller.Log.Header(plan, actions, choices);
+        // §8.11: the engine's states for the rooms before the landing, made on a worker thread while the run loads.
+        if (script.Tape is { } landed && (start?.Record ?? (seekFloor is int sf ? EngineStates.RoomStartAt(landed, sf) : null)) is int landing)
+            EngineStates.Prefetch(landed, tapePath, landing);
+        else EngineStates.Prefetch(null, tapePath, 0);
         controller.SimNote = simNote;
         if (simNote != null) controller.Log.Line(simNote);
         if (replayAnyway) controller.Log.Line("Warning: replaying anyway, without a mod the tape needs. Its entries on the tape are skipped where they cannot be applied.");
@@ -214,7 +221,7 @@ internal sealed class ReplayController
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
             controller.CheckMode = check;
-            if (check) controller.BeginSeek(int.MaxValue);
+            if (check || stepBackTo != null) controller.BeginSeek(int.MaxValue);
             else if (seekFloor is int floor && floor > 0) controller.BeginSeek(floor);
             _ = TaskHelper.RunSafely(controller.RunAsync());
         }
@@ -246,6 +253,7 @@ internal sealed class ReplayController
         _selectorScope?.Dispose();
         _selectorScope = null;
         _broker.Clear();
+        LoadGuard.ReplayEnded(this);
         if (!Finished) foreach (string line in _timings.Report()) Log.Line(line);
         // Cairn E13 part C: the player's own config values go back once the replay is over.
         if (DeclaredConfigReplay.Restore() is { } restored) Log.Line(restored);
@@ -417,9 +425,16 @@ internal sealed class ReplayController
 
     private bool _reportedToCheck;
 
+    /// <summary>The co-op seat the replay was started for (null: the recording player).</summary>
+    internal int? ViewSlot { get; private set; }
+    /// <summary>The save the replay started from, if any.</summary>
+    internal StartPoint? StartPointUsed { get; private set; }
+    /// <summary>Stopped to start again for a step back (<see cref="StepBack"/>): not the end of a check's replay.</summary>
+    internal bool Restarting { get; set; }
+
     private void ReportToCheck()
     {
-        if (!CheckMode || _reportedToCheck) return;
+        if (!CheckMode || _reportedToCheck || Restarting) return;
         _reportedToCheck = true;
         BulkCheck.ReplayEnded(this);
     }
@@ -564,6 +579,7 @@ internal sealed class ReplayController
         _loadedRoomEntered = true;
         _combatBegan = null;
         ModState?.OnRoomEntered();
+        StepBack.OnRoomEntered(this);
         UndoMeasure.OnRoomEntered();
         Observe(BoundaryType.RoomEnter, snapshot);
     }
@@ -703,7 +719,8 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
-            if (UndoMeasure.ShouldStop(step, Script.StartRecord))
+            LoadGuard.BeforeStep(this, step);
+            if (UndoMeasure.ShouldStop(step, Script.StartRecord) && !StepBack.Before(step))
             {
                 // Let the room entry finish before the run is torn down: its async continuation (a treasure room's
                 // relic session, an event) would otherwise run against the next run's synchronizers (rewind §8.5).
@@ -717,6 +734,14 @@ internal sealed class ReplayController
             }
             if (step.IsDecision && Seeking && SeekTargetReached())
                 EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
+            if (step.IsDecision && StepBack.Arrived(this, step) && !CheckMode)
+                EndSeek($"stepped back to step {step.Number}", pause: true);
+            // A step back is under way: this replay ends at the main menu.
+            if (Restarting)
+            {
+                await WaitUntilAsync(() => !Restarting, 60);
+                if (_stopped) break;
+            }
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
             {
                 if (!await GateAsync()) break;
@@ -789,6 +814,7 @@ internal sealed class ReplayController
         if (!_stopped)
         {
             EndSeek(SeekFloor == int.MaxValue ? "end of the tape" : $"the tape ended before floor {SeekFloor}", pause: false);
+            LoadGuard.ReplayEnded(this);
             Finished = true;
             if (AttentionShow.Enabled) Log.Line($"attention: {Attention.EntriesShown} entries shown, {Attention.ViewsOpened} views opened");
             Status = Divergences.Count == 0 ? "Finished with no divergence" : $"Finished with {Divergences.Count} divergence(s)";
@@ -1135,6 +1161,26 @@ internal sealed class ReplayController
         {
             await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
             UndoMeasure.DumpCombat(step.Record.Index);
+        }
+        if (StepBack.Target != null && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            if (await StepBack.AtCombatActionAsync(this, step) is int back)
+            {
+                _jumpToRecord = back;
+                Log.Line($"#{record.Index} step {step.Number}: step back, engine state written, jumping to record #{back}");
+                return true;
+            }
+        }
+        else if (StepBack.MeasureStart(this, step))
+        {
+            await WaitUntilAsync(() => !Restarting, 60);
+            if (_stopped) return true;
+        }
+        if (LoadGuard.Pending && CombatManager.Instance.IsInProgress)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            await LoadGuard.HealAsync(this, step);
         }
         if (UndoMeasure.LoadOn && CombatManager.Instance.IsInProgress)
         {

@@ -844,3 +844,117 @@ reward set, action, hook), set as logged.
 - For that forward use, the next gaps by count are the turn's combat history and power internal data. Both need an
   engine export and a writer; the history could also be rebuilt by replaying the turn's earlier actions from the
   turn start, which a loader could land on instead (turn starts have empty history).
+
+### 8.11 Plan: stepping back across rooms with engine states, and the screen after a load (2026-12-06)
+
+**Plan (decided with the user).** A seek to a room always lands at the room's start (its room save). On landing,
+cairn-sim replays the previous rooms (usually 1–3, enough for about 15 decisions) on a background thread and keeps the
+engine state at each combat decision; this needs nothing from the game, so it runs while the user watches the room.
+Stepping back through a fight writes that decision's engine state with the loader (100% checksum-equal on arrival,
+§8.10); crossing back into an earlier room loads that room's save first. Playing on from a loaded decision checks the
+checksum after each action and writes the engine state again where it differs. Decisions outside combat (events,
+shops, rest sites, the map) and content the engine can't model fall back to the room save plus a replay in the game.
+Steps:
+1. the screen rebuilt after a load (below);
+2. the background engine replay of the previous rooms on landing;
+3. stepping back with the loader, across room boundaries with the room save;
+4. the per-action checksum check and re-load when playing on;
+5. the in-game fallback for non-combat decisions and unmodelled content.
+
+**Screen after a load (confirmed, windowed, `undo-load-shot`, the two rooms of §8.9, Playback 0.9.67).**
+`CombatLoader.RefreshScreen` now sets the draw, discard and exhaust pile buttons' counts from the loaded piles (the
+buttons otherwise count one card at a time as the game's move animations finish) and refreshes the end-turn button
+through the game's own handler for an un-ended turn (label "End Turn N" from the loaded turn number, enabled state,
+pulse). 0VSKKWZQY9D2 floor 15, round 1 → 2: draw 10, discard 5 and "End Turn 2" shown, as loaded (they showed 16, 0 and
+"End Turn 1" before). Not yet checked on screen: the Fool's bow and arrows indicator after a load.
+
+**Engine states on landing (confirmed, run, `engine-states`, the 89 room starts of the three tapes, headless,
+Playback 0.9.68).** `EngineStates` (step 2): when a replay starts at a room (a start point, or a seek to a floor), a
+worker thread asks the engine for its combat states at the records of up to 6 rooms before the landing
+(`combat_states` with `records`) and keeps the nearest whole rooms that cover at least 15 combat decisions. It runs
+while the game loads the room. Off unless `--cairn-engine-states` or the undo measurements turn it on.
+- 89 landings, no engine refusal or error; 3,027 states kept, every one equal to the engine's whole-tape dump of
+  §8.10 (which the loader writes 2,149 of 2,149 checksum-equal).
+- Time from the replay's start to the states being ready: p50 159 ms, p95 228 ms, max 256 ms (the engine replays the
+  tape from its start each time).
+- Rooms kept: 1 (37 landings), 2 (30), 3 (18), 4–5 (4). 5 landings have fewer than 15 decisions behind them: the
+  run's first rooms.
+- All 89 replays finished their room with no divergence while the engine ran.
+- Not measured: the frame time while the engine runs (one core, about 0.2 s).
+
+**Step back (confirmed, run, `stepback`, 19 room starts of the three tapes, 15 step backs in a row from each landing's
+first fight decision, headless; `stepback-shot`, windowed; Playback 0.9.70).** `StepBack` (step 3), the overlay's
+**Back** button: the previous decision on the whole tape's script (a replay from a save marks the steps before it as
+discarded) is the target. The replay starts again from the latest room save at or before the target (the engine's for
+the target's floor, else the floor before, else the replay's own start or the run's start), through the main menu, and
+fast-forwards. At the fight's first action it writes the engine's state for the target and jumps there when the target
+is a fight decision: an action with an engine state, or a choice right after one (the game waits inside that action for
+the choice, which a state can't recreate, so the action's state is loaded and the game plays it up to the choice).
+Anything else (rewards after the fight, events, the map) is reached by fast-forwarding the game. The replay pauses at
+the target.
+- 285 step backs, no error or hang. 198 through the engine (187 at the target, 11 at the action before a choice), 87 by
+  the game.
+- Checksum at the target against a normal replay's (the reference; fight decisions only): 156 of 164 equal through the
+  engine; 1 of 1 by the game. The 8 others are one fight (LHDBKP9JATAT floor 4) at decisions before the game settled a
+  hand choice by itself: such a choice is not on the tape, RunCounters places its ID at the fight's start, and where
+  it really happened can't be told from the tape. Once the tape shows a later recorded choice before the target, the
+  ID is known to have been used, and the step back adds it (4 step backs; before this fix those were the ones that
+  differed). Inferred fix for the 8: the engine exports the game's choice ID counter with each state.
+- Time from the button to the pause at the target: p50 2.8 s, p95 5.1 s, max 8.2 s headless (engine p50 2.7 s, game
+  p50 3.0 s); windowed 4.3–6.1 s. The room load dominates, so the engine path is only a little faster than the game's
+  own fast-forward, which is exact.
+- Playing on from the last target to the room's end (the check's verdict): 10 of 19 clean, as §8.10's forward jumps
+  (state the loader doesn't write: the turn's combat history, power internal data; another session adds these).
+- On screen (windowed, LHDBKP9JATAT floor 4 and 0VSKKWZQY9D2 floor 15, 4 step backs each): the fight at the target
+  with its hand, piles, powers and "End Turn N"; a reward screen at a card reward after the gold was taken.
+- Not done: the in-memory copy for decisions played in this session (§8.2), which would avoid the room load inside the
+  current room; a cover for the main-menu flash; co-op runs (the engine refuses them, so a step back fast-forwards from
+  the replay's own start or the run's start, which can take minutes).
+- Default: the Back button replays in the game (exact) unless `--cairn-engine-states` is given, until step 4 checks
+  every action after a load.
+- Once, after about 50 restarts in a row, the game's asset loader failed while starting the run on the main menu's
+  first frame and the replay hung; the step back now waits 10 frames on the main menu first (not seen since, 285 step
+  backs).
+
+**Playing on after a load (confirmed, run, `guard-fwd`, the 89 room starts of the three tapes, headless, Playback
+0.9.71).** `LoadGuard` (step 4): after an engine load, until the fight ends on the tape, a state checksum that differs
+from the tape's is held instead of reported, and at the next fight action the engine's state for that decision is
+written again (same tape counters at both ends, so no ID moves). A difference still open when the fight ends (no
+engine state left to write), or after 8 writes, is reported as the divergence it was. Test: each room's fight jumps
+to its middle decision (`--cairn-measure-undo-load-jump=mid`, `-notrials` skips §8.9's trials, `-guard` arms the
+guard), then plays to the next room with every check on.
+- Clean to the room's end: 74 of 89, against 51 of 87 for the same jumps without the guard (§8.10). 87 jumps, 84
+  checksum-equal at the target (the 3 others: LHDBKP9JATAT floor 4's self-settled choice, §8.11 step 3, and two more).
+- 26 fights parted from the tape after the jump: 23 came back clean after 1–8 writes (11 after one); 92 writes in all,
+  p50 0.4 ms.
+- Still diverging (15): 3 rooms, the first fight of act 3 on every tape (floor 33), matched after one write but then hung
+  after the turn's end (the enemies' turn never started; cause not found); 3 still differing after 8 writes; 2 where
+  the tape has a hand choice the game didn't ask for (the write at the action before it doesn't recreate what the
+  choice depends on); 1 deck checksum at the fight's end; the rest a difference after the fight's last action, with no
+  engine state left to write.
+- Inferred: most of what the writes repair is the state the loader doesn't write yet (combat history, power internal
+  data, being added by another session); once those are written, fewer writes should be needed.
+- The guard runs only after an engine load: step back with `--cairn-engine-states`, or the measurements. A normal
+  replay is unchanged (the three full tapes replay clean).
+
+**The act 3 hang (confirmed, run, `guard-33` and `guard-fwd`, Playback 0.9.72).** The first fight of act 3 hung on
+all three tapes after a load: the game's turn loop died at the enemies' turn start with a null reference in
+`SandpitPower.AllAffectedCreatures`, which reads the power's `Target`. The game sets `PowerModel.Target` when a monster
+applies an instanced power ("used on instanced powers that each target a player"); the loader created the power without
+it. It now sets the player creature as the target of an instanced power it creates on a monster, as it sets the
+applier of a per-applier one. The three rooms play on clean; all 89: 77 clean to the room's end (from 74), 90 writes.
+
+**The game's own room saves (step 5, confirmed, run, `stepback-g`, 4 rooms, 10 step backs each with the engine's saves
+turned off, `--cairn-stepback-no-engine-saves`; Playback 0.9.72).** At each point the game would save (a replay runs
+with saving off, but `RunSaveManager.SaveRun` is still called), the run's `ToSave(null)` is taken; on the room entry
+that follows it is kept as a start point at the room's first record (the one after leaving the previous room, where the
+engine's saves start). A step back starts from the latest of the game's saves and the engine's at or before the target
+(the game's on a tie: its own resume path). This is §5.5's **G**: it needs no engine, so it covers co-op and modded runs,
+but only for rooms entered in this session.
+- 40 step backs: the first of each run had no earlier save in the session and fast-forwarded from the run's start or
+  an older room (5.9–20.7 s); every later one started from a game save (p50 about 2.5 s).
+- The engine's states loaded on top of the game's saves: every target with a reference checksum equal, except
+  LHDBKP9JATAT floor 4's self-settled choice (3, as before).
+- Not kept: a save with a finished room (the rewards after a fight: `pre_finished_room`); landing on a reward screen
+  from such a save is the stretch goal.
+- Not tested: a co-op run (the path is generic; the co-op replay plays every seat).

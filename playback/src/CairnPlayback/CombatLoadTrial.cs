@@ -61,6 +61,13 @@ internal static class CombatLoadTrial
         return _ref;
     }
 
+    /// <summary>The game's checksum at decision <paramref name="s"/> in a normal replay (the reference), or null.</summary>
+    public static uint? RefChecksum(string tapeFileName, int s)
+    {
+        string key = tapeFileName.Length >= 12 ? tapeFileName[..12] : tapeFileName;
+        return Ref().TryGetValue((key, s), out uint sum) ? sum : null;
+    }
+
     private static async Task<Dictionary<int, JsonObject>?> StatesAsync(ReplayController rc)
     {
         if (StatesByTape.TryGetValue(rc.TapePath, out var have)) return have;
@@ -127,7 +134,7 @@ internal static class CombatLoadTrial
         var mF = Memento.Capture(Memento.Roots(), live);
         var countersF = RunCounters.Before(rc.Tape!, f);
         UndoMeasure.Write("fight", f, floor, samples.Count, refF ? 1 : 0, _moves.Count);
-        foreach (int n in samples)
+        foreach (int n in UndoMeasure.LoadNoTrials ? new List<int>() : samples)
         {
             int errors = mF.Restore();
             string ok, gaps, ms;
@@ -165,6 +172,7 @@ internal static class CombatLoadTrial
         double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         await SettleAsync(rc);
         uint sum = UndoMeasure.Checksum();
+        if (UndoMeasure.LoadGuardOn) LoadGuard.Arm(rc, jump, _moves);
         UndoMeasure.Write("jump", f, jump, sum == refs[(key, jump)] ? 1 : 0, $"{loaded.Ms:F2}", $"{screenMs:F2}",
             string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen));
         if (UndoMeasure.LoadShot)
@@ -213,7 +221,7 @@ internal static class CombatLoadTrial
     }
 
     /// <summary>A screenshot of the game window after <paramref name="frames"/> frames (windowed runs only).</summary>
-    private static async Task ShotAsync(ReplayController rc, string name, int frames)
+    internal static async Task ShotAsync(ReplayController rc, string name, int frames)
     {
         for (int i = 0; i < frames; i++) await rc.NextFrameAsync();
         try

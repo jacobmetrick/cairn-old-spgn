@@ -29,6 +29,8 @@ internal sealed class ChecksumCheck
     private ChecksumTracker? _tracker;
 
     public int Compared { get; private set; }
+    /// <summary>Differences after a combat load, held for a write of the engine's state (<see cref="LoadGuard"/>).</summary>
+    public int Held { get; private set; }
     public int Differing { get; private set; }
     public int SkippedRecorded { get; private set; }
     public int Unmatched { get; private set; }
@@ -84,6 +86,12 @@ internal sealed class ChecksumCheck
         _next = match + 1;
         Compared++;
         if (data.checksum == record.Value) return;
+        // After a combat load: held for a write of the engine's state at the next decision (LoadGuard).
+        if (LoadGuard.Absorb(_replay, step, $"after {Normalize(context)} the game's state differs from the recording (checksum {data.checksum}, recorded {record.Value}, record #{record.Index})"))
+        {
+            Held++;
+            return;
+        }
         Differing++;
         if (Differing == 1)
             _replay.Diverge(step, "state checksum", $"after {Normalize(context)} the game's state differs from the recording (checksum {data.checksum}, recorded {record.Value}, record #{record.Index}); later differences are counted in the log"
@@ -116,5 +124,6 @@ internal sealed class ChecksumCheck
         + (SkippedRecorded > 0 ? $", {SkippedRecorded} recorded ones not produced by the replay" : "")
         + (Unmatched > 0 ? $", {Unmatched} live ones without a recorded match" : "")
         + (JumpedOver > 0 ? $"; {JumpedOver} jumped over by a combat load" : "")
+        + (Held > 0 ? $"; {Held} differing after a combat load, until the engine's state was written again" : "")
         + (_loadedStart ? " (started from a loaded save)" : "") + ".";
 }

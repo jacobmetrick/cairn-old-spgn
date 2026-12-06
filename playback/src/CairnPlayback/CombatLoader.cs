@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -46,6 +47,9 @@ internal static class CombatLoader
     private static readonly FieldInfo? StarsField = typeof(PlayerCombatState).GetField("_stars", Any);
     private static readonly PropertyInfo? BlockProp = typeof(Creature).GetProperty("Block", Any);
     private static readonly FieldInfo? PowersField = typeof(Creature).GetField("_powers", Any);
+    private static readonly FieldInfo? PileShownCount = typeof(NCombatCardPile).GetField("_currentCount", Any);
+    private static readonly FieldInfo? PileCountLabel = typeof(NCombatCardPile).GetField("_countLabel", Any);
+    private static readonly MethodInfo? EndTurnUnended = typeof(NEndTurnButton).GetMethod("AfterPlayerUnendedTurn", Any);
     private static readonly FieldInfo? PerformedFirstMove = typeof(MonsterMoveStateMachine).GetField("_performedFirstMove", Any);
     private static readonly PropertyInfo? GoldProp = typeof(Player).GetProperty("Gold", Any);
 
@@ -641,6 +645,11 @@ internal static class CombatLoader
                 // side); the game reads its Applier (whose hits count, whose arrows).
                 if (cr.IsMonster && p.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.InstancedPerApplier && PlayerCreature != null)
                     p.Applier = PlayerCreature;
+                // An instanced power on a monster targets a player (PowerModel.Target: "used on instanced powers that
+                // each target a player"); the game sets it when the monster applies it, and a power that reads it
+                // fails at the next turn without it (an act 3 fight's turn loop died at the enemy turn, §8.11 step 4).
+                if (cr.IsMonster && p.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced && PlayerCreature != null)
+                    p.Target = PlayerCreature;
                 p.ApplyInternal(cr, amount, silent: true);
                 order.Add(p);
             }
@@ -797,6 +806,20 @@ internal static class CombatLoader
     /// HP, block, energy and powers use the model's own change events; intents refresh in SetMoveImmediate.
     /// Returns what failed.
     /// </summary>
+    private static void SetPileCount(NCombatCardPile button, Player player)
+    {
+        var pile = CardPile.Get(button switch
+        {
+            NDrawPileButton => PileType.Draw,
+            NDiscardPileButton => PileType.Discard,
+            _ => PileType.Exhaust,
+        }, player);
+        if (pile == null || PileShownCount == null || PileCountLabel?.GetValue(button) is not MegaLabel label)
+            throw new MissingMemberException("NCombatCardPile count");
+        PileShownCount.SetValue(button, pile.Cards.Count);
+        label.SetTextAutoSize(pile.Cards.Count.ToString());
+    }
+
     public static List<string> RefreshScreen(Result loaded)
     {
         var fails = new List<string>();
@@ -842,6 +865,20 @@ internal static class CombatLoader
         {
             try { CardPile.Get(type, player)?.InvokeContentsChanged(); } catch (Exception ex) { fails.Add("pile-" + type + ":" + ex.GetType().Name); }
         }
+        // The pile buttons count cards one by one as the game's add/remove animations finish, and the end-turn label
+        // is set only when a turn starts: neither sees a load, so both are set from the loaded state here.
+        foreach (var button in new NCombatCardPile?[] { room.Ui?.DrawPile, room.Ui?.DiscardPile, room.Ui?.ExhaustPile })
+        {
+            if (button == null) continue;
+            try { SetPileCount(button, player); }
+            catch (Exception ex) { fails.Add("pile-count:" + ex.GetType().Name); }
+        }
+        try
+        {
+            if (room.Ui?.EndTurnButton is { } endTurn && EndTurnUnended != null) EndTurnUnended.Invoke(endTurn, new object[] { player });
+            else fails.Add("end-turn:missing");
+        }
+        catch (Exception ex) { fails.Add("end-turn:" + (ex.InnerException ?? ex).GetType().Name); }
         return fails;
     }
 }

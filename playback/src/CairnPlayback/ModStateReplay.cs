@@ -541,5 +541,7 @@ internal static class ReplaySavePoint
     {
         if (ReplayController.Active is { IsDrivingRun: true, ModState: { } modState } && !RunManager.Instance.ShouldSave)
             modState.OnSave(preFinishedRoom);
+        if (ReplayController.Active is { IsDrivingRun: true } && !RunManager.Instance.ShouldSave)
+            StepBack.OnSavePoint(preFinishedRoom);
     }
 }

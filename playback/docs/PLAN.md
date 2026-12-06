@@ -281,7 +281,7 @@ of 13 tapes: 7,834 checksums compared, **0 differ** (was 1), all clean to the en
 v0.111.0 Spirebird, 20 tapes: 21,263 compared, 57 differ, all LND1ENVLW35P as above; all 20 replay to the end, 3 refused
 for their modifiers as before. Unit tests: 282 passed.
 
-**0.9.67: cancelled actions' IDs (spgn-spec E18, Cairn Recorder 0.5.4).** Follow-up to LND1ENVLW35P above.
+**0.9.73: cancelled actions' IDs (spgn-spec E18, Cairn Recorder 0.5.4).** Follow-up to LND1ENVLW35P above.
 Confirmed in the decompiled v0.111.0, v0.113.1 and v0.114.0 `ActionQueueSet`: an action gets its ID before the queue
 decides to cancel it (a card play during a choice that cancels card plays, a player's action after their turn ended, a
 combat action after the combat ended), and queued actions are cancelled later too (`CombatEnded`, end of turn). Cairn

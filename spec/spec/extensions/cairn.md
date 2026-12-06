@@ -822,6 +822,29 @@ information, not input.
 **Without it.** A reader skips kind 16; a replay of such a run stops at the first mod screen whose pick it does not
 have.
 
+### Replaying a modded run without the mods
+
+A replayer that models the base game only (a simulator, not the game with the same mods loaded) decides from the
+tape alone whether mods changed the run, and refuses the tape when they may have. It names no mod; it reads:
+
+- **The build inventory** (part A). A loaded mod whose preamble key 30 entry has no key 3, that is, whose manifest
+  does not declare `affects_gameplay: false`, may have changed the run; so may one in a resumed session's inventory
+  (session key 30). Mods that declare `false` (libraries, stats and recording tools, the recorder and replayer
+  themselves) do not count. The patch summary's non-UI count is not used: libraries patch gameplay code without
+  changing a run by themselves.
+- **Mod records.** Any record of kind 14 (ModState) or 16 (ModChoice): a mod kept state in the run or showed its own
+  screen.
+
+A tape without key 30 (another producer, or Cairn Recorder before 0.4.0) lists its mods by ID only (header key 3),
+which says nothing about what they did; such a tape is not refused on that ground, and a mod that changed the run
+shows as a divergence. `affects_gameplay` is the mod author's claim: a mod that declares `false` and still changes
+the run is caught only by its records or as a divergence.
+
+**Where.** Cairn's simulator, `cairn-sim` (Spire Mentor fork), applies this in its tape check and in seek by
+simulation, reporting "modded run (N mods affect gameplay: …)"; Cairn Playback then fast-forwards in the game.
+Measured 2026-12-06: none of the 126 tapes of the simulator's golden set is refused (none has key 30 or mod records);
+of 594 test-environment tapes, 23 are, each with a mod that does not declare `affects_gameplay: false`.
+
 ## E14. Dev console commands: record kind 15, preamble and session key 32, header key 132
 
 E14 is unrelated to mods and uses none of E13's numbers (kinds 14 and 16, keys 30 and 31).

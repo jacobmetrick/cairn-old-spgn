@@ -214,6 +214,24 @@ internal sealed class ModStateReplay
     }
 
     /// <summary>Names of the recorded saved properties whose value is not the same in <paramref name="live"/>.</summary>
+    /// <summary>
+    /// For an entry with no live model: the same entry in the replay's own save, if it is there. A mod may add a model
+    /// only to the save it writes, not to the live run (seen: a modifier added in a <c>RunManager.ToSave</c> postfix
+    /// [source]). There is nothing live to put its state back into; the mod builds it again from its own state, so the
+    /// replay's save is compared instead. Null when the replay's save lacks it too.
+    /// </summary>
+    private (string Line, bool Differs)? SaveOnly(SaveEntry entry)
+    {
+        SaveEntry? saved;
+        try { saved = Entries(JsonSerializationUtility.ToJson(RunManager.Instance.ToSave(null))).FirstOrDefault(e => e.Pointer == entry.Pointer); }
+        catch (Exception ex) { ModEntry.LogError($"Mod state: could not take the run's save: {ex.Message}"); return null; }
+        if (saved == null) return null;
+        var differing = entry.Members["props"] is JsonObject props ? UnequalProps(props, saved.Members["props"] as JsonObject) : new List<string>();
+        return differing.Count == 0
+            ? ($"{entry.Pointer}: only in the run's save, not a live model (the mod adds it when the run is saved); the replay's save has it as recorded", false)
+            : ($"{entry.Pointer}: only in the run's save, not a live model (the mod adds it when the run is saved); the replay's save differs now in {string.Join(", ", differing)}, which the room-entry digests check", true);
+    }
+
     internal static List<string> UnequalProps(JsonObject recorded, JsonObject? live)
     {
         var names = new List<string>();
@@ -267,12 +285,22 @@ internal sealed class ModStateReplay
                     notApplied[member + where] = notApplied.GetValueOrDefault(member + where) + 1;
                 continue;
             }
-            // A mod may add its model a little after the game's own save (ARAM: Mayhem adds its modifier after
+            // A model that is only in the save (see SaveOnly) needs no wait. Otherwise a mod may add its model a little
+            // after the game's own save (ARAM: Mayhem adds its modifier after
             // NGame.StartRun completes), so wait for it.
-            AbstractModel? model = null;
-            await controller.WaitUntilAsync(() => (model = Resolve(RunManager.Instance.DebugOnlyGetState(), entry.Pointer)) != null, 10);
+            AbstractModel? model = Resolve(RunManager.Instance.DebugOnlyGetState(), entry.Pointer);
+            var saveOnly = model == null ? SaveOnly(entry) : null;
+            if (model == null && saveOnly == null)
+                await controller.WaitUntilAsync(() => (model = Resolve(RunManager.Instance.DebugOnlyGetState(), entry.Pointer)) != null, 10);
             if (model == null)
             {
+                if ((saveOnly ?? SaveOnly(entry)) is { } only)
+                {
+                    // Nothing can be put back into it, and the replay's save is taken at another moment than the recorder's
+                    // (a mod may fill it in a little later): the room-entry digests compare it. A note only.
+                    controller.Log.Line("  " + only.Line);
+                    continue;
+                }
                 controller.Diverge(step, "mod state", $"{entry.Pointer} is not in the replay's run; its recorded state is not applied", pause: false);
                 continue;
             }

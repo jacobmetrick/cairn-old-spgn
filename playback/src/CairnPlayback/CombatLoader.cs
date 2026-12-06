@@ -634,7 +634,10 @@ internal static class CombatLoader
             if (Canonical("MONSTER", S(m["kind"]) ?? "") is not MonsterModel canon) { gaps.Add("monster-unknown:" + S(m["kind"])); continue; }
             try
             {
-                var cr = cs.CreateCreature(canon.ToMutable(), CombatSide.Enemy, null);
+                // The encounter's next free slot, as a spawn takes it; CombatManager.AddCreature then sorts the
+                // enemies by slot.
+                string? slot = cs.Encounter?.GetNextSlot(cs);
+                var cr = cs.CreateCreature(canon.ToMutable(), CombatSide.Enemy, string.IsNullOrEmpty(slot) ? null : slot);
                 cs.AddCreature(cr);
                 CombatManager.Instance.AddCreature(cr);
                 res.Spawned.Add(cr);

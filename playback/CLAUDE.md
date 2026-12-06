@@ -8,3 +8,11 @@ state, overlay-screen task completion as in spgn-spec E13 part E, net messages).
 stop and report why, and list it as unsupported (for example `cairn-playback/docs/UNSUPPORTED-MODS.md`); don't add an
 adapter. The only exception is an explicit override from the user for a particular case. Tests, test environments, docs
 and surveys may name mods.
+
+## Check every game target before merging to main
+
+Before merging or pushing to main, commit everything, then run
+`powershell -ExecutionPolicy Bypass -File tools\check-all-targets.ps1` and merge only if every target (v0.111, v0.113,
+v0.114, ...) says OK. It builds and tests each one against the game copies in `sts2-envs\builds` (about 25 s after a
+build). A change can compile for the newest game and still break an older one. The pre-push hook in `.githooks` runs it
+on any push to main (`git config core.hooksPath .githooks` turns it on); don't skip it with `--no-verify`.

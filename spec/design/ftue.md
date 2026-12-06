@@ -76,10 +76,11 @@ headless mode only replays tapes. A first-run tape needs a played run on a fresh
   number of runs included; without E9 it uses key 106 (0 runs) or at least 1. That drives every first-run rule
   above, since they read the players' and run's unlock state. The one rule that reads the machine's own profile
   (`TryGetRoomTypeForTutorial`) applies only to unassigned map points, which a normal map does not have.
-- **Popups: may block [inferred].** Playback handles no `NFtue`. A replaying profile that has not seen a popup will
-  show it, on any tape, not only a first-run tape, and the shuffle popup stops combat until confirmed. The user's
-  and the test profiles have seen them all, so this has not shown up. Fix when needed: during a replay, treat popups
-  as seen (`SeenFtue` returns true) without writing the profile.
+- **Popups: handled since 0.9.69 [run].** A replaying profile that has not seen a popup showed it, on any tape, not
+  only a first-run tape, and the shuffle popup stopped combat until confirmed (seen 2026-12-06: CBT4L75XT6UB on a
+  profile with `ftue_completed` emptied stopped at floor 3 on 0.9.66). Since 0.9.69, during a replay `SeenFtue`
+  returns true for every popup, without writing the profile: CBT4 clean 310/310, and the first-run tape 43WDGAJ4A22B
+  (v0.113.1, Fool, 3 floors) clean 27/27.
 - **Seek by simulation: refused (0.9.41).** See 4.
 
 ## 4. Simulator (cairn-sim)

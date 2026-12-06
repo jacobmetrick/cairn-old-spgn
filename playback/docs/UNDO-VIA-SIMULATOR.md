@@ -766,8 +766,8 @@ room (LHDBKP9JATAT floor 2) diverged two steps after its jump in that run.
 ### 8.10 Stage 2 continued: closing the checksum gaps, a fixed harness, and rewinds (2026-12-06)
 
 **Setup.** Engine fork `cairn/modifiers` at cf94f961 (pinned in Playback 0.9.62), plus b11eaf44 on `cairn/combat-load`
-(impaled arrows, not pinned yet). Playback 0.9.66, `CombatLoader.cs` and `CombatLoadTrial.cs`, still off unless the
-measure flags are given. The reference (the game's own state at every combat decision of a normal replay) was made
+(impaled arrows), merged into `cairn/modifiers` as 995a6a57 and pinned in 0.9.66. Playback 0.9.66, `CombatLoader.cs`
+and `CombatLoadTrial.cs`, still off unless the measure flags are given. The reference (the game's own state at every combat decision of a normal replay) was made
 again with 0.9.62: the stage-1 dumps predate 0.9.55, which puts the ID counters back after a resume as a reload
 leaves them, so 702 of ER0ZY92QYFGU's 1,361 reference states (all after its resume) were stale.
 

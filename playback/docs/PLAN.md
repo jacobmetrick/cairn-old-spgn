@@ -204,7 +204,7 @@ Fifth check (0.9.7, headless, x4): all three clean in 104.8 s. Checksums: 0VSKKW
 57 (13 after its resume not compared), run A 155 of 155 (1 after its second resume not compared). 0.9.8 only stops the
 checksum summary from being logged twice.
 
-**0.9.50: checksums after resumes are compared too** (`ResumeReload`). Confirmed: a resume sets the run up again with
+**0.9.55: checksums after resumes are compared too** (`ResumeReload`). Confirmed: a resume sets the run up again with
 new synchronizers (`RunManager.InitializeShared`), so the next action, hook, choice and reward set IDs restart at 0, and
 a loaded run has no player combat state; all are in `NetFullCombatState`. The bookkeeping inferred above was these
 counters. Found by searching, at each differing checksum, the counter values that give the recorded checksum (the
@@ -290,6 +290,19 @@ Fixed (confirmed by re-running the tapes):
   All settings (not only model IDs) are applied with the game's own `SavedProperties.Fill`. Spire Codex journals also
   give the player their recorded `unlock_state` (the local player's own) instead of the current profile's. Not yet
   confirmed in the game: no tape or journal with recorded settings exists yet (tests use the spgn-spec vector).
+  From 0.9.50 a recording without the character, and with no run-history file for its seed, gets it inferred
+  (`CharacterCardsInference`). A daily's is rolled again with the game's own code: `NDailyRunScreen.SetupLobbyParams`
+  seeds an Rng with the canonical `dd_MM_yyyy`, takes three child Rngs, and passes the fourth to
+  `ModifierModel.Pick2Good1Bad` with the players' characters; the character is used only when the rolled modifier IDs
+  equal the tape's, in order. Otherwise the tape is read ahead: claimed card rewards and merchant character cards from
+  another character's pool (`CardModel.Pool`); exactly one such character is the answer, none or several leave the
+  refusal in place with the reason. The inferred settings also go into the header row seek by simulation sends to the
+  engine (`modifier_props`), and a start save whose modifier has no settings gets the plan's.
+  Confirmed: 25_11_2026_1P (v0.114.0) rolls the Regent, as its run-history file says, and replays clean headless from
+  the start and with seek by simulation to floor 5 (whose engine save had no `CharacterModel` and threw in the top bar
+  before the fill-in); 02_10_2026_1P (v0.111.0, Spirebird) replays clean; the roll gives the modifier IDs of all eight
+  Character Cards dailies among the user's tapes, and on 10_10_2026_1P the read-ahead and the roll agree (Defect).
+  Inferred, not seen: the read-ahead on a custom run (no such tape without settings exists).
 - **A start that failed after the run was created** left it set, and every later tape in the check run was refused
   with "State is already set". The check now goes back to the main menu first.
 

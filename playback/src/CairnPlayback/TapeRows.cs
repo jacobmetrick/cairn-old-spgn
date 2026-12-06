@@ -21,7 +21,9 @@ public static class TapeRows
     static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
     /// <summary>The header row (t = "tape_header").</summary>
-    public static Dictionary<string, object?> HeaderOf(SpgnTape t, string fileName)
+    /// <param name="modifierProps">The modifiers' settings to write in place of the tape's (E10), such as Character Cards'
+    /// character inferred when the tape leaves it out (<c>CharacterCardsInference</c>, in the mod only).</param>
+    public static Dictionary<string, object?> HeaderOf(SpgnTape t, string fileName, IReadOnlyList<TapeModifierProps?>? modifierProps = null)
     {
         var h = t.Header;
         var rp = h.RunParams;
@@ -47,7 +49,7 @@ public static class TapeRows
             ["records"] = t.Records.Count,
             ["has_net_ids"] = t.NetIds != null,
             ["recorder"] = h.Raw.Has(2) ? h.Raw.String(2) : null,
-            ["modifier_props"] = ModifierModelIds(rp),
+            ["modifier_props"] = ModifierModelIds(modifierProps ?? rp.ModifierProps),
         };
     }
 
@@ -57,10 +59,10 @@ public static class TapeRows
     /// whole list when no modifier has any. Spire Mentor's engine needs Character Cards' character from here on a
     /// custom run (a daily's it rolls itself).
     /// </summary>
-    static List<Dictionary<string, object?>?>? ModifierModelIds(RunParams rp)
+    static List<Dictionary<string, object?>?>? ModifierModelIds(IReadOnlyList<TapeModifierProps?> props)
     {
-        if (rp.ModifierProps.All(p => p is null || p.ModelIds.Count == 0)) return null;
-        return rp.ModifierProps
+        if (props.All(p => p is null || p.ModelIds.Count == 0)) return null;
+        return props
             .Select(p => p is null || p.ModelIds.Count == 0
                 ? null
                 : new Dictionary<string, object?> { ["model_ids"] = p.ModelIds })
@@ -74,11 +76,12 @@ public static class TapeRows
     /// A state read with another build's layout can ask for gigabytes (a list length read from the wrong bits): the first
     /// failed allocation ends the tape with <see cref="OutOfMemoryException"/> rather than writing rows past it.
     /// </summary>
-    public static void Write(SpgnTape tape, string fileName, TextWriter w, bool combatStates = true, bool rawStates = false)
+    public static void Write(SpgnTape tape, string fileName, TextWriter w, bool combatStates = true, bool rawStates = false,
+        IReadOnlyList<TapeModifierProps?>? modifierProps = null)
     {
         var owners = new Dictionary<ulong, int>();
         int Owner(ulong id) => owners.TryGetValue(id, out var i) ? i : owners[id] = owners.Count;
-        w.WriteLine(JsonSerializer.Serialize(HeaderOf(tape, fileName), Json));
+        w.WriteLine(JsonSerializer.Serialize(HeaderOf(tape, fileName, modifierProps), Json));
         using var scope = tape.NetIds != null ? new TapeIdScope(tape.NetIds) : null;
         foreach (var r in tape.Records)
         {
@@ -138,10 +141,10 @@ public static class TapeRows
     }
 
     /// <summary>The rows as one JSONL string.</summary>
-    public static string ToJsonl(SpgnTape tape, string fileName, bool combatStates = false)
+    public static string ToJsonl(SpgnTape tape, string fileName, bool combatStates = false, IReadOnlyList<TapeModifierProps?>? modifierProps = null)
     {
         var sw = new StringWriter();
-        Write(tape, fileName, sw, combatStates);
+        Write(tape, fileName, sw, combatStates, modifierProps: modifierProps);
         return sw.ToString();
     }
 

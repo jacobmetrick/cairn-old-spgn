@@ -39,7 +39,7 @@ internal sealed class ChecksumCheck
         _journal = script.Tape?.Journal != null;
         _loadedStart = script.StartRecord != null;
         // Every recorded checksum, after resumes too: a resume restarts ID counters and drops combat state the replay
-        // keeps, and ResumeReload puts them back as a reload leaves them (up to 0.9.49 nothing after the first resume was
+        // keeps, and ResumeReload puts them back as a reload leaves them (up to 0.9.54 nothing after the first resume was
         // compared). The checksums the game made while loading back in have no live match and are skipped as usual.
         _expected = new List<(ReplayStep, ChecksumRecord)>();
         foreach (var s in script.Steps)

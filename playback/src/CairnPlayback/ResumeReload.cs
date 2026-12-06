@@ -14,7 +14,7 @@ namespace CairnPlayback;
 /// The game loads its save and sets the run up again with new synchronizers (<c>RunManager.InitializeShared</c>), so
 /// the run-wide ID counters a save does not hold start again at 0 (<see cref="Spgn.RunCounters"/>: next action, hook,
 /// choice and reward set IDs), and every player's combat state is gone until the next fight (a loaded run has none).
-/// All of them are in the state checksum (<c>NetFullCombatState</c>). Up to Playback 0.9.49 no checksum after a tape's
+/// All of them are in the state checksum (<c>NetFullCombatState</c>). Up to Playback 0.9.54 no checksum after a tape's
 /// first resume was compared, because they differed from there on (0HMKWXD21573, GF3JAA623YPV: the first turn of the
 /// fight after a resume).
 /// <para>

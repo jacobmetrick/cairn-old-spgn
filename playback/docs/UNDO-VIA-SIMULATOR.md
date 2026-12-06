@@ -844,3 +844,26 @@ reward set, action, hook), set as logged.
 - For that forward use, the next gaps by count are the turn's combat history and power internal data. Both need an
   engine export and a writer; the history could also be rebuilt by replaying the turn's earlier actions from the
   turn start, which a loader could land on instead (turn starts have empty history).
+
+### 8.11 Plan: stepping back across rooms with engine states, and the screen after a load (2026-12-06)
+
+**Plan (decided with the user).** A seek to a room always lands at the room's start (its room save). On landing,
+cairn-sim replays the previous rooms (usually 1–3, enough for about 15 decisions) on a background thread and keeps the
+engine state at each combat decision; this needs nothing from the game, so it runs while the user watches the room.
+Stepping back through a fight writes that decision's engine state with the loader (100% checksum-equal on arrival,
+§8.10); crossing back into an earlier room loads that room's save first. Playing on from a loaded decision checks the
+checksum after each action and writes the engine state again where it differs. Decisions outside combat (events,
+shops, rest sites, the map) and content the engine can't model fall back to the room save plus a replay in the game.
+Steps:
+1. the screen rebuilt after a load (below);
+2. the background engine replay of the previous rooms on landing;
+3. stepping back with the loader, across room boundaries with the room save;
+4. the per-action checksum check and re-load when playing on;
+5. the in-game fallback for non-combat decisions and unmodelled content.
+
+**Screen after a load (confirmed, windowed, `undo-load-shot`, the two rooms of §8.9, Playback 0.9.67).**
+`CombatLoader.RefreshScreen` now sets the draw, discard and exhaust pile buttons' counts from the loaded piles (the
+buttons otherwise count one card at a time as the game's move animations finish) and refreshes the end-turn button
+through the game's own handler for an un-ended turn (label "End Turn N" from the loaded turn number, enabled state,
+pulse). 0VSKKWZQY9D2 floor 15, round 1 → 2: draw 10, discard 5 and "End Turn 2" shown, as loaded (they showed 16, 0 and
+"End Turn 1" before). Not yet checked on screen: the Fool's bow and arrows indicator after a load.

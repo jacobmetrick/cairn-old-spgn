@@ -867,3 +867,18 @@ buttons otherwise count one card at a time as the game's move animations finish)
 through the game's own handler for an un-ended turn (label "End Turn N" from the loaded turn number, enabled state,
 pulse). 0VSKKWZQY9D2 floor 15, round 1 → 2: draw 10, discard 5 and "End Turn 2" shown, as loaded (they showed 16, 0 and
 "End Turn 1" before). Not yet checked on screen: the Fool's bow and arrows indicator after a load.
+
+**Engine states on landing (confirmed, run, `engine-states`, the 89 room starts of the three tapes, headless,
+Playback 0.9.68).** `EngineStates` (step 2): when a replay starts at a room (a start point, or a seek to a floor), a
+worker thread asks the engine for its combat states at the records of up to 6 rooms before the landing
+(`combat_states` with `records`) and keeps the nearest whole rooms that cover at least 15 combat decisions. It runs
+while the game loads the room. Off unless `--cairn-engine-states` or the undo measurements turn it on (nothing
+uses the states yet).
+- 89 landings, no engine refusal or error; 3,027 states kept, every one equal to the engine's whole-tape dump of
+  §8.10 (which the loader writes 2,149 of 2,149 checksum-equal).
+- Time from the replay's start to the states being ready: p50 159 ms, p95 228 ms, max 256 ms (the engine replays the
+  tape from its start each time).
+- Rooms kept: 1 (37 landings), 2 (30), 3 (18), 4–5 (4). 5 landings have fewer than 15 decisions behind them: the
+  run's first rooms.
+- All 89 replays finished their room with no divergence while the engine ran.
+- Not measured: the frame time while the engine runs (one core, about 0.2 s).

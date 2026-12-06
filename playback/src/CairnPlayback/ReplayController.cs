@@ -166,6 +166,10 @@ internal sealed class ReplayController
                 controller._messages[m.Record.Index] = m;
         Active = controller;
         controller.Log.Header(plan, actions, choices);
+        // §8.11: the engine's states for the rooms before the landing, made on a worker thread while the run loads.
+        if (script.Tape is { } landed && (start?.Record ?? (seekFloor is int sf ? EngineStates.RoomStartAt(landed, sf) : null)) is int landing)
+            EngineStates.Prefetch(landed, tapePath, landing);
+        else EngineStates.Prefetch(null, tapePath, 0);
         controller.SimNote = simNote;
         if (simNote != null) controller.Log.Line(simNote);
         if (replayAnyway) controller.Log.Line("Warning: replaying anyway, without a mod the tape needs. Its entries on the tape are skipped where they cannot be applied.");

@@ -47,6 +47,7 @@ internal static class UndoMeasure
         catch (Exception) { return Array.Empty<string>(); }
     }
     public static readonly bool Enabled = Args.Contains("--cairn-measure-undo");
+    internal static bool HasArg(string arg) => Args.Contains(arg);
     public static readonly bool MementoOn = Enabled && Args.Contains("--cairn-measure-undo-memento");
     public static readonly bool StopAtNextRoom = Enabled && Args.Contains("--cairn-measure-undo-room");
     public static readonly bool CombatDumpOn = Enabled && Args.Contains("--cairn-measure-undo-combat");

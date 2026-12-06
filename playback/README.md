@@ -48,6 +48,13 @@ Achievement unlocks and "card seen" marks are also blocked while a replay runs. 
 records the replay as a new tape; the tape list warns about this.
 
 ## How it replays
+- **Tutorial popups** (0.9.69) don't show during a replay: the game's `SaveManager.SeenFtue` answers "seen" for every
+  popup while a replay drives the run, so the game takes its own no-popup path and the profile is not changed.
+  Before, a profile that had not seen them (a new one) stopped a replayed fight at its first reshuffle, where the
+  game waits for the shuffle popup to be confirmed. Popups change no run state; a first run's own rules (fixed
+  rewards and rooms, from the tape's number of runs, key 106 and E9) are unaffected. Seek by simulation still
+  refuses a first-run tape (0.9.41). Tested headless on an unseen profile (2026-12-06, CBT4L75XT6UB): clean, 310 of
+  310 checksums; 0.9.66 stopped at floor 3.
 - **Combat and map actions** are decoded with the game's own `PacketReader` and net action types, through the
   tape's own content-ID table, and enqueued with `ActionQueueSynchronizer.RequestEnqueue`, the path the UI uses.
 - **Card choices** are answered through an automated selector on the game's `CardSelectorStack`, the hook the

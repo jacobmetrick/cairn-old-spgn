@@ -491,6 +491,7 @@ internal sealed class ReplayController
 
     private MegaCrit.Sts2.Core.GameActions.ActionExecutor? _executor;
     private ChecksumCheck? _checksums;
+    private ResumeReload? _resumeReload;
 
     private void InstallSelector()
     {
@@ -498,6 +499,9 @@ internal sealed class ReplayController
         _executor = RunManager.Instance.ActionExecutor;
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
         _checksums = new ChecksumCheck(this, Script);
+        _resumeReload = ResumeReload.For(Script);
+        // A teammate's choice IDs count again from 0 after a resume (0HMKWXD21573 #212).
+        if (_resumeReload != null) _resumeReload.Reset += () => _teammateChoices.Clear();
         _checksums.Attach();
         var player = Me ?? throw new InvalidOperationException("No local player in the replay run.");
         // The local selector, not a per-player one: with a per-player selector the game reserves no choice ID, does
@@ -511,6 +515,7 @@ internal sealed class ReplayController
     private void OnActEntered() => Observe(BoundaryType.ActEnter);
     private void OnCombatSetUp(CombatState _)
     {
+        _resumeReload?.OnCombatSetUp(Log.Line);
         _combatBegan = null;
         _combatSetUp = CaptureNow(nameof(BoundaryType.CombatStart));
         Observe(BoundaryType.CombatStart, _combatSetUp);
@@ -702,6 +707,7 @@ internal sealed class ReplayController
                 _driving++;
                 _timings.BeginStep();
                 CombatReplaySwitch.Apply();
+                _resumeReload?.BeforeRecord(step.Record.Index, Log.Line);
                 try { ok = await ExecuteAsync(step); }
                 finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; _timings.EndStep(step); }
             }

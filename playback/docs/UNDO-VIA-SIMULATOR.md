@@ -361,11 +361,11 @@ Today (confirmed in mentor-accuracy unless marked):
   - **Confirmed (run):** floors 18 and 34 of 0VSKKWZQY9D2, ER0ZY92QYFGU and LHDBKP9JATAT (v0.114.0), each loaded in a
     fresh game (env `undo-ancients`, `undo-ancients-2`), replayed to the end with every check clean. Every other
     floor's save is unchanged.
-  - Playback's `native/cairn-sim.lock` still pins `3197032b`; its shipped engine makes these saves after the lock moves
-    to `b9206cdc` or later.
+  - Playback 0.9.54 ships engine `b9206cdc`. **Confirmed (run):** an in-game sim seek to floor 34 then replays
+    0VSKKWZQY9D2 and ER0ZY92QYFGU clean to the end (env `simseek-0954`).
   - **Blitz** differs. `EnterAct` moves to the Ancient itself, so the tape has no map move there, and it records
     `ActEnter` after the Ancient's room entry. Seek saves at the act vote. Playback must drop that `ActEnter` on a
-    start (branch `claude/blitz-ancient-start`, not merged). With it, BHZSEBQ0SHYG floors 9 and 17 replay to the end
+    start (Playback 0.9.53). With it, BHZSEBQ0SHYG floors 9 and 17 replay to the end
     with one checksum difference (`nextRewardIds`). The non-Ancient Blitz floors 10 and 18 show the same difference,
     so Playback's reward-set count is off on this Blitz tape (inferred: a Blitz-only miscount in `RunCounters`).
   A save with an applicable gap fails or skews the post-load check. So the gap list in the seek result must be checked
@@ -594,7 +594,7 @@ Of the 135 room saves:
 
 The question: can the engine hand the game a mid-combat state, so that any decision is "load the room, then write the
 engine's state into the live combat"? Stage 1 checks whether the engine *knows* that state. Stage 2, writing it into
-the game, is not built yet.
+the game, is in §8.9.
 
 - **Engine side (confirmed, run):** `cairn-sim combat-dump TAPE OUT` (fork branch `cairn/combat-load`, 6edf0053) runs the
   whole tape once and writes the engine's combat state (`sts2_wire::emit::combat_state_to_value`, the engine's complete
@@ -634,3 +634,127 @@ Stage 2 (the loader), as it would be built:
 
 Memory: none beyond the room save; a state is made when needed. The 0.7–1.4 GB of §8.2 was for in-game object copies
 (M) of every decision, which the loader would replace.
+
+### 8.9 Writing the engine's state into the live combat (stage 2 of a combat loader, 2026-12-06)
+
+The question: once a fight has reached its first decision F, can the game be put at a later decision N of the same fight
+by writing the engine's state for N into the live combat, so that the replay goes on from N as if it had played there?
+
+**Setup.**
+- Engine: fork branch `cairn/combat-load` at 79716894. A new C ABI method `cairn_sim_call("combat_states", {rows,
+  records?})` runs the tape once in process and returns, before each in-combat decision, the wire state plus what a
+  loader needs that the wire form lacks: every run and player RNG as the game's `SerializableRng` (counter and the four
+  xoshiro words), the game's combat card number (`NetCombatCardDb`) of every card by the engine's `stable_idx`, the
+  next free card number, and each creature's power uids.
+- Playback: branch `claude/combat-load-stage2` (from `claude/combat-load`), `CombatLoader.cs` and `CombatLoadTrial.cs`,
+  off unless `--cairn-measure-undo` and `--cairn-measure-undo-load` are given (or written in
+  `cairn-playback/undo-measure.txt`). The loader acts only when the game is idle (the replayer's wait for the player's
+  turn and an idle action executor, then a second wait for the executor).
+- What the loader writes: the five combat piles, in order, by moving the existing `CardModel`s by combat card number
+  and creating (and numbering) the cards the fight made; upgrades, afflictions, enchantments, a granted Ethereal,
+  local cost modifiers; HP, max HP, block and powers of every creature, powers in the order of the engine's power uids;
+  energy, stars, gold, potions, round and turn; the Fool's arrow slots; orbs by type; relic counters through the
+  engine's own counter → saved-property table (taken from cairn-sim `save.rs`); dead monsters removed; each monster's
+  next move (through the 182-pair name table of §8.8), move log and first-move flag, stuns as the game makes them; all
+  RNGs; and the choice, reward set, action and hook ID counters moved on by the difference the tape counts between F
+  and N (`RunCounters.Before`).
+- Not written: monsters spawned after F (the game has no creature for them), power internal data, the combat history
+  (cards played this turn and the like), impaled arrows, Glass orb charge, relic bools (Lizard Tail's `WasUsed`), and
+  per-card dynamic values beyond the above.
+- Harness, at each fight's first decision F: the live model is copied in place (§8.2's copy). For every later decision N
+  of the fight the copy is written back, N is loaded, and the state checksum (`NetFullCombatState.FromRun` +
+  `GenerateChecksum`) is compared with the one the game had at N in a normal replay (stage 1's dumps). The copy is then
+  written back once more. Optionally (`--cairn-measure-undo-load-jump=mid|last|second|none`) one decision J is then
+  loaded for real, the screen refreshed, and the replay jumps to J (the skipped recorded checksums are not expected) and
+  goes on with every check on.
+- Envs (sts2-envs): `undo-load-trials` (the three full tapes, trials only), `undo-load-rooms` (one start file per fight
+  room, a jump to the fight's middle decision, replay stops at the next room entry), `undo-load-cont` (the rooms that
+  diverged, again, with the game's state dumped at every decision), `undo-load-shot` (windowed, 2 rooms, screenshots).
+
+**Engine export (confirmed, run).**
+- The engine's RNG words equal the game's for every run and player RNG at all 2,238 combat decisions (offline, against
+  stage 1's game dumps).
+- Sorting a creature's powers by the engine's power uid gives the game's order for 3,678 of 3,756 creatures with two or
+  more powers (the wire order: 3,343).
+- One `combat_states` call for a whole tape, in the game: 0.4–0.9 s of engine time, 0.8–2.0 s with the tape's JSONL and
+  the JSON answer (about 10–15 MB per tape).
+
+**Trials: does the loaded state equal the game's? (confirmed, run, `undo-load-trials`)**
+
+| Tape | Trials (F → later N) | Checksum equal |
+|---|---:|---:|
+| 0VSKKWZQY9D2 | 491 | 371 (76%) |
+| ER0ZY92QYFGU | 936 | 916 (98%) |
+| LHDBKP9JATAT | 722 | 636 (88%) |
+| **All** | **2,149** | **1,923 (89.5%)** |
+
+- By distance: N one decision after F 85/87, 2–5 decisions 295/306, 6–20 842/926, 21 or more 701/830.
+- Load time (model only, no screen): p50 4.8 ms, p95 17 ms, max 139 ms.
+- All 89 copies written back gave F's checksum again, and all three tapes then replayed to the end with every check
+  clean (701/701, 1354/1354, 948/948): the trials leave no trace.
+- What differs in the 226 states that are not equal (field diff against the game's dump at N; a state can have several):
+
+  | Kind | States | Cause |
+  |---|---:|---|
+  | Next choice ID one low | 82 | Confirmed: the difference is in `nextChoiceIds`. Inferred: a choice the game settles itself, which the tape doesn't record (`RunCounters` places that gap by inference) |
+  | Power order | 75 | Confirmed: same powers, other order; the engine's uid order differs from the game's here |
+  | A monster spawned after F | 25 | Confirmed: Living Fog's Gas Bomb. The loader cannot create a creature yet |
+  | Orbs | 24 | Confirmed: Glass orb charge |
+  | Turn number one low | 17 | Confirmed: Ambergris's extra turn, the counter convention of §8.8 |
+  | Lizard Tail `WasUsed` | 3 | Confirmed: a relic bool the engine export lacks |
+
+- How the share grew (each confirmed by a rerun): 1.7% with the first loader; 55% after matching cards by canonical id
+  (the engine's `BLUR_CARD` is the game's `BLUR`, and a re-created deck card loses `floor_added_to_deck`), the engine's
+  relic table, cost modifiers and power uids; 89.5% after the ID counters were moved by the tape's difference instead
+  of set to `RunCounters.Before(N)`, which counts from the tape's last resume while a full replay counts from the run's
+  start.
+
+**Jump and replay on (confirmed, run, `undo-load-rooms`).** 89 start files; 69 of them had a fight in their room (the
+other 20 were chosen by a wrong floor mapping in the harness: no fight, no jump).
+
+| Room replays with a fight | 69 |
+|---|---:|
+| Diverged before the jump: `TreasureRoomRelics` one ahead at CombatStart, right after a treasure room | 7 |
+| Jumped (F → the fight's middle decision J) | 62 |
+| … loaded checksum equal to the game's at J | 43 |
+| … not equal, all ER0ZY92QYFGU after its resume at record 1021 | 11 |
+| … not equal, other | 8 |
+| **… replayed clean to the room's end after the jump** | **36 of 62 (58%)** |
+| … diverged after the jump | 26 |
+
+- The 7 before the jump are the harness artifact of §8.5 (the room before was a treasure room whose replay was stopped
+  at the next room entry), not the loader.
+- The 11 ER0ZY92QYFGU rooms whose loaded checksum differed from the reference all replayed clean: confirmed, the
+  reference dumps come from a full replay, which counts IDs from the run's start, while a room replay after the resume
+  counts from the resume. Inferred: a reference artifact, not a loader difference.
+- **The checksum doesn't prove the state.** 18 of the 43 jumps whose checksum was equal still diverged later: the loader
+  leaves out state the checksum doesn't hash.
+- **Not deterministic (confirmed, rerun, `undo-load-cont`):** the 26 rooms that diverged were run again on their own;
+  11 replayed clean this time. So at least 47 of 62 jumps replayed clean in one of two runs. Inferred: the divergence
+  depends on timing (an async continuation, or animation or VFX code reading model state that the loader changed
+  silently).
+- First state difference after the jump in the 15 rooms that diverged again (game dumps at every decision against a
+  normal replay; confirmed what, inferred why):
+  - hand and draw pile order after a turn start (6 rooms);
+  - player block (4): inferred, power internal data or the combat history (block gained this turn);
+  - impaled arrows: an Impaled power and an arrow slot away in the loaded run (2 rooms): the Fool's impaled arrows are
+    not written;
+  - a monster power amount (Sandpit), energy, the turn number (Ambergris's extra turn);
+  - the first divergence on 0VSKKWZQY9D2 floor 11, a WAH_BLAST right after the jump, before any dump: inferred, the
+    Fool's melody (cards of each tag played this turn, kept in the combat history).
+- Jump times (headless): load p50 4.4 ms (max 116 ms); screen refresh p50 46 ms (max 867 ms).
+
+**Screen (confirmed, windowed spot check, `undo-load-shot`, 2 rooms, screenshots before F and 1 and 60 frames after
+the jump).** After the jump (0VSKKWZQY9D2 floor 15, round 1 → 2): HP, block, energy, powers on every creature,
+monster HP and intents, relic counters and the hand (7 new card nodes) show the loaded state. Stale: the draw and
+discard pile counters (16 and 0 shown, 10 and 5 loaded) and the end-turn button ("End Turn 1" at round 2). The other
+room (LHDBKP9JATAT floor 2) diverged two steps after its jump in that run.
+
+**What this means.**
+- Inferred: writing the engine's state is fast (milliseconds) and gets nine in ten states checksum-equal, but it is not
+  yet a safe undo: about four in ten jumps diverge later, from state the checksum doesn't cover, and not always the same
+  way twice. A rewind built on it must keep §8.4's fallback (room load plus re-feed) and check after every step.
+- What stage 3 would add, by the evidence above: the combat history (cards played this turn per type, the Fool's
+  melody), power internal data, impaled arrows, monster spawns, the stale screen counters, and a deterministic test
+  (the same jump twice). Each needs an export from the engine and a writer; the power order and the self-settled
+  choice ID gap need a fix in the engine and in `RunCounters`.

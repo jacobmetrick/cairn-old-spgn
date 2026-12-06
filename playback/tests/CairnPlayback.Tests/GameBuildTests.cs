@@ -17,9 +17,12 @@ public class GameBuildTests
         Assert.False(GameBuild.Matches("v" + own + "1.0"));
     }
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     [Fact]
     public void V0111BuildTargetsV0111() => Assert.Equal("0.111", GameBuild.Target);
+#elif !STS2_0114_OR_LATER
+    [Fact]
+    public void V0113BuildTargetsV0113() => Assert.Equal("0.113", GameBuild.Target);
 #else
     [Fact]
     public void DefaultBuildTargetsV0114() => Assert.Equal("0.114", GameBuild.Target);

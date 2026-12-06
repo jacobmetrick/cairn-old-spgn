@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Runs;
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Rooms;
 #endif
@@ -14,9 +14,10 @@ namespace CairnPlayback;
 /// <summary>
 /// The game build this copy of the mod was compiled for, and the few game calls that differ between builds. A build for
 /// game version N defines <c>STS2_MMMM_OR_LATER</c> for every listed build up to N (GameVersions.props): code that needs
-/// something v0.114 introduced is under <c>STS2_0114_OR_LATER</c>, and the v0.111 fallback under its negation.
+/// something v0.113 introduced is under <c>STS2_0113_OR_LATER</c>, and the v0.111 fallback under its negation. Only the
+/// treasure pick's round index is v0.114's (<c>STS2_0114_OR_LATER</c>): the rest compiles unchanged against v0.113.1.
 /// <para>
-/// Confirmed from the decompiled v0.111.0 and v0.114.0 <c>sts2.dll</c>:
+/// Confirmed from the decompiled v0.111.0 and v0.114.0 <c>sts2.dll</c> (v0.113.1 by compiling the v0.114 paths):
 /// v0.111 has no <c>MerchantSynchronizer</c>: each player's shop inventory is in <c>MerchantRoom.Inventories</c> (one
 /// per player slot) and the shop's own buttons buy through <c>MerchantEntry.OnTryPurchaseWrapper</c> (card removal has
 /// its own three-argument version), locally and without a network message.
@@ -59,7 +60,7 @@ internal static class GameBuild
     /// <summary>The local player's shop inventory, or null outside a shop.</summary>
     public static MerchantInventory? LocalInventory()
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return CurrentMerchantRoom()?.GetLocalInventory() ?? FakeMerchantInventory();
 #else
         // The Fake Merchant event registers its inventory here too (MerchantSynchronizer.SetMerchantInventory).
@@ -85,7 +86,7 @@ internal static class GameBuild
     /// <summary>A player's shop inventory, or null outside a shop.</summary>
     public static MerchantInventory? InventoryFor(Player player)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         if (CurrentMerchantRoom() is not { } room) return null;
         int slot = player.RunState.GetPlayerSlotIndex(player);
         return slot >= 0 && slot < room.Inventories.Count ? room.Inventories[slot] : null;
@@ -97,7 +98,7 @@ internal static class GameBuild
     /// <summary>Buys a shop entry for the local player, the way the shop's own buttons do.</summary>
     public static Task<bool> PurchaseLocal(MerchantEntry entry)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         var inventory = LocalInventory();
         var purchase = entry is MerchantCardRemovalEntry removal
             ? removal.OnTryPurchaseWrapper(inventory)
@@ -109,7 +110,7 @@ internal static class GameBuild
 #endif
     }
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     /// <summary>The replay's last purchase on v0.111, which has no in-flight flag of its own.</summary>
     private static Task? LastPurchase;
 #else
@@ -125,7 +126,7 @@ internal static class GameBuild
     /// </summary>
     public static bool PurchaseInFlight(MerchantInventory inventory)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return LastPurchase is { IsCompleted: false };
 #else
         return PurchaseInFlightField?.GetValue(inventory) is true;
@@ -135,7 +136,7 @@ internal static class GameBuild
     /// <summary>The local player's map vote, the way the map screen makes it.</summary>
     public static void VoteForMapCoord(MapCoord coord)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         var state = RunManager.Instance.DebugOnlyGetState()!;
         var source = new MapLocation(state.CurrentMapCoord, state.CurrentActIndex);
         var vote = new MapVote { coord = coord, mapGenerationCount = RunManager.Instance.MapSelectionSynchronizer.MapGenerationCount };
@@ -148,7 +149,7 @@ internal static class GameBuild
     /// <summary>A shop entry's network ID. v0.111 entries have none (purchases were not sent between players).</summary>
     public static uint? EntryId(MerchantEntry entry)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return null;
 #else
         return entry.Id;
@@ -158,7 +159,7 @@ internal static class GameBuild
     /// <summary>The Blitz merchant's entries; v0.111 has no Blitz mode.</summary>
     public static IReadOnlyList<MerchantEntry> BlitzEntries(MerchantInventory inventory)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return Array.Empty<MerchantEntry>();
 #else
         return inventory.BlitzEntries;
@@ -167,7 +168,7 @@ internal static class GameBuild
 
     public static bool IsBlitzShop(MerchantInventory? inventory)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return false;
 #else
         return inventory is { IsBlitzShop: true };
@@ -177,7 +178,7 @@ internal static class GameBuild
     /// <summary>True in a Blitz run; v0.111 has no Blitz mode.</summary>
     public static bool IsBlitz(RunState? state)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return false;
 #else
         return state?.GameMode == GameMode.Blitz;
@@ -192,7 +193,7 @@ internal static class GameBuild
     {
         get
         {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
             return EndedRun != null && ReferenceEquals(EndedRun, RunManager.Instance.DebugOnlyGetState());
 #else
             return RunManager.Instance.HasRunEnded;
@@ -200,14 +201,14 @@ internal static class GameBuild
         }
     }
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     private static RunState? EndedRun;
 #endif
 
     /// <summary>Called after <c>RunManager.OnEnded</c>.</summary>
     public static void NoteRunEnded()
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         EndedRun = RunManager.Instance.DebugOnlyGetState();
 #endif
     }
@@ -215,7 +216,7 @@ internal static class GameBuild
     /// <summary>What a room's proceed button does outside Blitz: opens the map with travel enabled.</summary>
     public static void OpenMap()
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.Instance?.SetTravelEnabled(enabled: true);
         MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.Instance?.Open();
 #else
@@ -230,7 +231,7 @@ internal static class GameBuild
     /// </summary>
     public static IDisposable UseLocalSelector(MegaCrit.Sts2.Core.TestSupport.ICardSelector selector)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return MegaCrit.Sts2.Core.Commands.CardSelectCmd.UseSelector(selector, localOnly: true);
 #else
         return RunManager.Instance.CardSelectorStack.UseLocalSelector(selector);
@@ -238,8 +239,21 @@ internal static class GameBuild
     }
 
     /// <summary>
+    /// Upgrades a card one level without its <c>Upgraded</c> event. v0.111 and v0.113 have no silent flag
+    /// (<c>CardModel.UpgradeInternal()</c>), so the event fires there.
+    /// </summary>
+    public static void UpgradeSilently(MegaCrit.Sts2.Core.Models.CardModel card)
+    {
+#if STS2_0114_OR_LATER
+        card.UpgradeInternal(silent: true);
+#else
+        card.UpgradeInternal();
+#endif
+    }
+
+    /// <summary>
     /// A treasure relic pick for the current round. v0.114 picks carry the round (several rounds of a chest); v0.111
-    /// has one round and no field for it.
+    /// and v0.113 have one round and no field for it.
     /// </summary>
     public static MegaCrit.Sts2.Core.GameActions.NetPickRelicAction WithTreasureRound(
         MegaCrit.Sts2.Core.GameActions.NetPickRelicAction pick, Func<int> round)
@@ -258,7 +272,7 @@ internal static class GameBuild
         IReadOnlyList<MegaCrit.Sts2.Core.Models.ModifierModel> modifiers, GameMode mode, bool isCustom, int ascension, string seed)
     {
         var mutableActs = acts.Select(a => a.ToMutable()).ToList();
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return RunState.CreateForNewRun(players, mutableActs, modifiers, isCustom ? GameMode.Custom : mode, ascension, seed);
 #else
         return RunState.CreateForNewRun(players, mutableActs, modifiers, mode, isCustom, ascension, seed);
@@ -268,14 +282,14 @@ internal static class GameBuild
     /// <summary>Who a Crystal Sphere belongs to (v0.111 has no public <c>Owner</c>).</summary>
     public static Player? SphereOwner(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame sphere)
     {
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         return SphereOwnerField?.GetValue(sphere) as Player;
 #else
         return sphere.Owner;
 #endif
     }
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     private static readonly System.Reflection.FieldInfo? SphereOwnerField =
         typeof(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame).GetField("_owner",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);

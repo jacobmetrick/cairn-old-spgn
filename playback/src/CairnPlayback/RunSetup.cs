@@ -318,7 +318,7 @@ internal static class RunSetup
     {
         if (plan.IsCoop) return StartCoop(plan);
         var player = Player.CreateForNewRun(plan.Character, plan.PlayerUnlocks[0], SingleplayerNetId);
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
         // v0.111's StartNewSingleplayerRun makes the player itself, with the profile's unlocks. Its steps, with the
         // player the plan made (the tape's unlocks).
         return StartSingleplayerV0111(plan, player);
@@ -328,7 +328,7 @@ internal static class RunSetup
 #endif
     }
 
-#if !STS2_0114_OR_LATER
+#if !STS2_0113_OR_LATER
     private static async Task<RunState> StartSingleplayerV0111(RunPlan plan, Player player)
     {
         var state = GameBuild.CreateRunState(new[] { player }, plan.Acts, plan.Modifiers, plan.GameMode, plan.IsCustom, plan.Ascension, plan.Seed);
@@ -352,6 +352,7 @@ internal static class RunSetup
     /// </summary>
     public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, Spgn.RunCounters counters)
     {
+        UndoMeasure.LoadStarted();
         var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
         if (!read.Success || read.SaveData is not { } save)
             throw new InvalidDataException($"The start save could not be read: {read.Status} {read.ErrorMessage}");
@@ -380,6 +381,7 @@ internal static class RunSetup
         RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
+        UndoMeasure.LoadDone(start.SaveJson.Length);
         return state;
     }
 
@@ -430,6 +432,13 @@ internal static class RunSetup
             next[slot] += count;
         }
         if (next.Count > 0) RunManager.Instance.RewardsSetSynchronizer.FastForwardRewardIds(next);
+    }
+
+    /// <summary>Rewind prototype (CombatLoader): the ID counters as the recording had them before a combat decision.</summary>
+    internal static void FastForwardIdsForLoader(RunState state, Spgn.RunCounters counters)
+    {
+        FastForwardChoiceIds(state, counters.NextChoiceIds, coop: false);
+        FastForwardRunCounters(state, counters, coop: false);
     }
 
     private static readonly FieldInfo? StarsField =

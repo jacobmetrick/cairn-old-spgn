@@ -90,10 +90,21 @@ internal sealed class ChecksumCheck
                 + (_journal && Compared == 1 ? ". A Spire Codex journal does not record the players' net IDs, which every checksum includes: its checksums match only on a run whose players had IDs 1 and 1000 on (a --fastmp test lobby)" : ""), pause: false);
     }
 
+    /// <summary>Rewind prototype: the replay jumped to a later record; recorded checksums before it are not expected.</summary>
+    public int SkipBefore(int recordIndex)
+    {
+        int skipped = 0;
+        while (_next < _expected.Count && _expected[_next].Record.Index < recordIndex) { _next++; skipped++; }
+        JumpedOver += skipped;
+        return skipped;
+    }
+    public int JumpedOver { get; private set; }
+
     /// <summary>One line for the replay log.</summary>
     public string Summary() =>
         $"State checksums: {Compared} of {_expected.Count} recorded compared, {Differing} differ"
         + (SkippedRecorded > 0 ? $", {SkippedRecorded} recorded ones not produced by the replay" : "")
         + (Unmatched > 0 ? $", {Unmatched} live ones without a recorded match" : "")
+        + (JumpedOver > 0 ? $"; {JumpedOver} jumped over by a combat load" : "")
         + (_loadedStart ? " (started from a loaded save)" : "") + ".";
 }

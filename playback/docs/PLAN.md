@@ -227,10 +227,19 @@ replay at 3 (found by the same search). It is not resume-related: combat state i
 the end. MTL5GLDY9GEF (co-op without per-player states) and 4B4ZBNTFM1FB (Downfall) are refused as before.
 v0.111.0 Spirebird, 20 tapes (3 more refused for their modifiers): 20,227 compared, 57 differ, all on LND1ENVLW35P, from
 #2043 (a play of CARD.OVERCLOCK), before its only resume (#2177), so already compared up to 0.9.54; not investigated.
-All 20 replay to the end. Not checked: v0.113.1 tapes (no Playback build for that game).
+All 20 replay to the end.
+v0.113.1 (0.9.57, the new `-GameTarget v0113` build; sts2-envs `v0113-check`), all 33 SpgnRecorder tapes, 11 with
+resumes (17 resume resets): 21,086 checksums compared, 1 differs; 29 replay to the end clean. Not clean:
+YZG7Z1T6S8HN #409, the Sunken Statue exit (GRAB_SWORD) 11 records after a resume into combat-end rewards (#398), one
+checksum, the next ones agree; 1A8YABBLN28H #444 (Blitz, before its resumes), "the previous purchase never finished"
+after a Blitz enchanted card reward entry and its card choice; EJQXA03K2YT8 #1182 (Blitz, after its resumes), a
+Blitz potion reward not on screen after a card upgrade entry and its deck choice; 1AXWQUHUDX2Z #70, a debug session
+(a relic from nowhere), a tape limitation. None investigated yet. Seek by simulation is not used on v0.113.1: engine
+ebb524f9's `seek` checks the tape's build string ("v0.113.1") against its model names ("v0.113.0") instead of
+parsing it (its `GameVersion` parser maps 0.113.1 to its 0.113.0 model), so it refuses and Playback fast-forwards.
 A creature's combat ID in a checksum's description (`#C279`) is now ignored when matching records, like object hashes.
 
-**0.9.57: the two checksum differences left after 0.9.55.** Each was found from the replay's own state dump (a Spirebird
+**0.9.61: the two checksum differences left after 0.9.55.** Each was found from the replay's own state dump (a Spirebird
 repro tape of the replay, decoded with tape-convert `TAPE_CONVERT_RAW=1`) and by searching the field value that gives the
 recorded XxHash32.
 

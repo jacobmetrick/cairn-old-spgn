@@ -49,6 +49,8 @@ internal static class ProceedAfterCombatEnds
         ct.ThrowIfCancellationRequested();
 #if STS2_0114_OR_LATER
         await RunManager.Instance.ProceedFromTerminalRewardsScreenAsync();
+#elif STS2_0113_OR_LATER
+        RunManager.Instance.ProceedFromTerminalRewardsScreen(); // void in v0.113
 #else
         await RunManager.Instance.ProceedFromTerminalRewardsScreen();
 #endif

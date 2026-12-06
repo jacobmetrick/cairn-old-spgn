@@ -96,6 +96,7 @@ internal static class CombatLoadTrial
         if (states == null || !states.TryGetValue(f, out var first)) { UndoMeasure.Write("fight", f, "no-engine-state"); return null; }
         string floor = first["floor"]?.ToString() ?? "";
         var samples = states.Keys.Where(s => s > f && states[s]["floor"]?.ToString() == floor && refs.ContainsKey((key, s))).OrderBy(s => s).ToList();
+        if (UndoMeasure.LoadShot) await ShotAsync(rc, $"{key}-F{f}-before", 0);
         uint live = UndoMeasure.Checksum();
         bool refF = refs.TryGetValue((key, f), out uint want) && want == live;
         var mF = Memento.Capture(Memento.Roots(), live);
@@ -133,7 +134,28 @@ internal static class CombatLoadTrial
         uint sum = UndoMeasure.Checksum();
         UndoMeasure.Write("jump", f, jump, sum == refs[(key, jump)] ? 1 : 0, $"{loaded.Ms:F2}", $"{screenMs:F2}",
             string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen));
+        if (UndoMeasure.LoadShot)
+        {
+            await ShotAsync(rc, $"{key}-F{f}-J{jump}-after-1frame", 1);
+            await ShotAsync(rc, $"{key}-F{f}-J{jump}-after-60frames", 59);
+        }
         return jump;
+    }
+
+    /// <summary>A screenshot of the game window after <paramref name="frames"/> frames (windowed runs only).</summary>
+    private static async Task ShotAsync(ReplayController rc, string name, int frames)
+    {
+        for (int i = 0; i < frames; i++) await rc.NextFrameAsync();
+        try
+        {
+            var img = ((Godot.SceneTree)Godot.Engine.GetMainLoop()).Root.GetTexture()?.GetImage();
+            if (img == null) { UndoMeasure.Write("shot", name, "no image"); return; }
+            string dir = Path.Combine(TapeBrowser.WorkDir, "checks", "shots");
+            Directory.CreateDirectory(dir);
+            img.SavePng(Path.Combine(dir, name + ".png"));
+            UndoMeasure.Write("shot", name, img.GetWidth(), img.GetHeight());
+        }
+        catch (Exception ex) { UndoMeasure.Write("shot", name, ex.GetType().Name, Clean(ex.Message)); }
     }
 
     private static int StepsBetween(ReplayController rc, int from, int to) =>

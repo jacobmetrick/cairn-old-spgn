@@ -55,6 +55,8 @@ internal static class UndoMeasure
     /// <summary>Which decision a fight jumps to after the trials: mid (default), last, second, none.</summary>
     public static readonly string LoadJump = Args.FirstOrDefault(a => a.StartsWith("--cairn-measure-undo-load-jump="))?.Split('=', 2)[1] ?? "mid";
     internal static string Label => _label;
+    /// <summary>Screenshots before the trials and after the jump (checks/shots), for a windowed run.</summary>
+    public static readonly bool LoadShot = LoadOn && Args.Contains("--cairn-measure-undo-load-shot");
 
     public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 

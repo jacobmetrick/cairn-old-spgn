@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
+using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Rngs;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
@@ -47,6 +48,7 @@ internal static class CombatLoader
     private static readonly PropertyInfo? GoldProp = typeof(Player).GetProperty("Gold", Any);
 
     private static Dictionary<string, AbstractModel>? _byKey;
+    [ThreadStatic] private static JsonObject? PowerUids;
 
     /// <summary>Upper-case letters and digits only: the engine's and the game's spellings of one name meet here.</summary>
     public static string Norm(string? s) => Regex.Replace((s ?? "").ToUpperInvariant(), "[^A-Z0-9]", "");
@@ -61,12 +63,13 @@ internal static class CombatLoader
             _byKey = new Dictionary<string, AbstractModel>();
             foreach (var m in ModelDb.All)
             {
-                string cat = m switch { CardModel => "CARD", PowerModel => "POWER", PotionModel => "POTION", MonsterModel => "MONSTER", AfflictionModel => "AFFLICTION", _ => "" };
+                string cat = m switch { CardModel => "CARD", PowerModel => "POWER", PotionModel => "POTION", MonsterModel => "MONSTER", AfflictionModel => "AFFLICTION", EnchantmentModel => "ENCHANTMENT", OrbModel => "ORB", _ => "" };
                 if (cat.Length == 0) continue;
                 string entry = m.Id.Entry;
                 _byKey.TryAdd(Key(cat, entry), m);
                 if (cat == "POWER" && entry.EndsWith("_POWER")) _byKey.TryAdd(Key(cat, entry[..^6]), m);
                 if (cat == "POTION" && entry.EndsWith("_POTION")) _byKey.TryAdd(Key(cat, entry[..^7]), m);
+                if (cat == "ORB" && entry.EndsWith("_ORB")) _byKey.TryAdd(Key(cat, entry[..^4]), m);
             }
             // Naming differences seen in stage 1 (Â§8.8).
             if (_byKey.TryGetValue(Key("POWER", "EXTRA_TURN"), out var extra)) _byKey.TryAdd(Key("POWER", "AMBERGRIS"), extra);
@@ -120,6 +123,7 @@ internal static class CombatLoader
         var state = row["state"] as JsonObject ?? throw new InvalidDataException("row has no state");
         var load = row["load"] as JsonObject ?? throw new InvalidDataException("row has no load (engine older than b5c49f7a?)");
         res.HandBefore = pcs.Hand.Cards.ToList();
+        PowerUids = load["power_uids"] as JsonObject;
 
         LoadCards(state, load, player, cs, res.Gaps);
         LoadPlayer(state, player, pcs, cs, res.Gaps);
@@ -159,11 +163,11 @@ internal static class CombatLoader
                 int sid = I(c["stable_idx"], -1);
                 int? num = ids[sid.ToString()] is JsonNode n ? I(n) : null;
                 CardModel? card = null;
-                if (num is int k && db.TryGetCard((uint)k, out var have) && have != null && Norm(have.Id.Entry) == Norm(id) && !used.Contains(have))
+                if (Canonical("CARD", id) is not CardModel canon) { gaps.Add("card-unknown:" + id); continue; }
+                if (num is int k && db.TryGetCard((uint)k, out var have) && have != null && have.Id == canon.Id && !used.Contains(have))
                     card = have;
                 if (card == null)
                 {
-                    if (Canonical("CARD", id) is not CardModel canon) { gaps.Add("card-unknown:" + id); continue; }
                     card = cs.CreateCard(canon, player);
                     if (num is int k2)
                     {
@@ -180,9 +184,10 @@ internal static class CombatLoader
                     card.FinalizeUpgradeInternal();
                 }
                 else if (level < card.CurrentUpgradeLevel) gaps.Add("card-downgrade:" + id);
-                if (c["enchantment"] != null) gaps.Add("card-enchantment");
+                SetEnchantment(card, S(c["enchantment"]), I(c["enchantment_amount"]), gaps);
+                SetKeywords(card, c["flags"] as JsonArray, gaps);
                 SetAffliction(card, S(c["affliction"]), I(c["affliction_stacks"]), gaps);
-                if (c["cost_mods"] != null) gaps.Add("card-cost-mods");
+                SetCostMods(card, c["cost_mods"] as JsonObject, gaps);
                 used.Add(card);
                 list.Add(card);
             }
@@ -200,6 +205,61 @@ internal static class CombatLoader
             foreach (var card in target[type]) pile.AddInternal(card, -1, silent: true);
         }
         if (load["next_card_id"] is JsonNode next) DbNextId?.SetValue(db, (uint)I(next));
+    }
+
+    private static readonly FieldInfo? LocalCostMods = typeof(CardEnergyCost).GetField("_localModifiers", Any);
+
+    /// <summary>
+    /// The card's own cost modifiers (engine <c>cost_mods</c>: [amount, flags], flags 1 absolute, 2 reduce-only,
+    /// 4 end of turn, 8 when played), replayed through the game's setters in order on a cleared list.
+    /// </summary>
+    private static void SetCostMods(CardModel card, JsonObject? mods, List<string> gaps)
+    {
+        var cost = card.EnergyCost;
+        var list = LocalCostMods?.GetValue(cost) as IList;
+        if (list == null) { if (mods != null) gaps.Add("cost-mods"); return; }
+        if (mods == null && list.Count == 0) return;
+        list.Clear();
+        foreach (var m in (mods?["mods"] as JsonArray)?.OfType<JsonArray>() ?? Enumerable.Empty<JsonArray>())
+        {
+            int amount = I(m[0]), flags = I(m[1]);
+            bool abs = (flags & 1) != 0, reduce = (flags & 2) != 0, turn = (flags & 4) != 0, played = (flags & 8) != 0;
+            if (abs)
+            {
+                if (turn && played) cost.SetThisTurnOrUntilPlayed(amount, reduce);
+                else if (turn) cost.SetThisTurn(amount, reduce);
+                else if (played) cost.SetUntilPlayed(amount, reduce);
+                else cost.SetThisCombat(amount, reduce);
+            }
+            else
+            {
+                if (turn && played) cost.AddThisTurnOrUntilPlayed(amount, reduce);
+                else if (turn) cost.AddThisTurn(amount, reduce);
+                else if (played) cost.AddUntilPlayed(amount, reduce);
+                else cost.AddThisCombat(amount, reduce);
+            }
+        }
+    }
+
+    private static void SetEnchantment(CardModel card, string? name, int amount, List<string> gaps)
+    {
+        if (name == null)
+        {
+            if (card.Enchantment != null) card.ClearEnchantmentInternal();
+            return;
+        }
+        if (Canonical("ENCHANTMENT", name) is not EnchantmentModel canon) { gaps.Add("enchantment-unknown:" + name); return; }
+        if (card.Enchantment?.Id == canon.Id && card.Enchantment.Amount == amount) return;
+        if (card.Enchantment != null) card.ClearEnchantmentInternal();
+        card.EnchantInternal(canon.ToMutable(), amount);
+    }
+
+    /// <summary>Ethereal granted to a card (engine flag on hand cards only); other keywords are not written.</summary>
+    private static void SetKeywords(CardModel card, JsonArray? flags, List<string> gaps)
+    {
+        if (flags == null) return;
+        bool ethereal = flags.Any(f => S(f) == "ethereal");
+        if (ethereal && !card.Keywords.Contains(CardKeyword.Ethereal)) card.AddKeyword(CardKeyword.Ethereal);
     }
 
     private static void SetAffliction(CardModel card, string? name, int amount, List<string> gaps)
@@ -224,7 +284,7 @@ internal static class CombatLoader
         if (state["player"] is not JsonObject p) { gaps.Add("player"); return; }
         var cr = player.Creature;
         SetHpBlock(cr, I(p["hp"]), I(p["max_hp"]), I(p["block"]));
-        SetPowers(cr, p["powers"] as JsonArray, gaps);
+        SetPowers(cr, p["powers"] as JsonArray, PowerUids?["player"] as JsonArray, gaps);
         pcs.Energy = I(p["energy"]);
         StarsField?.SetValue(pcs, I(p["stars"]));
         if (GoldProp?.GetSetMethod(true) != null) GoldProp.SetValue(player, I(p["gold"]));
@@ -247,7 +307,33 @@ internal static class CombatLoader
             else gaps.Add("potion-unknown:" + missing);
         }
         if (p["fool"] is JsonObject fool) LoadArrows(fool, pcs, gaps);
+        LoadOrbs(p["orbs"] as JsonArray, pcs, gaps);
         LoadRelics(p["relics"] as JsonArray, player, gaps);
+    }
+
+    private static readonly FieldInfo? OrbsField = typeof(OrbQueue).GetField("_orbs", Any);
+
+    /// <summary>Orbs by type, in order (engine <c>type</c>: Plasma, Lightning, ...). Glass orb state is not written.</summary>
+    private static void LoadOrbs(JsonArray? orbs, PlayerCombatState pcs, List<string> gaps)
+    {
+        var q = pcs.OrbQueue;
+        if (OrbsField?.GetValue(q) is not IList list) { if (orbs?.Count > 0) gaps.Add("orbs"); return; }
+        var want = orbs?.OfType<JsonObject>().Select(o => S(o["type"]) ?? "").ToList() ?? new List<string>();
+        var have = q.Orbs.ToList();
+        if (have.Select(o => Norm(o.Id.Entry)).SequenceEqual(want.Select(w => Norm(w) + "ORB"))) return;
+        var pool = new List<OrbModel>(have);
+        var next = new List<OrbModel>();
+        foreach (string w in want)
+        {
+            var hit = pool.FirstOrDefault(o => Norm(o.Id.Entry) == Norm(w) + "ORB");
+            if (hit != null) { pool.Remove(hit); next.Add(hit); continue; }
+            if (Canonical("ORB", w) is not OrbModel canon) { gaps.Add("orb-unknown:" + w); continue; }
+            var orb = canon.ToMutable();
+            orb.Owner = pcs.OrbQueue.Orbs.FirstOrDefault()?.Owner ?? RunManager.Instance.DebugOnlyGetState()!.Players[0];
+            next.Add(orb);
+        }
+        list.Clear();
+        foreach (var o in next) list.Add(o);
     }
 
     private static readonly FieldInfo? ArrowsField = typeof(PlayerCombatState).GetField("_arrows", Any);
@@ -271,6 +357,21 @@ internal static class CombatLoader
     /// Relic counters: the engine's <c>counter</c> into the relic's one int saved property, for relics that have
     /// exactly one (Nunchaku's AttacksPlayed). Inferred mapping, checked only by the checksum.
     /// </summary>
+    /// <summary>
+    /// The engine's relic counter as the game's saved property, and the modulo the game applies on each increment.
+    /// Taken from Spire Mentor's cairn-sim (<c>save.rs</c> <c>relic_prop</c>, jacobmetrick/spire-mentor fork, MIT).
+    /// </summary>
+    private static readonly Dictionary<string, (string Prop, int? Mod)> RelicProps = new()
+    {
+        ["HAPPY_FLOWER"] = ("TurnsSeen", 3), ["FAKE_HAPPY_FLOWER"] = ("TurnsSeen", 5),
+        ["PENDULUM"] = ("TurnsSeen", null), ["POLLINOUS_CORE"] = ("TurnsSeen", null),
+        ["JOSS_PAPER"] = ("CardsExhausted", 5), ["NUNCHAKU"] = ("AttacksPlayed", null), ["PEN_NIB"] = ("AttacksPlayed", null),
+        ["IRON_CLUB"] = ("CardsPlayed", null), ["TUNING_FORK"] = ("SkillsPlayed", 10), ["GALACTIC_DUST"] = ("StarsSpent", 10),
+        ["BOOK_OF_FIVE_RINGS"] = ("CardsAdded", null), ["LASTING_CANDY"] = ("CombatRewardsSeen", null),
+        ["FISHING_ROD"] = ("CombatsSeen", null), ["TOY_BOX"] = ("CombatsSeen", null), ["GIRYA"] = ("TimesLifted", null),
+        ["PUMPKIN_CANDLE"] = ("KindleCount", null), ["EMBER_TEA"] = ("CombatsLeft", null), ["BONE_TEA"] = ("CombatsLeft", null),
+    };
+
     private static void LoadRelics(JsonArray? relics, Player player, List<string> gaps)
     {
         var byKey = new Dictionary<string, int>();
@@ -278,12 +379,11 @@ internal static class CombatLoader
             byKey[Norm(S(r["id"]))] = I(r["counter"]);
         foreach (var relic in player.Relics)
         {
-            var props = relic.GetType().GetProperties(Any)
-                .Where(pi => pi.PropertyType == typeof(int) && pi.GetCustomAttributes(true).Any(a => a.GetType().Name == "SavedPropertyAttribute"))
-                .ToList();
-            if (props.Count != 1) continue;
-            if (!byKey.TryGetValue(Norm(relic.Id.Entry), out int counter)) continue;
-            var pi = props[0];
+            if (!RelicProps.TryGetValue(relic.Id.Entry, out var rp)) continue;
+            byKey.TryGetValue(Norm(relic.Id.Entry), out int counter);
+            if (rp.Mod is int mod) counter = ((counter % mod) + mod) % mod;
+            var pi = relic.GetType().GetProperty(rp.Prop, Any);
+            if (pi == null || pi.PropertyType != typeof(int)) { gaps.Add("relic-prop:" + relic.Id.Entry); continue; }
             if (pi.GetSetMethod(true) == null) { gaps.Add("relic-readonly:" + relic.Id.Entry); continue; }
             try { if ((int)pi.GetValue(relic)! != counter) pi.SetValue(relic, counter); }
             catch (Exception) { gaps.Add("relic:" + relic.Id.Entry); }
@@ -297,20 +397,27 @@ internal static class CombatLoader
         if (cr.Block != block) BlockProp?.SetValue(cr, block);
     }
 
-    private static void SetPowers(Creature cr, JsonArray? powers, List<string> gaps)
+    private static void SetPowers(Creature cr, JsonArray? powers, JsonArray? uids, List<string> gaps)
     {
-        var want = new List<(PowerModel Canon, int Amount)>();
+        var want = new List<(PowerModel Canon, int Amount, int Uid)>();
+        int i = 0;
         foreach (var node in powers ?? new JsonArray())
         {
+            int uid = uids != null && i < uids.Count ? I(uids[i]) : i;
+            i++;
             if (node is not JsonObject po) continue;
             string name = S(po["name"]) ?? S(po["id"]) ?? "";
-            if (Canonical("POWER", name) is PowerModel canon) want.Add((canon, I(po["amount"])));
+            if (Canonical("POWER", name) is PowerModel canon) want.Add((canon, I(po["amount"]), uid));
             else gaps.Add("power-unknown:" + name);
         }
+        if (uids == null || uids.Count != (powers?.Count ?? 0)) gaps.Add("power-uids");
+        // The game lists a creature's powers in the order they were applied; the engine hands out power uids in
+        // that order.
+        want = want.OrderBy(w => w.Uid).ToList();
         var have = cr.Powers.ToList();
         var order = new List<PowerModel>();
         var kept = new HashSet<PowerModel>(ReferenceEqualityComparer.Instance);
-        foreach (var (canon, amount) in want)
+        foreach (var (canon, amount, _) in want)
         {
             var match = have.FirstOrDefault(h => h.Id == canon.Id && !kept.Contains(h));
             if (match != null)
@@ -328,8 +435,11 @@ internal static class CombatLoader
             else gaps.Add("power-zero:" + canon.Id.Entry);
         }
         foreach (var h in have.Where(h => !kept.Contains(h))) h.RemoveInternal();
-        // The checksum lists powers in the creature's order. The game appends a new power, and the engine's order
-        // differs from the game's (stage 2): kept powers stay where they were, new ones follow.
+        if (PowersField?.GetValue(cr) is IList list && list.Count == order.Count)
+        {
+            list.Clear();
+            foreach (var p in order) list.Add(p);
+        }
     }
 
     private static void LoadMonsters(JsonObject state, CombatState cs, MoveTable moves, List<string> gaps)
@@ -350,7 +460,7 @@ internal static class CombatLoader
                 continue;
             }
             SetHpBlock(cr, I(m["hp"]), I(m["max_hp"]), I(m["block"]));
-            SetPowers(cr, m["powers"] as JsonArray, gaps);
+            SetPowers(cr, m["powers"] as JsonArray, PowerUids?[I(m["uid"]).ToString()] as JsonArray, gaps);
             SetMove(cr, m, moves, gaps);
         }
         int alive = enc.Count(m => !B(m["removed_after_death"]));
@@ -374,7 +484,12 @@ internal static class CombatLoader
             return sm.States.Values.FirstOrDefault(s => Norm(s.Id) == n || Norm(s.Id) == n + "MOVE");
         }
         string? want = S(m["move_state"]);
-        if (Find(want) is MoveState ms)
+        if (Norm(want) is "STUNNED" or "STUN")
+        {
+            // The game's stun is a move made on the spot (Creature.StunInternal), not a state of the machine.
+            if (monster.NextMove?.Id != "STUNNED") cr.StunInternal(_ => Task.CompletedTask, null);
+        }
+        else if (Find(want) is MoveState ms)
         {
             if (monster.NextMove?.Id != ms.Id) monster.SetMoveImmediate(ms, forceTransition: true);
         }

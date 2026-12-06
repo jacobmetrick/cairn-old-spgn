@@ -68,6 +68,7 @@ internal sealed partial class RecordingSession
     // Part C and the excluded mods, read when the session starts; written in the run-start and resume records.
     private DeclaredState? _declared;
     private Action? _onSaved;
+    private Action<GameAction>? _onActionCancelled;
 
     private ActionExecutor? _executor;
     private PlayerChoiceSynchronizer? _choices;
@@ -1002,6 +1003,8 @@ internal sealed partial class RecordingSession
     {
         // The executor also calls this when an action resumes after a player choice; record only the first start.
         if (action.State != GameActionState.WaitingForExecution) return;
+        // It runs, so its ID is on the tape: a later cancellation (while it waits on a choice) is no action_cancelled.
+        if (_onActionCancelled != null) action.BeforeCancelled -= _onActionCancelled;
         if (action.Id is { } id) _actionOwners[id] = action.OwnerId;
         if (!action.RecordableToReplay)
         {
@@ -1044,6 +1047,24 @@ internal sealed partial class RecordingSession
     private void OnActionEnqueued(GameAction action) => Guarded("action enqueued", () =>
     {
         if (action.Id is { } id) _enqueuedAt[id] = _clock.NowMs;
+        // The game gives the action its ID before it decides whether to cancel it (ActionQueueSet
+        // .EnqueueWithoutSynchronizing), and it cancels queued actions later too (combat end, end of turn, a choice that
+        // cancels card plays). Such an action never runs, so only this records that its ID was used.
+        _onActionCancelled ??= OnActionCancelled;
+        action.BeforeCancelled += _onActionCancelled;
+    });
+
+    /// <summary>
+    /// E18: an action the game enqueued, and so gave an ID, was cancelled before it ran. Its ID is in no other record,
+    /// yet it moved the game's action ID counter, which every state checksum holds (<c>lastExecutedActionId</c>).
+    /// </summary>
+    private void OnActionCancelled(GameAction action) => Guarded("action cancelled", () =>
+    {
+        if (_onActionCancelled != null) action.BeforeCancelled -= _onActionCancelled;
+        if (action.Id is not { } id) return;
+        _enqueuedAt.Remove(id);
+        Emit(TapeRecords.Aux(NextAnchor(), AuxRecord.ActionCancelled, action.OwnerId, data: action.GetType().Name,
+            gameActionId: id, actionType: action.ActionType.ToString()));
     });
 
     /// <summary>

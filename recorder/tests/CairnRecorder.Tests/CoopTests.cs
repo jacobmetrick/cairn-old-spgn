@@ -122,6 +122,20 @@ public class CoopTests
     }
 
     [Fact]
+    public void CancelledActionRoundTripsAsInformation()
+    {
+        // E18: a card play enqueued (ID 19) and cancelled at the combat's end.
+        var tape = Build(
+            TapeRecords.Action(1, 5, Me, new byte[] { 1, 2 }, "NetPlayCardAction", 18u),
+            TapeRecords.Aux(2, AuxRecord.ActionCancelled, Me, data: "PlayCardAction", gameActionId: 19u, actionType: "CombatPlayPhaseOnly"));
+        var cancelled = Assert.IsType<AuxRecord>(tape.Records[1]);
+        Assert.Equal((AuxRecord.ActionCancelled, Me, 19L, "CombatPlayPhaseOnly", "PlayCardAction"),
+            (cancelled.AuxType, cancelled.Owner, cancelled.GameActionId!.Value, cancelled.ActionType, cancelled.DataText));
+        Assert.Equal(StepRole.Info, ReplayScript.Classify(cancelled));
+        Assert.Equal(1, ReplayScript.Build(tape).DecisionCount);
+    }
+
+    [Fact]
     public void TeammateMessagesAndResumesAreNotDecisions()
     {
         // Neither adds a replay decision nor counts as a discarded decision before a save and resume.

@@ -260,6 +260,8 @@ dotnet test tests/CairnPlayback.Tests
 # v0.111 build: package in content/CairnPlayback-v0111 (generated), ZIP CairnPlayback-VERSION-v0111.zip
 .\build.ps1 -GamePath 'C:\Games\Slay the Spire 2 v0.111.0' -GameTarget v0111
 dotnet test tests/CairnPlayback.Tests "-p:Sts2Path=C:/Games/Slay the Spire 2 v0.111.0" -p:GameTarget=v0111
+# before merging to main: build and test every target in GameVersions.props against sts2-envs\builds, one line each
+powershell -ExecutionPolicy Bypass -File tools\check-all-targets.ps1   # about 25 s after a build, exit 1 on any failure
 dotnet run --project tools/spgn-info -- <tape.spgn> --summary --records
 dotnet run --project tools/spgn-info -- <journal.jsonl> --records   # a Spire Codex journal as a replay script
 ```

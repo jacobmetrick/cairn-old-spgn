@@ -35,10 +35,8 @@ internal sealed class ResumeReload
 {
     // Record indexes to reset at: the first record the replay runs after each resume.
     private readonly HashSet<int> _applyAt = new();
-    // A resume into a fight: from the decision that led into the fight's room (record index) to that resume's apply
-    // record. The live game sets the fight up while that decision runs, before the replay reaches the resume.
-    private readonly Dictionary<int, int> _armAt = new();
-    private int? _armed;
+    // A resume into a fight: the fight's total floor -> that resume's apply record.
+    private readonly Dictionary<int, int> _fightAt = new();
 
     private ResumeReload(ReplayScript script)
     {
@@ -66,18 +64,12 @@ internal sealed class ResumeReload
             }
             if (apply < 0) continue;
             _applyAt.Add(apply);
-            if (!intoFight || savePoint < 0 || steps[savePoint].Record is not BoundaryRecord { Type: BoundaryType.RoomEnter }) continue;
-            // The first of the map votes and moves that led into the room: in co-op the last player's vote already moves
-            // the party and sets the fight up (0HMKWXD21573 #167, before the host's recorded move #168).
-            int arm = -1;
-            for (int k = savePoint - 1; k >= 0; k--)
-            {
-                var r = steps[k].Record;
-                if (r is ActionRecord { TypeName: "NetVoteForMapCoordAction" or "NetMoveToMapCoordAction" }) { arm = r.Index; continue; }
-                if (r is BoundaryRecord or ChecksumRecord || steps[k].Role is StepRole.Discarded) continue;
-                break;
-            }
-            if (arm >= 0) _armAt[arm] = apply;
+            if (!intoFight || savePoint < 0 || steps[savePoint].Record is not BoundaryRecord { Type: BoundaryType.RoomEnter, TotalFloor: { } floor }) continue;
+            // The live game set that fight up when it entered the room, before the replay reaches the resume. Which
+            // decision does that varies (in co-op the last player's map vote, 0HMKWXD21573 #167), so the fight is known
+            // by its floor: one fight per floor, and a fight an event starts reloads as the event (no combat echo).
+            // A second resume into the same fight resets at its record: the live game set the fight up only once.
+            _fightAt.TryAdd(floor, apply);
         }
     }
 
@@ -88,7 +80,6 @@ internal sealed class ResumeReload
     /// <summary>Before the step for record <paramref name="recordIndex"/> runs.</summary>
     public void BeforeRecord(int recordIndex, Action<string> log)
     {
-        if (_armAt.Remove(recordIndex, out int apply)) _armed = apply;
         if (_applyAt.Remove(recordIndex)) Apply(recordIndex, log, settingUpFight: false);
     }
 
@@ -98,18 +89,21 @@ internal sealed class ResumeReload
     /// </summary>
     public void OnCombatSetUp(Action<string> log)
     {
-        if (_armed is not { } apply) return;
-        _armed = null;
+        if (RunManager.Instance.DebugOnlyGetState()?.TotalFloor is not { } floor || !_fightAt.Remove(floor, out int apply)) return;
         if (_applyAt.Remove(apply)) Apply(apply, log, settingUpFight: true);
     }
 
-    private static void Apply(int recordIndex, Action<string> log, bool settingUpFight)
+    /// <summary>Raised after a reset, for the replay's own count of the IDs the game reserves (teammates' choice IDs).</summary>
+    public event Action? Reset;
+
+    private void Apply(int recordIndex, Action<string> log, bool settingUpFight)
     {
         if (RunManager.Instance.DebugOnlyGetState() is not RunState state) return;
         RunManager.Instance.ActionQueueSet.FastForwardNextActionId(0);
         RunManager.Instance.ActionQueueSynchronizer.FastForwardHookId(0);
         RunManager.Instance.PlayerChoiceSynchronizer.FastForwardChoiceIds(new List<uint>());
         string rewards = RestartRewardSets(RunManager.Instance.RewardsSetSynchronizer);
+        Reset?.Invoke();
         // While a fight is set up CombatManager.IsInProgress is still false, but the fight has its combat state.
         bool inCombat = settingUpFight || CombatManager.Instance.IsInProgress;
         if (!inCombat)

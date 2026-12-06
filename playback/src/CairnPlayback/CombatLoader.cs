@@ -118,6 +118,8 @@ internal static class CombatLoader
     {
         public readonly List<string> Gaps = new();
         public double Ms;
+        /// <summary>History entries written from the engine (forward loads).</summary>
+        public int HistoryRows;
         public List<CardModel> HandBefore = new();
         /// <summary>Monsters the loader created (spawned after the live decision); the screen gets their nodes.</summary>
         public readonly List<Creature> Spawned = new();
@@ -142,6 +144,7 @@ internal static class CombatLoader
         LoadInfo = load;
         LivePowerUids = liveRow?["load"]?["power_uids"] as JsonObject;
 
+        PendingFits.Clear();
         LoadCards(state, load, player, cs, res.Gaps);
         LoadPlayer(state, player, pcs, cs, res.Gaps);
         PlayerCreature = player.Creature;
@@ -150,6 +153,11 @@ internal static class CombatLoader
         LoadRngs(load, run, player);
         if (logged != null) SetLogged(logged, res.Gaps);
         else AdvanceIds(countersFrom, countersTo, choiceIdsAtTarget, res.Gaps);
+        // A rewind to a passed decision cut the game's own history back (above); a forward load writes the engine's.
+        if (logged == null && !UndoMeasure.LoadNoHistory)
+            res.HistoryRows = CombatLoadHistory.Write(load, player, cs, Canonical, MonstersByUid, moves, res.Gaps);
+        foreach (var (card, c) in PendingFits) FitCost(card, c, res.Gaps);
+        PendingFits.Clear();
         try { pcs.RecalculateCardValues(); } catch (Exception ex) { res.Gaps.Add("recalc:" + ex.GetType().Name); }
         res.Ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         return res;
@@ -289,7 +297,7 @@ internal static class CombatLoader
                 SetKeywords(card, c["flags"] as JsonArray, gaps);
                 SetAffliction(card, S(c["affliction"]), I(c["affliction_stacks"]), gaps);
                 SetCostMods(card, c["cost_mods"] as JsonObject, gaps);
-                FitCost(card, c, gaps);
+                PendingFits.Add((card, c));
                 used.Add(card);
                 list.Add(card);
             }
@@ -348,6 +356,10 @@ internal static class CombatLoader
     /// When the game's cost (with every modifier) still differs from the engine's effective <c>cost_override</c>,
     /// set it for this turn or until played. Inferred: the expiry may not be the game's.
     /// </summary>
+    /// <summary>Cost fits wait until the history is written: a card's cost can read it (Coda's melodies).</summary>
+    [ThreadStatic] private static List<(CardModel Card, JsonObject C)>? _pendingFits;
+    private static List<(CardModel Card, JsonObject C)> PendingFits => _pendingFits ??= new();
+
     private static void FitCost(CardModel card, JsonObject c, List<string> gaps)
     {
         if (c["cost_override"] is not JsonNode o || card.EnergyCost.CostsX) return;
@@ -402,6 +414,7 @@ internal static class CombatLoader
         if (state["player"] is not JsonObject p) { gaps.Add("player"); return; }
         var cr = player.Creature;
         SetHpBlock(cr, I(p["hp"]), I(p["max_hp"]), I(p["block"]));
+        CombatLoadPowerData.Begin(LoadInfo, I(state["round"], 1) + I(LoadInfo?["extra_turns"]));
         SetPowers(cr, p["powers"] as JsonArray, PowerUids?["player"] as JsonArray, LivePowerUids?["player"] as JsonArray, gaps);
         pcs.Energy = I(p["energy"]);
         StarsField?.SetValue(pcs, I(p["stars"]));
@@ -603,7 +616,7 @@ internal static class CombatLoader
 
     private static void SetPowers(Creature cr, JsonArray? powers, JsonArray? uids, JsonArray? liveUids, List<string> gaps)
     {
-        var want = new List<(PowerModel Canon, int Amount, int Uid)>();
+        var want = new List<(PowerModel Canon, int Amount, int Uid, JsonObject Po)>();
         int i = 0;
         foreach (var node in powers ?? new JsonArray())
         {
@@ -611,7 +624,7 @@ internal static class CombatLoader
             i++;
             if (node is not JsonObject po) continue;
             string name = S(po["name"]) ?? S(po["id"]) ?? "";
-            if (Canonical("POWER", name) is PowerModel canon) want.Add((canon, I(po["amount"]), uid));
+            if (Canonical("POWER", name) is PowerModel canon) want.Add((canon, I(po["amount"]), uid, po));
             else gaps.Add("power-unknown:" + name);
         }
         if (uids == null || uids.Count != (powers?.Count ?? 0)) gaps.Add("power-uids");
@@ -629,13 +642,14 @@ internal static class CombatLoader
         for (int k = 0; k < slots.Count; k++) want[slots[k]] = liveOrder[k];
         var order = new List<PowerModel>();
         var kept = new HashSet<PowerModel>(ReferenceEqualityComparer.Instance);
-        foreach (var (canon, amount, _) in want)
+        foreach (var (canon, amount, uid, po) in want)
         {
             var match = have.FirstOrDefault(h => h.Id == canon.Id && !kept.Contains(h));
             if (match != null)
             {
                 kept.Add(match);
                 if (match.Amount != amount) match.SetAmount(amount, silent: true);
+                CombatLoadPowerData.Write(match, po, uid, gaps);
                 order.Add(match);
             }
             else if (amount != 0)
@@ -651,6 +665,7 @@ internal static class CombatLoader
                 if (cr.IsMonster && p.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced && PlayerCreature != null)
                     p.Target = PlayerCreature;
                 p.ApplyInternal(cr, amount, silent: true);
+                CombatLoadPowerData.Write(p, po, uid, gaps);
                 order.Add(p);
             }
             else gaps.Add("power-zero:" + canon.Id.Entry);
@@ -733,22 +748,26 @@ internal static class CombatLoader
         if (alive != cs.Enemies.Count) gaps.Add("monster-count");
     }
 
+    /// <summary>The monster's move state for an engine move name (the moves table, else the name itself).</summary>
+    internal static MonsterState? FindMoveState(Creature cr, string? engineMove, MoveTable moves)
+    {
+        var sm = cr.Monster?.MoveStateMachine;
+        if (sm == null || engineMove == null) return null;
+        string? g = moves.Game(cr.Monster!.Id.ToString(), engineMove);
+        if (g != null && sm.States.TryGetValue(g, out var st)) return st;
+        if (sm.States.TryGetValue(engineMove, out st)) return st;
+        if (sm.States.TryGetValue(engineMove + "_MOVE", out st)) return st;
+        string n = Norm(engineMove);
+        return sm.States.Values.FirstOrDefault(s => Norm(s.Id) == n || Norm(s.Id) == n + "MOVE");
+    }
+
     private static void SetMove(Creature cr, JsonObject m, MoveTable moves, List<string> gaps)
     {
         var monster = cr.Monster;
         var sm = monster?.MoveStateMachine;
         if (monster == null || sm == null) { gaps.Add("move-no-machine"); return; }
         string mid = monster.Id.ToString();
-        MonsterState? Find(string? engineMove)
-        {
-            if (engineMove == null) return null;
-            string? g = moves.Game(mid, engineMove);
-            if (g != null && sm.States.TryGetValue(g, out var st)) return st;
-            if (sm.States.TryGetValue(engineMove, out st)) return st;
-            if (sm.States.TryGetValue(engineMove + "_MOVE", out st)) return st;
-            string n = Norm(engineMove);
-            return sm.States.Values.FirstOrDefault(s => Norm(s.Id) == n || Norm(s.Id) == n + "MOVE");
-        }
+        MonsterState? Find(string? engineMove) => FindMoveState(cr, engineMove, moves);
         string? want = S(m["move_state"]);
         if (Norm(want) is "STUNNED" or "STUN")
         {

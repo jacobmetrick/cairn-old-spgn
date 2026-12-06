@@ -500,6 +500,7 @@ internal sealed class ReplayController
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         CombatManager.Instance.TurnStarted -= OnTurnStarted;
         if (_executor != null) _executor.BeforeActionExecuted -= OnBeforeActionExecuted;
+        CancelledActionIds.End();
         if (_checksums is { HasRecords: true } checks) { checks.Detach(); Log.Line(checks.Summary()); }
         if (ModState?.Summary() is { } modStateSummary) Log.Line(modStateSummary);
         _checksums = null;
@@ -519,6 +520,9 @@ internal sealed class ReplayController
         _executor.BeforeActionExecuted += OnBeforeActionExecuted;
         _checksums = new ChecksumCheck(this, Script);
         _resumeReload = ResumeReload.For(Script);
+        // Cairn E18: the IDs the recording's game gave to actions it cancelled.
+        if (Script.Steps.Count > 0 && CancelledActionIds.Begin(Script.Tape, Script.Steps[0].Record.Index, Log.Line) is > 0 and var cancelled)
+            Log.Line($"The tape names {cancelled} action IDs given to cancelled actions (action_cancelled); the replay skips them.");
         // A teammate's choice IDs count again from 0 after a resume (0HMKWXD21573 #212).
         if (_resumeReload != null) _resumeReload.Reset += () => _teammateChoices.Clear();
         _checksums.Attach();

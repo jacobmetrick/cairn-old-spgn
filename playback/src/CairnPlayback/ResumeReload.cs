@@ -100,6 +100,7 @@ internal sealed class ResumeReload
     {
         if (RunManager.Instance.DebugOnlyGetState() is not RunState state) return;
         RunManager.Instance.ActionQueueSet.FastForwardNextActionId(0);
+        CancelledActionIds.EnterSessionOf(recordIndex);
         RunManager.Instance.ActionQueueSynchronizer.FastForwardHookId(0);
         RunManager.Instance.PlayerChoiceSynchronizer.FastForwardChoiceIds(new List<uint>());
         string rewards = RestartRewardSets(RunManager.Instance.RewardsSetSynchronizer);

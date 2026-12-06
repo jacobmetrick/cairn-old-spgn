@@ -115,6 +115,13 @@ internal static class CombatLoadTrial
         }
     }
 
+    /// <summary>The earliest sample in the same round as <paramref name="mid"/>.</summary>
+    private static int TurnStart(List<int> samples, int mid, Dictionary<int, JsonObject> states)
+    {
+        string round = states[mid]["state"]?["round"]?.ToString() ?? "";
+        return samples.First(s => s <= mid && states[s]["state"]?["round"]?.ToString() == round);
+    }
+
     private static async Task<int?> FightAsync(ReplayController rc, ReplayStep step)
     {
         var states = await StatesAsync(rc);
@@ -157,6 +164,9 @@ internal static class CombatLoadTrial
             "none" => null,
             "last" => samples.Count > 0 ? samples[^1] : null,
             "second" => samples.Count > 0 ? samples[0] : null,
+            // The first decision of the middle decision's turn: the game then plays the turn's earlier actions itself,
+            // so the turn's combat history is the game's own.
+            "turnstart" => samples.Count > 0 ? TurnStart(samples, samples[samples.Count / 2], states) : null,
             _ => samples.Count > 0 ? samples[samples.Count / 2] : null,
         };
         if (j is not int jump) return null;

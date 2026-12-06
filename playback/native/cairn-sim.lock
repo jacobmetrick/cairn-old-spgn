@@ -1,3 +1,3 @@
 # The Spire Mentor engine commit that build-cairn-sim.ps1 builds the native library from.
 repository=https://github.com/jacobmetrick/spire-mentor.git
-commit=7acb2779bbeb71bac76900ec6f1def0bc5290591
+commit=1bb324f83738d1e30e28e02f9bcd34c310d11f11

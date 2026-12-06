@@ -291,6 +291,11 @@ public sealed class AuxRecord : TapeRecord
     public const string CardSelect = "card_select";
     /// <summary>spgn-recorder extension: a game action resumed after a player choice; <see cref="GameActionId"/> names it.</summary>
     public const string ActionResumed = "action_resumed";
+    /// <summary>
+    /// Cairn extension E18: an action the game enqueued, and so gave an ID (<see cref="GameActionId"/>), then cancelled
+    /// before it ran. Its ID is on no other record.
+    /// </summary>
+    public const string ActionCancelled = "action_cancelled";
 
     internal AuxRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
     {

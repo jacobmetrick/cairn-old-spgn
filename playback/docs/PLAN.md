@@ -234,9 +234,22 @@ YZG7Z1T6S8HN #409, the Sunken Statue exit (GRAB_SWORD) 11 records after a resume
 checksum, the next ones agree; 1A8YABBLN28H #444 (Blitz, before its resumes), "the previous purchase never finished"
 after a Blitz enchanted card reward entry and its card choice; EJQXA03K2YT8 #1182 (Blitz, after its resumes), a
 Blitz potion reward not on screen after a card upgrade entry and its deck choice; 1AXWQUHUDX2Z #70, a debug session
-(a relic from nowhere), a tape limitation. None investigated yet. Seek by simulation is not used on v0.113.1: engine
-ebb524f9's `seek` checks the tape's build string ("v0.113.1") against its model names ("v0.113.0") instead of
-parsing it (its `GameVersion` parser maps 0.113.1 to its 0.113.0 model), so it refuses and Playback fast-forwards.
+(a relic from nowhere), a tape limitation. Fixed since (0.9.64-0.9.65):
+- YZG7: a combat-end save reloads into the finished combat room, which gives each player a fresh combat state
+  (`CombatRoom.StartPreFinishedCombat` calls `Player.ResetCombatState`, turn 1); Playback had cleared it to none
+  (turn 0). Found with the repro env `v0113-yzg7-repro`: rebuilding the replay's recorded state bytes and changing
+  one field at a time, only turn number 1 gives the recorded checksum. `ResumeReload` now resets it in a finished
+  combat room. Rechecked: the 11 v0.113.1 resume tapes (8,059 checksums) and 5 v0.114 resume tapes (6 replays,
+  3,681 checksums), all 0 differ, all to the end.
+- 1A8Y: a skipped card reward leaves the purchase's rewards screen open, so the purchase never ends; the player left
+  it with its button. Before the next purchase the replay now leaves that screen. EJQX: a potion discarded between a
+  Potions entry's claims stopped the purchase moving in front of them; discards count as purchase effects. All six
+  v0.113.1 Blitz tapes (2,907 checksums) and two v0.114 Blitz tapes replay clean.
+- Seek by simulation on v0.113.1: engine 1600be78 (fork `cairn/modifiers`) checks a tape's build with its version
+  parser, so v0.113.1 plays as its v0.113.0 model. Four v0.113.1 tapes sought to floor 12 and replayed clean from
+  the engine's save (2,139 checksums).
+- `ModStateTests.LiveTapeAndSaveAgreeWithPlaybacksDigest` failed on the v0111 build since it was added (0.9.21, same
+  digests): it walks a v0.114 save with the build's game types. Skipped on v0.111 now.
 A creature's combat ID in a checksum's description (`#C279`) is now ignored when matching records, like object hashes.
 
 **0.9.61: the two checksum differences left after 0.9.55.** Each was found from the replay's own state dump (a Spirebird

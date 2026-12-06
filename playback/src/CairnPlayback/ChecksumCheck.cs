@@ -100,6 +100,16 @@ internal sealed class ChecksumCheck
     }
     public int JumpedOver { get; private set; }
 
+    /// <summary>A rewind went back to before record <paramref name="recordIndex"/>: its checksums are expected again.</summary>
+    public int RewindTo(int recordIndex)
+    {
+        int again = 0;
+        while (_next > 0 && _expected[_next - 1].Record.Index >= recordIndex) { _next--; again++; }
+        RewoundOver += again;
+        return again;
+    }
+    public int RewoundOver { get; private set; }
+
     /// <summary>One line for the replay log.</summary>
     public string Summary() =>
         $"State checksums: {Compared} of {_expected.Count} recorded compared, {Differing} differ"

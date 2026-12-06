@@ -699,7 +699,14 @@ internal sealed class ReplayController
         while (!_stopped && Cursor < Script.Steps.Count)
         {
             var step = Script.Steps[Cursor];
-            if (UndoMeasure.ShouldStop(step, Script.StartRecord)) { Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index})."); break; }
+            if (UndoMeasure.ShouldStop(step, Script.StartRecord))
+            {
+                // Let the room entry finish before the run is torn down: its async continuation (a treasure room's
+                // relic session, an event) would otherwise run against the next run's synchronizers (rewind §8.5).
+                bool settled = await WaitUntilAsync(() => !RunManager.Instance.IsChangingRooms, 30);
+                Log.Line($"Measurement: stopped at the next room entry (record #{step.Record.Index}){(settled ? "" : ", room change still in progress after 30 s")}.");
+                break;
+            }
             if (step.IsDecision && Seeking && SeekTargetReached())
                 EndSeek($"reached floor {SeekFloor}; paused before its first decision (step {step.Number})", pause: true);
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
@@ -744,11 +751,17 @@ internal sealed class ReplayController
             {
                 _jumpToRecord = null;
                 int to = -1;
-                for (int k = Cursor; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == jumpTo) { to = k; break; }
-                if (to >= 0)
+                for (int k = 0; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == jumpTo) { to = k; break; }
+                if (to >= Cursor)
                 {
                     int skipped = _checksums?.SkipBefore(jumpTo) ?? 0;
                     Log.Line($"Combat load: steps {Cursor}..{to - 1} jumped over ({skipped} recorded checksums not expected)");
+                    Cursor = to;
+                }
+                else if (to >= 0)
+                {
+                    int again = _checksums?.RewindTo(jumpTo) ?? 0;
+                    Log.Line($"Combat load: back to step {to} from {Cursor} ({again} recorded checksums expected again)");
                     Cursor = to;
                 }
                 else Log.Line($"Combat load: no step for record #{jumpTo}; replay goes on from the load");

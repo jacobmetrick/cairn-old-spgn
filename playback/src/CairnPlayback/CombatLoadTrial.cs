@@ -27,10 +27,18 @@ internal static class CombatLoadTrial
 {
     private static readonly Dictionary<string, Dictionary<int, JsonObject>> StatesByTape = new();
     private static Dictionary<(string, int), uint>? _ref;
+    /// <summary>The game's next choice IDs at each decision of a normal replay (4th column of the reference), standing
+    /// in for what a rewind logs as the run passes each decision.</summary>
+    private static readonly Dictionary<(string, int), List<uint>> RefChoiceIds = new();
     private static CombatLoader.MoveTable? _moves;
     private static bool _fightSeen;
 
-    public static void OutOfCombat() => _fightSeen = false;
+    /// <summary>What the run logged at each decision of the current fight (a rewind's log).</summary>
+    private static readonly Dictionary<int, CombatLoader.Logged> Visited = new();
+    /// <summary>Jump mode "back": at decision L, load the earlier decision J and go on from there.</summary>
+    private static (int J, int L, int F, Dictionary<int, JsonObject> States)? _back;
+
+    public static void OutOfCombat() { _fightSeen = false; Visited.Clear(); _back = null; }
 
     private static string Clean(string s) => s.Replace('\t', ' ').Replace('\n', ' ');
 
@@ -43,7 +51,12 @@ internal static class CombatLoadTrial
             foreach (var line in File.ReadAllLines(f))
             {
                 var c = line.Split('\t');
-                if (c.Length >= 3 && int.TryParse(c[1], out int s) && uint.TryParse(c[2], out uint sum)) _ref[(c[0], s)] = sum;
+                if (c.Length >= 3 && int.TryParse(c[1], out int s) && uint.TryParse(c[2], out uint sum))
+                {
+                    _ref[(c[0], s)] = sum;
+                    if (UndoMeasure.LoadLoggedIds && c.Length >= 4 && c[3].Length > 0)
+                        RefChoiceIds[(c[0], s)] = c[3].Split(',').Select(uint.Parse).ToList();
+                }
             }
         return _ref;
     }
@@ -73,6 +86,18 @@ internal static class CombatLoadTrial
     /// <summary>Called before each combat action is issued, with the game idle. Returns a record to jump to.</summary>
     public static async Task<int?> AtDecisionAsync(ReplayController rc, ReplayStep step)
     {
+        int s = step.Record.Index;
+        if (!Visited.ContainsKey(s)) Visited[s] = CombatLoader.Snapshot();
+        if (_back is { } b && b.L == s)
+        {
+            _back = null;
+            try { return await BackAsync(rc, b.J, b.L, b.F, b.States); }
+            catch (Exception ex)
+            {
+                UndoMeasure.Write("error", s, ex.GetType().Name, Clean(ex.Message), Clean(ex.StackTrace?.Split('\n').FirstOrDefault() ?? ""));
+                return null;
+            }
+        }
         if (_fightSeen) return null;
         _fightSeen = true;
         try { return await FightAsync(rc, step); }
@@ -108,7 +133,7 @@ internal static class CombatLoadTrial
             string ok, gaps, ms;
             try
             {
-                var r = CombatLoader.Load(states[n], countersF, RunCounters.Before(rc.Tape!, n), _moves);
+                var r = CombatLoader.Load(states[n], countersF, RunCounters.Before(rc.Tape!, n), _moves, RefChoiceIds.GetValueOrDefault((key, n)), first);
                 uint got = UndoMeasure.Checksum();
                 ok = got == refs[(key, n)] ? "1" : "0";
                 gaps = string.Join(";", r.Gaps.Distinct());
@@ -128,10 +153,17 @@ internal static class CombatLoadTrial
             _ => samples.Count > 0 ? samples[samples.Count / 2] : null,
         };
         if (j is not int jump) return null;
-        var loaded = CombatLoader.Load(states[jump], countersF, RunCounters.Before(rc.Tape!, jump), _moves);
+        if (UndoMeasure.LoadJump == "back")
+        {
+            // A rewind: play on to the fight's last decision L, then load the decision J halfway between F and L.
+            if (samples.Count >= 2) _back = (samples[samples.Count / 2], samples[^1], f, states);
+            return null;
+        }
+        var loaded = CombatLoader.Load(states[jump], countersF, RunCounters.Before(rc.Tape!, jump), _moves, RefChoiceIds.GetValueOrDefault((key, jump)), first);
         long t0 = Stopwatch.GetTimestamp();
         var screen = CombatLoader.RefreshScreen(loaded);
         double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        await SettleAsync(rc);
         uint sum = UndoMeasure.Checksum();
         UndoMeasure.Write("jump", f, jump, sum == refs[(key, jump)] ? 1 : 0, $"{loaded.Ms:F2}", $"{screenMs:F2}",
             string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen));
@@ -141,6 +173,43 @@ internal static class CombatLoadTrial
             await ShotAsync(rc, $"{key}-F{f}-J{jump}-after-60frames", 59);
         }
         return jump;
+    }
+
+    private static async Task<int?> BackAsync(ReplayController rc, int j, int l, int f, Dictionary<int, JsonObject> states)
+    {
+        string tape = Path.GetFileName(rc.TapePath);
+        string key = tape.Length >= 12 ? tape[..12] : tape;
+        var refs = Ref();
+        // Only decisions where the replay issued an action are logged; take the nearest one.
+        if (!Visited.ContainsKey(j))
+            j = Visited.Keys.Where(k => k > f && k < l && states.ContainsKey(k)).OrderBy(k => Math.Abs(k - j)).DefaultIfEmpty(-1).First();
+        if (!Visited.TryGetValue(j, out var logged)) { UndoMeasure.Write("jump", f, j, "not-visited"); return null; }
+        var loaded = CombatLoader.Load(states[j], RunCounters.Before(rc.Tape!, l), RunCounters.Before(rc.Tape!, j), _moves!,
+            null, states[l], logged);
+        long t0 = Stopwatch.GetTimestamp();
+        var screen = CombatLoader.RefreshScreen(loaded);
+        double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        await SettleAsync(rc);
+        uint sum = UndoMeasure.Checksum();
+        if (!(refs.TryGetValue((key, j), out uint w0) && sum == w0)) CombatDump.Write(tape, j, "undo-load", $"back-from-{l}");
+        UndoMeasure.Write("jump", f, j, refs.TryGetValue((key, j), out uint want) && sum == want ? 1 : 0, $"{loaded.Ms:F2}",
+            $"{screenMs:F2}", string.Join(";", loaded.Gaps.Distinct()), string.Join(";", screen), $"back-from-{l}");
+        if (UndoMeasure.LoadShot)
+        {
+            await ShotAsync(rc, $"{key}-L{l}-J{j}-after-1frame", 1);
+            await ShotAsync(rc, $"{key}-L{l}-J{j}-after-60frames", 59);
+        }
+        return j;
+    }
+
+    /// <summary>
+    /// After a load the game has deferred work (state-changed callbacks, card value updates) queued for the next frames:
+    /// let it run, and the action executor go idle, before the replay issues the next action.
+    /// </summary>
+    private static async Task SettleAsync(ReplayController rc)
+    {
+        for (int i = 0; i < 3; i++) await rc.NextFrameAsync();
+        await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
     }
 
     /// <summary>A screenshot of the game window after <paramref name="frames"/> frames (windowed runs only).</summary>

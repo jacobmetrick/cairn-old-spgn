@@ -18,8 +18,9 @@ namespace CairnPlayback;
 /// save there. The replay then starts from that save instead of fast-forwarding through every earlier floor.
 /// <para>
 /// Every failure is a refusal: no library, a co-op tape, a tape from another game build than the running one, a
-/// modifier or game mode the engine doesn't model, a divergence between the engine and the tape before the target,
-/// or an engine panic (caught in the library). The caller then fast-forwards as before.
+/// modifier or game mode the engine doesn't model, a modded run (the engine decides from the header row's
+/// mods and mod records, spgn-spec E13 "Replaying a modded run without the mods"; no mod is named), a divergence
+/// between the engine and the tape before the target, or an engine panic (caught in the library). The caller then fast-forwards as before.
 /// </para>
 /// </summary>
 internal static class SimSeek

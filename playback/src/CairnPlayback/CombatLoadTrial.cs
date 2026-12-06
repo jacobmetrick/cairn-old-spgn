@@ -100,6 +100,7 @@ internal static class CombatLoadTrial
         uint live = UndoMeasure.Checksum();
         bool refF = refs.TryGetValue((key, f), out uint want) && want == live;
         var mF = Memento.Capture(Memento.Roots(), live);
+        var countersF = RunCounters.Before(rc.Tape!, f);
         UndoMeasure.Write("fight", f, floor, samples.Count, refF ? 1 : 0, _moves.Count);
         foreach (int n in samples)
         {
@@ -107,7 +108,7 @@ internal static class CombatLoadTrial
             string ok, gaps, ms;
             try
             {
-                var r = CombatLoader.Load(states[n], RunCounters.Before(rc.Tape!, n), _moves);
+                var r = CombatLoader.Load(states[n], countersF, RunCounters.Before(rc.Tape!, n), _moves);
                 uint got = UndoMeasure.Checksum();
                 ok = got == refs[(key, n)] ? "1" : "0";
                 gaps = string.Join(";", r.Gaps.Distinct());
@@ -127,7 +128,7 @@ internal static class CombatLoadTrial
             _ => samples.Count > 0 ? samples[samples.Count / 2] : null,
         };
         if (j is not int jump) return null;
-        var loaded = CombatLoader.Load(states[jump], RunCounters.Before(rc.Tape!, jump), _moves);
+        var loaded = CombatLoader.Load(states[jump], countersF, RunCounters.Before(rc.Tape!, jump), _moves);
         long t0 = Stopwatch.GetTimestamp();
         var screen = CombatLoader.RefreshScreen(loaded);
         double screenMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;

@@ -112,7 +112,7 @@ internal static class CombatLoader
     }
 
     /// <summary>Writes <paramref name="row"/> (<c>{s, state, load}</c>) into the live combat.</summary>
-    public static Result Load(JsonObject row, Spgn.RunCounters counters, MoveTable moves)
+    public static Result Load(JsonObject row, Spgn.RunCounters countersFrom, Spgn.RunCounters countersTo, MoveTable moves)
     {
         var res = new Result();
         long t0 = Stopwatch.GetTimestamp();
@@ -129,10 +129,46 @@ internal static class CombatLoader
         LoadPlayer(state, player, pcs, cs, res.Gaps);
         LoadMonsters(state, cs, moves, res.Gaps);
         LoadRngs(load, run, player);
-        RunSetup.FastForwardIdsForLoader(run, counters);
+        AdvanceIds(countersFrom, countersTo, res.Gaps);
         try { pcs.RecalculateCardValues(); } catch (Exception ex) { res.Gaps.Add("recalc:" + ex.GetType().Name); }
         res.Ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         return res;
+    }
+
+    private static readonly FieldInfo? NextActionIdField =
+        typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSet).GetField("_nextId", Any);
+    private static readonly FieldInfo? NextHookIdField =
+        typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSynchronizer).GetField("_nextHookId", Any);
+
+    /// <summary>
+    /// The run's ID counters (choice, reward set, action, hook) moved on by what the tape counts between the live
+    /// decision and the target. <see cref="Spgn.RunCounters.Before"/> counts from the tape's last resume, while a
+    /// replay that went through a resume counts from the run's start, so only the difference is used.
+    /// </summary>
+    private static void AdvanceIds(Spgn.RunCounters from, Spgn.RunCounters to, List<string> gaps)
+    {
+        var rm = RunManager.Instance;
+        long dChoice = (long)(to.NextChoiceIds.Values.DefaultIfEmpty(0u).Max()) - from.NextChoiceIds.Values.DefaultIfEmpty(0u).Max();
+        long dReward = (long)to.NextRewardIds.Values.Sum() - from.NextRewardIds.Values.Sum();
+        long dAction = (long)to.NextActionId - from.NextActionId;
+        long dHook = (long)to.NextHookId - from.NextHookId;
+        if (dChoice < 0 || dReward < 0 || dAction < 0 || dHook < 0) { gaps.Add("ids-resume-between"); return; }
+        if (dChoice > 0)
+        {
+            var ids = rm.PlayerChoiceSynchronizer.ChoiceIds.ToList();
+            if (ids.Count == 0) ids.Add(0);
+            ids[0] = (uint)(ids[0] + dChoice);
+            rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(ids);
+        }
+        if (dReward > 0)
+        {
+            var ids = rm.RewardsSetSynchronizer.GetNextRewardIds().ToList();
+            if (ids.Count == 0) ids.Add(0);
+            ids[0] = (int)(ids[0] + dReward);
+            rm.RewardsSetSynchronizer.FastForwardRewardIds(ids);
+        }
+        if (dAction > 0 && NextActionIdField?.GetValue(rm.ActionQueueSet) is uint a) rm.ActionQueueSet.FastForwardNextActionId((uint)(a + dAction));
+        if (dHook > 0 && NextHookIdField?.GetValue(rm.ActionQueueSynchronizer) is uint h) rm.ActionQueueSynchronizer.FastForwardHookId((uint)(h + dHook));
     }
 
     private static readonly (string Engine, PileType Game)[] Piles =
@@ -188,6 +224,7 @@ internal static class CombatLoader
                 SetKeywords(card, c["flags"] as JsonArray, gaps);
                 SetAffliction(card, S(c["affliction"]), I(c["affliction_stacks"]), gaps);
                 SetCostMods(card, c["cost_mods"] as JsonObject, gaps);
+                FitCost(card, c, gaps);
                 used.Add(card);
                 list.Add(card);
             }
@@ -239,6 +276,22 @@ internal static class CombatLoader
                 else cost.AddThisCombat(amount, reduce);
             }
         }
+    }
+
+    /// <summary>
+    /// The engine keeps some cost changes as riders outside <c>cost_mods</c> (a generated card made free this turn).
+    /// When the game's cost (with every modifier) still differs from the engine's effective <c>cost_override</c>,
+    /// set it for this turn or until played. Inferred: the expiry may not be the game's.
+    /// </summary>
+    private static void FitCost(CardModel card, JsonObject c, List<string> gaps)
+    {
+        if (c["cost_override"] is not JsonNode o || card.EnergyCost.CostsX) return;
+        int want = I(o);
+        if (want < 0) return;
+        int have = card.EnergyCost.GetWithModifiers(CostModifiers.All);
+        if (have == want) return;
+        card.EnergyCost.SetThisTurnOrUntilPlayed(want);
+        gaps.Add(card.EnergyCost.GetWithModifiers(CostModifiers.All) == want ? "cost-fit" : "cost-fit-failed");
     }
 
     private static void SetEnchantment(CardModel card, string? name, int amount, List<string> gaps)

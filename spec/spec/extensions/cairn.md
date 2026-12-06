@@ -12,7 +12,7 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
 | Producer version | `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E18 from 0.9.67; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -1180,7 +1180,7 @@ E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on C
   each step: the recording player's pile and deck views open as the game's own screens for their recorded time scaled
   by the replay speed (at most 3 s) and close before the step; the rest are panel and log lines. Checked headless on
   two v0.114 tapes with injected keys (6 of 6 replays clean); not yet on a played tape.
-- **Cancelled actions, E18** (0.9.67, `CancelledActionIdsTests`): `action_cancelled` is information. While a replay
+- **Cancelled actions, E18** (0.9.73, `CancelledActionIdsTests`): `action_cancelled` is information. While a replay
   runs, the game's action ID counter skips each ID the tape's current session names (`CancelledActionIds`, a prefix on
   `ActionQueueSet.EnqueueWithoutSynchronizing` and `ResumeActionWithoutSynchronizing`, the two callers of
   `GetAndIncrementActionId`); a resume switches to the next session's IDs. Not yet checked on a played tape.

@@ -47,7 +47,7 @@ public class ModStateTests
 #if STS2_0113_OR_LATER // A v0.114 save: the v0.111 build's game types walk it to another digest (so since 0.9.21).
     [LiveFact("BC4CTTQ7JP0D_*.spgn", "before-continue.save")]
 #else
-    [Fact(Skip = "A v0.114 save, walked with v0.111's game types")]
+    [Fact(Skip = "Not a bug: a v0.114 save walked with v0.111's game types gives another digest; runs on v0.113 and later (sts2-envs TESTING.md, T0)")]
 #endif
     public void LiveTapeAndSaveAgreeWithPlaybacksDigest()
     {

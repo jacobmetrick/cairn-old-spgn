@@ -360,6 +360,7 @@ public sealed class RunParams
         PlayerCount = raw.Int(6) ?? 1;
         ModifierProps = ours ? TapeModifierProps.ReadList(raw.List(8), Modifiers.Count) : Modifiers.Select(_ => (TapeModifierProps?)null).ToList();
         StartTime = ours && raw.Long(9) is long t && t > 0 ? t : null;
+        Acts = ours && raw.List(10) != null ? raw.Strings(10) : null;
     }
 
     /// <summary>Character model IDs such as <c>CHARACTER.DEFECT</c>.</summary>
@@ -382,6 +383,11 @@ public sealed class RunParams
     /// the tape does not say.
     /// </summary>
     public long? StartTime { get; }
+    /// <summary>
+    /// Cairn extension E19 (run params key 10): the run's act model IDs in act order, such as <c>ACT.OVERGROWTH</c>, as
+    /// the game held them when recording started. Null when the tape does not say.
+    /// </summary>
+    public IReadOnlyList<string>? Acts { get; }
 }
 
 /// <summary>

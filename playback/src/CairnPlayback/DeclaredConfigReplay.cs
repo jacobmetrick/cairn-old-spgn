@@ -62,6 +62,29 @@ internal static class DeclaredConfigReplay
         return lines;
     }
 
+    /// <summary>
+    /// One summary of <see cref="Apply"/>'s lines. It says how many values are in effect and which mods' values differ
+    /// from the player's. It warns when some could not be applied: BaseLib not loaded, a mod missing, a property another
+    /// version of the mod lacks, or a file value. <paramref name="scanned"/> is key 8, the mods whose settings are all on
+    /// the tape. Null when there are no lines.
+    /// </summary>
+    internal static string? Summary(IReadOnlyList<string> lines, IReadOnlyCollection<string> scanned)
+    {
+        if (lines.Count == 0) return null;
+        static string ModOf(string line) => line.Trim() is var t && t.IndexOf(" config ", StringComparison.Ordinal) is var i and > 0 ? t[..i] : t;
+        static string Mods(IEnumerable<string> ls) => string.Join(", ", ls.Select(ModOf).Distinct(StringComparer.Ordinal));
+        var failed = lines.Where(l => l.Contains("not applied", StringComparison.Ordinal) || l.Contains("could not be applied", StringComparison.Ordinal)
+                                      || l.Contains("not compared", StringComparison.Ordinal)).ToList();
+        var differed = lines.Where(l => l.Contains("applied for the replay (the player has", StringComparison.Ordinal)).ToList();
+        string text = $"Mod config: {lines.Count - failed.Count} of {lines.Count} value(s) in effect for the replay";
+        if (scanned.Count > 0) text += $" (all BaseLib settings of {string.Join(", ", scanned)} are on the tape)";
+        if (differed.Count > 0)
+            text += $"; {differed.Count} differ from the player's own ({Mods(differed)}), and a mod that reads its settings only when the game launches may still use the player's";
+        if (failed.Count > 0)
+            text += $". Warning: {failed.Count} could not be applied ({Mods(failed)}); the replay may diverge where they matter";
+        return text + ".";
+    }
+
     /// <summary>Puts the player's own values back. Null when the replay set none.</summary>
     public static string? Restore()
     {

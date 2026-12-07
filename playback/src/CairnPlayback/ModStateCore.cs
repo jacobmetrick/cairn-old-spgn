@@ -208,7 +208,7 @@ internal sealed class TapeModState
     private const string ExcludedSuffix = ": excluded";
 
     private TapeModState(TapeRecord record, int occasion, List<SaveEntry> entries, List<DeclaredValue> config, List<string> left,
-        List<string[]> removed)
+        List<string[]> removed, List<string>? scanned = null)
     {
         Record = record;
         Occasion = occasion;
@@ -217,6 +217,7 @@ internal sealed class TapeModState
         Left = left;
         Excluded = ExcludedIn(left);
         Removed = removed;
+        Scanned = scanned ?? new List<string>();
     }
 
     /// <summary>
@@ -258,6 +259,12 @@ internal sealed class TapeModState
     /// <summary>Declared config values (key 4, part C), in the tape's order.</summary>
     public List<DeclaredValue> Config { get; }
 
+    /// <summary>
+    /// Key 8: the mods whose settings the recorder scanned from BaseLib's config registry, so their key 4 entries are all
+    /// of their settings, not only the declared ones (Cairn E13 part C, scanned settings).
+    /// </summary>
+    public List<string> Scanned { get; }
+
     /// <summary>What the recorder left out, by location only (key 6).</summary>
     public List<string> Left { get; }
 
@@ -278,7 +285,7 @@ internal sealed class TapeModState
         }
         int occasion = record.Raw.Int(2) ?? 0;
         return new TapeModState(record, occasion, entries, ConfigIn(record.Raw.Get(4)), record.Raw.Strings(6),
-            occasion == OccasionChanged ? RemovedIn(record.Raw.List(7)) : new List<string[]>());
+            occasion == OccasionChanged ? RemovedIn(record.Raw.List(7)) : new List<string[]>(), record.Raw.Strings(8));
     }
 
     /// <summary>The mods whose entries this record holds (key 3 entries with key 2).</summary>

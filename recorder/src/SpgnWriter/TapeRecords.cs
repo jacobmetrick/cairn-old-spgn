@@ -33,6 +33,12 @@ public sealed class RunParamsInfo
     /// cannot be read.
     /// </summary>
     public long? StartTime { get; init; }
+    /// <summary>
+    /// The run's act model IDs in act order (<c>RunState.Acts</c>). Written as key 10, an extension of this recorder
+    /// (spgn-spec E19); null when they cannot be read. The game draws the acts from the profile, every player's unlocks
+    /// and whatever mods change the draw, so the seed alone does not fix them.
+    /// </summary>
+    public List<string>? Acts { get; init; }
 
     public CMap ToCbor()
     {
@@ -49,6 +55,7 @@ public sealed class RunParamsInfo
         if (ModifierProps.Any(p => p is { IsEmpty: false }))
             map.Add(8, Modifiers.Select((_, i) => i < ModifierProps.Count && ModifierProps[i] is { IsEmpty: false } p ? p.ToCbor() : null).ToList());
         map.AddIf(9, StartTime);
+        if (Acts is { Count: > 0 }) map.Add(10, Acts);
         return map;
     }
 
@@ -66,6 +73,7 @@ public sealed class RunParamsInfo
             ModifierProps = TapeModifierProps.ReadList(raw.List(8), raw.Strings(4).Count)
                 .Select(p => p == null ? null : ModifierPropsInfo.From(p)).ToList(),
             StartTime = raw.Long(9),
+            Acts = raw.List(10) == null ? null : raw.Strings(10),
         };
 }
 
@@ -268,7 +276,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.5.4";
+    public const string Version = "0.5.5";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -410,11 +418,12 @@ public static class TapeRecords
     /// <summary>
     /// A session record (resume). Key 20 (<paramref name="playerUnlocks"/>, an extension) is each player's unlocks as
     /// the resumed save holds them, keyed by net ID. Key 30 (<paramref name="modInventory"/>, spgn-spec E13) is the
-    /// resumed game's mod inventory, given only when it differs from the preamble's.
+    /// resumed game's mod inventory, given only when it differs from the preamble's. Key 10 (<paramref name="acts"/>, E19)
+    /// is the resumed run's act IDs.
     /// </summary>
     public static CMap Session(long anchor, long resumedAtUnix, IReadOnlyDictionary<int, long> runRng,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<int, long>> playerRng,
-        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null, ConsoleStateInfo? console = null, IReadOnlyList<ModBuildInfo>? modInventory = null)
+        IReadOnlyDictionary<ulong, PlayerUnlockInfo>? playerUnlocks = null, ConsoleStateInfo? console = null, IReadOnlyList<ModBuildInfo>? modInventory = null, IReadOnlyList<string>? acts = null)
     {
         var map = new CMap
         {
@@ -424,6 +433,8 @@ public static class TapeRecords
         // Key 32, an extension (E14): the console setting and the game's debug flag in the resumed run.
         if (console != null) map.Add(32, console.ToCbor());
         if (modInventory is { Count: > 0 }) map.Add(30, ModBuildInfo.ListToCbor(modInventory));
+        // Key 10, an extension (E19): the resumed run's act IDs.
+        if (acts is { Count: > 0 }) map.Add(10, acts.ToList());
         return map;
     }
 

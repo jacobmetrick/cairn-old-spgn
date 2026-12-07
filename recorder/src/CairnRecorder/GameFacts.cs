@@ -79,6 +79,7 @@ internal static class GameFacts
                 IsCustom = state.IsCustomGame,
 #endif
                 StartTime = RunStartTime(),
+                Acts = Acts(state),
             },
             ModelIdHash = ModelIdSerializationCache.Hash,
             StartUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
@@ -93,6 +94,20 @@ internal static class GameFacts
             ModInventory = inventory,
             UnattributedPatches = unattributed,
         };
+    }
+
+    /// <summary>
+    /// E19: the run's act model IDs in act order, from <c>RunState.Acts</c> (drawn at embark, restored from a continued
+    /// save). Null when they cannot be read.
+    /// </summary>
+    public static List<string>? Acts(RunState state)
+    {
+        try { return state.Acts.Select(a => a.Id.ToString()).ToList(); }
+        catch (Exception ex)
+        {
+            ModEntry.LogError($"Could not read the run's acts (left out): {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>

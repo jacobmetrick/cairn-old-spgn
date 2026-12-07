@@ -269,6 +269,9 @@ public sealed class SessionRecord : TapeRecord
     public IReadOnlyDictionary<ulong, TapePlayerUnlocks> PlayerUnlocks =>
         Ours ? TapePlayerUnlocks.ReadMap(Raw.Map(20)) : new Dictionary<ulong, TapePlayerUnlocks>();
 
+    /// <summary>Cairn extension E19 (key 10): the resumed run's act model IDs in act order. Null without it.</summary>
+    public IReadOnlyList<string>? Acts => Ours && Raw.List(10) != null ? Raw.Strings(10) : null;
+
     /// <summary>Unix time of the resume (key 2). Anchors restart at 1 after this record.</summary>
     public long ResumedAtUnix { get; }
     public Dictionary<int, long> RunRng { get; }

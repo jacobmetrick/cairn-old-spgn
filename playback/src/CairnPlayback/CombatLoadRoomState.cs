@@ -3,7 +3,10 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
@@ -23,9 +26,10 @@ namespace CairnPlayback;
 /// creature (it came and went after the live decision) gets a detached creature of its kind.</item>
 /// <item>An encounter's "gold was stolen" flag (the Gremlin Merc fight's, set when the merc dies with stolen gold, read
 /// with an escape): set from the engine's state, a dead monster still holding Thievery gold.</item>
+/// <item>A Swipe thief's stolen card, out of the run deck while the thief holds it.</item>
 /// </list>
-/// Not written: The Hunt's extra card rewards and Swipe's returned card, which the room's extra rewards can't tell
-/// apart from an event fight's own.
+/// Not written: The Hunt's extra card rewards, which the room's extra rewards can't tell apart from an event fight's
+/// own.
 /// </summary>
 internal static class CombatLoadRoomState
 {
@@ -46,6 +50,47 @@ internal static class CombatLoadRoomState
         HeistGold(load, player, room, gaps);
         Escapes(load, state, cs, monsters, canonical, gaps);
         GoldStolen(state, room);
+        Swipe(load, player, cs, monsters, gaps);
+    }
+
+    /// <summary>
+    /// A Swipe thief's stolen card (<c>SwipePower.Steal</c>: the card leaves the run deck and the power keeps it until
+    /// the thief dies, when <c>BeforeDeath</c> puts it back and offers it as a reward). From the engine's <c>swipe</c>
+    /// (thief uid, the stolen combat card's uid as in <c>card_ids</c>): the thief's Swipe power holds that card and its
+    /// deck card leaves the deck. A thief the engine has stolen nothing for holds nothing, and a card the game had
+    /// taken goes back to the deck (at its end: the place it left is not known).
+    /// </summary>
+    private static void Swipe(JsonObject load, Player player, CombatState cs, IReadOnlyDictionary<int, Creature> monsters, List<string> gaps)
+    {
+        if (load["swipe"] is not JsonArray entries) return;
+        var ids = load["card_ids"] as JsonObject;
+        var deck = PileType.Deck.GetPile(player);
+        var db = NetCombatCardDb.Instance;
+        foreach (var (uid, cr) in monsters)
+        {
+            if (!cs.Enemies.Contains(cr) || cr.Powers.OfType<SwipePower>().FirstOrDefault() is not { } swipe) continue;
+            var held = entries.OfType<JsonObject>().FirstOrDefault(e => I(e["thief"], -1) == uid && e["reclaimed"] is JsonValue r && !r.GetValue<bool>());
+            CardModel? want = null;
+            if (held != null)
+            {
+                int? number = held["card"] is JsonValue c && ids?[c.ToString()] is JsonValue n && n.TryGetValue<long>(out long k) ? (int)k : null;
+                if (number is not int no || !db.TryGetCard((uint)no, out want) || want == null) { gaps.Add("swipe-card"); continue; }
+            }
+            if (swipe.StolenCard == want) continue;
+            if (swipe.StolenCard?.DeckVersion is { } back && !deck.Cards.Contains(back))
+            {
+                back.HasBeenRemovedFromState = false;
+                deck.AddInternal(back, -1, silent: true);
+                gaps.Add("swipe-returned-at-deck-end");
+            }
+            swipe.StolenCard = want;
+            if (want == null) continue;
+            swipe.Target = player.Creature;
+            // As the steal does: the combat card leaves the fight (CardPileCmd.RemoveFromCombat) and its deck card the
+            // deck (CardPileCmd.RemoveFromDeck), both through RemoveFromState.
+            if (!want.HasBeenRemovedFromState) want.RemoveFromState();
+            if (want.DeckVersion is { } taken && deck.Cards.Contains(taken)) taken.RemoveFromState();
+        }
     }
 
     private static void HeistGold(JsonObject load, Player player, CombatRoom room, List<string> gaps)

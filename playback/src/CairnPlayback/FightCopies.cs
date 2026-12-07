@@ -210,6 +210,9 @@ internal static class FightCopies
         result.Spawned.AddRange(creaturesAfter.Where(c => !creaturesBefore.Contains(c)));
         long t1 = Stopwatch.GetTimestamp();
         var fails = CombatLoader.RefreshScreen(result);
+        // The orb nodes follow the restored orbs (§8.22: an orb without a node ends the action that evokes it).
+        try { CombatLoadOrbNodes.Sync(player, fails); }
+        catch (Exception ex) { fails.Add("orb-nodes:" + ex.GetType().Name); }
         foreach (var cr in creaturesAfter.Where(c => powersBefore.ContainsKey(c)))
         {
             try { RefreshCreature(cr, (List<MegaCrit.Sts2.Core.Models.PowerModel>)powersBefore[cr]); }

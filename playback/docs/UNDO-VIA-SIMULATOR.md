@@ -1528,3 +1528,26 @@ writer's adding and removing are checked by the unit tests and the game's code o
 - NMNC7U0MFERB floor 24 on v0.111.0 (`hunt-o111`, §8.20's `o111-last` flags): the load at #1393 (no kill yet, count 0)
   then differs at the kill, #1394, with the same checksums as before the change (§8.20; not this writer).
 - `check-all-targets`: v0111, v0113, v0114 OK.
+
+### 8.24 Back inside a fight after a room load, and while paused at a choice (2026-12-07, Playback 0.9.89)
+
+Found by §8.18's chains that start on the reward screen (`--cairn-measure-stepback-from-rewards`): 2 of 19 rooms
+(LHDBKP9JATAT floors 12 and 14) diverged later in a chain, inside the fight after a room load. Two causes, both fixed:
+- **A write-back at a choice inside an action.** The replay pauses at a card choice made inside an action (a pick from
+  the hand) with that action suspended; the action executor doesn't count it as running, so a Back there wrote a copy
+  back under the suspended action, and the turn never ended (#910). No copy is written back there now: that Back loads
+  the room.
+- **The engine's state written on the fight's first copy** (§8.17's in-place path) left out state the checksum doesn't
+  cover: the checksum at the target was equal, but two actions on the game asked for no card choice (#692 → #695). A Back
+  inside a fight with no copy of the target now writes back the fight's first copy and lets the game replay the actions
+  to the target, fast (`ReplayController.FastForward`), as exact as a Back from a copy and without a room load
+  (1.3–3.6 s for 2–20 actions).
+- Also: the monster move table falls back to the `engine-moves.tsv` the mod ships wherever a load needs it
+  (`CombatLoader.MoveTable.Default`): the measurement jumps read only the working folder's copy, and a sweep without it
+  hung in all three Exoskeleton rooms (MANDIBLE is MANDIBLES_MOVE). And the in-memory copies rebuild the orb nodes after a
+  write-back (§8.22's `CombatLoadOrbNodes`); no test tape has a Defect, so that is checked only by the build.
+
+Checked on engine 8ea26722: the chains from the reward screen 19 of 19 clean (17 before), the in-fight chains 19 of 19,
+the reward-screen rooms 4 of 4, the three full tapes clean. Arrivals right after a choice inside an action can show a
+checksum different from the reference although the game replayed them (the measurement reads the state while that action
+is still finishing); playing on from them is clean.

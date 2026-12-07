@@ -1317,3 +1317,31 @@ then playing on to the next room):
 
 Not covered: a reward screen that isn't a combat room's (a rest site's or a shop's rewards, an event's), events and shops
 themselves; a Back there still loads the room.
+
+### 8.19 The engine's fight-end save writes The Hunt's cards and a thief's returned card (2026-12-06, Playback 0.9.83)
+
+**The change (confirmed, code).** §8.16's engine refused a fight-end save when the fight had added a reward other than
+Heist's gold. Engine fork `cairn/modifiers` 1e5fdc71 writes the room's `extra_rewards` in full, in the order the game
+populates them on load (`RewardsSet.WithRewardsFromRoom`; gold and card rewards read the rewards RNG as they do, so the
+order is the engine's own, `populate_fixed_extra_gold_rewards`):
+- Heist's gold handed back (stolen back), as before;
+- one card reward per Fatal kill of The Hunt, as `CardReward.ToSerializable` writes the reward `TheHunt.OnPlay` adds
+  (`CardReward(CardCreationOptions.ForRoom(owner, roomType), 3)`): the character's card pool (`CARD_POOL.<CHARACTER>_CARD_POOL`),
+  source `encounter`, the room's rarity odds, 3 options;
+- Royalties' gold, now not marked stolen back;
+- one `special_card` reward per card a thief returns (`SwipePower.BeforeDeath`): the whole card (upgrade, enchantment,
+  props) with the floor it first joined the deck, and the `ENCOUNTER.THIEVING_HOPPER_WEAK` description the game sets.
+Only rewards queued on the run outside the fight still refuse the save. No mod's keys are written. Test:
+`save::tests::fight_extra_rewards_follow_the_game`.
+
+**Checked (confirmed, run, env `fightend-swipe`).**
+- Field diff against the game's own fight-end saves with a returned card (0VSKKWZQY9D2 #602 WAH_BLAST,
+  ER0ZY92QYFGU #1221 ACROBATICS): `extra_rewards` equal apart from a key an installed mod writes; the rest differs only
+  where §8.16's saves already did.
+- Back from the room after each of those fights into its rewards: the Back that crosses onto the reward screen starts
+  from the engine's fight-end save ("(fight's end)", 0.7–1.4 s to load, the Back 1.0–3.7 s; it replayed the fight
+  before, 2–6 s); later Backs on that screen come from §8.18's copies. Playing on was clean to the next room on both
+  tapes, on 0.9.81 and on this build.
+- None of the three tapes has The Hunt: its card reward is checked by the unit test and the game's code only.
+- Seen in passing, not changed: a Back into the fight itself on 0VSKKWZQY9D2 (#597, an engine combat load) still loses
+  the returned card (§8.15's room-state writer doesn't write it), and the replay stops at #605.

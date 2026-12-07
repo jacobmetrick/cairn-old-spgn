@@ -27,7 +27,7 @@ or in `mentor-accuracy`. Every Phase B step below waits for the user's go-ahead,
 - **`git log --follow`** reaches the first commit for `recorder/README.md` (2026-11-14), `recorder/src/SpgnWriter/TapeRecords.cs`,
   `playback/src/CairnPlayback/SimSeek.cs`, `playback/tests/CairnPlayback.Tests/TestTapes.cs` and `spec/spec/core.md`,
   with the same commits as the source (the sources have since gained one commit each, the Linux session's E20 work).
-- **T0** from the monorepo, against `sts2-envs\builds`: see the gate report in the session; results are summarised in
+- **T0** from the monorepo, against `sts2-envs\builds`: all OK, from the main checkout and from a worktree; details in
   "T0 results" at the end of this file.
 
 ## Decisions for the user before Phase B

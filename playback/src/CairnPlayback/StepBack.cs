@@ -126,6 +126,7 @@ internal static class StepBack
         {
             string json = WithCombatLeftovers(MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(RunManager.Instance.ToSave(room)));
             GameSaves[start] = new StartPoint(start, json, "the game's save at the fight's end, earlier in this session");
+            DumpSave(rc, "fightend", start, json);
         }
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the fight's end save: {ex.Message}"); }
     }
@@ -151,6 +152,7 @@ internal static class StepBack
         {
             string json = WithCombatLeftovers(MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(save));
             GameSaves[start] = new StartPoint(start, json, "the game, earlier in this session");
+            DumpSave(rc, "roomentry", start, json);
         }
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the room save: {ex.Message}"); }
     }
@@ -213,6 +215,20 @@ internal static class StepBack
         return hits.Count > 0 ? string.Join(",", hits) : "none";
     }
 
+    /// <summary>Measurements: --cairn-measure-dump-saves writes each kept game save to checks/gsave-*.json, as references
+    /// for the engine's saves.</summary>
+    private static void DumpSave(ReplayController rc, string kind, int start, string json)
+    {
+        if (!UndoMeasure.Enabled || !UndoMeasure.HasArg("--cairn-measure-dump-saves")) return;
+        try
+        {
+            string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, $"gsave-{Path.GetFileNameWithoutExtension(rc.TapePath)}-{kind}-{start}.json"), json);
+        }
+        catch (Exception) { }
+    }
+
     /// <summary>
     /// Each player's combat state as the last fight left it (turn number, energy, stars), which the game keeps until
     /// the next fight and the state checksum reads, but its save doesn't hold; added as <c>cairn_player_combat</c>, the
@@ -243,9 +259,36 @@ internal static class StepBack
         StartPoint? game = _gameSavesTape == rc.TapePath
             ? GameSaves.Values.Where(g => g.Record <= target).OrderByDescending(g => g.Record).FirstOrDefault() : null;
         StartPoint? engine = NoEngineSaves ? null : await EngineStartFor(rc, tape, target);
+        // A target on a fight's reward screen: the engine's save at that fight's end, unless the session has the
+        // game's own (same record) already.
+        if (!NoEngineSaves && FightEndBefore(tape, target) is int fe && (game == null || game.Record < fe) && (engine == null || engine.Record < fe))
+        {
+            if (!Starts.TryGetValue((rc.TapePath, -fe), out var sp))
+            {
+                var (made, why) = await SimSeek.TryFightEndAsync(tape, rc.TapePath, fe);
+                if (made == null) rc.Log.Line($"Step back: no engine save at the fight's end before record #{fe} ({why}).");
+                else DumpSave(rc, "engine-fightend", fe, made.SaveJson);
+                Starts[(rc.TapePath, -fe)] = sp = made;
+            }
+            if (sp != null) engine = sp;
+        }
         if (game != null && (engine == null || game.Record >= engine.Record)) return game;
         if (engine != null) return engine;
         return rc.StartPointUsed is { } own && own.Record <= target ? own : null;
+    }
+
+    /// <summary>The record right after the CombatEnd of the fight whose reward screen <paramref name="target"/> is
+    /// on (no room entry between), or null.</summary>
+    internal static int? FightEndBefore(SpgnTape tape, int target)
+    {
+        var records = tape.Records;
+        for (int i = records.Count - 2; i >= 0; i--)
+        {
+            if (records[i].Index >= target) continue;
+            if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.RoomExit }) return null;
+            if (records[i] is BoundaryRecord { Type: BoundaryType.CombatEnd }) return records[i + 1].Index <= target ? records[i + 1].Index : null;
+        }
+        return null;
     }
 
     private static async Task<StartPoint?> EngineStartFor(ReplayController rc, SpgnTape tape, int target)
@@ -299,8 +342,20 @@ internal static class StepBack
         }
         catch (Exception ex)
         {
-            Target = null;
             ModEntry.LogError("step back failed: " + ex);
+            // A save the game could not load: go again from the run's start (slow, but the game's own replay).
+            if (p.Start != null)
+            {
+                Starts.Where(kv => ReferenceEquals(kv.Value, p.Start)).Select(kv => kv.Key).ToList().ForEach(k => Starts[k] = null);
+                foreach (var k in GameSaves.Where(kv => ReferenceEquals(kv.Value, p.Start)).Select(kv => kv.Key).ToList()) GameSaves.Remove(k);
+                _pending = p with { Start = null };
+                Target = null;
+                if (ReplayController.Active is { } failed) failed.Restarting = true;
+                ReplayController.Active?.Stop("its save could not be loaded; starting again from the run's start");
+                await NGame.Instance!.ReturnToMainMenu();
+                return;
+            }
+            Target = null;
         }
     }
 

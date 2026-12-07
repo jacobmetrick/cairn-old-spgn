@@ -102,7 +102,18 @@ internal static class SimSeek
     /// A start point at the map move into <paramref name="floor"/>, made by the engine, or null with the reason the
     /// seek falls back to fast-forwarding. Runs off the game thread.
     /// </summary>
-    public static async Task<(StartPoint? Start, string Note)> TryAsync(SpgnTape tape, string tapePath, int floor)
+    public static Task<(StartPoint? Start, string Note)> TryAsync(SpgnTape tape, string tapePath, int floor) =>
+        TryAsync(tape, tapePath, floor, null);
+
+    /// <summary>
+    /// A start point at tape record <paramref name="record"/>, the record right after a fight's CombatEnd: the
+    /// engine's save at that fight's end, with the room finished, whose load puts the run on the fight's reward screen
+    /// (<c>cairn_sim_call("fight_end_save")</c>). Null with the reason when the engine refuses or fails.
+    /// </summary>
+    public static Task<(StartPoint? Start, string Note)> TryFightEndAsync(SpgnTape tape, string tapePath, int record) =>
+        TryAsync(tape, tapePath, 0, record);
+
+    private static async Task<(StartPoint? Start, string Note)> TryAsync(SpgnTape tape, string tapePath, int floor, int? fightEnd)
     {
         var h = tape.Header;
         if (h.Multiplayer || h.RunParams.PlayerCount > 1) return (null, "co-op tapes are not simulated");
@@ -147,9 +158,11 @@ internal static class SimSeek
             return await Task.Run(() =>
             {
                 string rows = TapeRows.ToJsonl(tape, tapePath, modifierProps: props);
-                var req = new JsonObject { ["rows"] = rows, ["floor"] = floor, ["game_version"] = running };
+                var req = new JsonObject { ["rows"] = rows, ["game_version"] = running };
+                if (fightEnd is int r) req["record"] = r;
+                else req["floor"] = floor;
                 if (history != null) req["history"] = history.History; // the game's file, as is
-                var (code, json) = Call("seek", req.ToJsonString());
+                var (code, json) = Call(fightEnd != null ? "fight_end_save" : "seek", req.ToJsonString());
                 var resp = JsonNode.Parse(json) as JsonObject;
                 if (code != 0 || resp == null)
                     return ((StartPoint?)null, (code == 2 ? "the engine failed: " : "") + (resp?["error"]?.GetValue<string>() ?? $"engine code {code}"));

@@ -435,7 +435,8 @@ internal sealed class ReplayController
 
     private void ReportToCheck()
     {
-        if (!CheckMode || _reportedToCheck || Restarting) return;
+        // A step back's replay that failed to start goes again from the run's start (StepBack), not to the check.
+        if (!CheckMode || _reportedToCheck || Restarting || (!_loopStarted && StepBack.Target != null)) return;
         _reportedToCheck = true;
         BulkCheck.ReplayEnded(this);
     }
@@ -737,8 +738,11 @@ internal sealed class ReplayController
 
     // ---------------------------------------------------------------- main loop
 
+    private bool _loopStarted;
+
     private async Task RunAsync()
     {
+        _loopStarted = true;
         Status = "Running";
         Changed?.Invoke();
         while (!_stopped && Cursor < Script.Steps.Count)

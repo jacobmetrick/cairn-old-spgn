@@ -146,7 +146,7 @@ internal sealed partial class RecordingSession
             _replayedRun = null;
             LinkPlayback();
             var config = RecorderConfig.Current;
-            switch (RecordingPolicy.OnRunStarted(config.Enabled, _playback?.IsReplaying, RunManager.Instance.ShouldSave, config.RecordUnsavedRuns))
+            switch (RecordingPolicy.OnRunStarted(config.Enabled, _playback?.IsReplaying, RunManager.Instance.ShouldSave, config.RecordUnsavedRuns, config.RecordReplays))
             {
                 case RecordDecision.Disabled:
                     return;
@@ -158,6 +158,13 @@ internal sealed partial class RecordingSession
                     return;
                 case RecordDecision.Unsaved:
                     ModEntry.Log("This run does not save, so it is not recorded.");
+                    return;
+                case RecordDecision.ReRecord:
+                    // record_replays (a test option): a journal of its own, so the replayed run's journal and
+                    // in-progress tape (same key) stay untouched. No hand-off branch: this session is already open.
+                    ModEntry.Log("Cairn Playback is replaying this run and record_replays is on: re-recording it.");
+                    Current = Start(state, ReRecordJournal(state));
+                    Current.WriteHeldBeforeRun();
                     return;
             }
             WarnIfSpirebirdLoaded();
@@ -283,10 +290,20 @@ internal sealed partial class RecordingSession
         return new string(raw.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
     }
 
-    private static RecordingSession Start(RunState state)
+    /// <summary>A new journal for a re-recorded replay (<c>record_replays</c>): <c>&lt;key&gt;_rerecord_&lt;UTC time&gt;</c>.</summary>
+    private static string ReRecordJournal(RunState state)
     {
         Directory.CreateDirectory(RecorderPaths.Journals);
-        string path = Path.Combine(RecorderPaths.Journals, JournalKey(state) + ".journal");
+        string stem = $"{JournalKey(state)}_rerecord_{DateTimeOffset.UtcNow:yyyyMMdd'T'HHmmss'Z'}";
+        string path = Path.Combine(RecorderPaths.Journals, stem + ".journal");
+        for (int i = 2; File.Exists(path); i++) path = Path.Combine(RecorderPaths.Journals, $"{stem}_{i}.journal");
+        return path;
+    }
+
+    private static RecordingSession Start(RunState state, string? journalPath = null)
+    {
+        Directory.CreateDirectory(RecorderPaths.Journals);
+        string path = journalPath ?? Path.Combine(RecorderPaths.Journals, JournalKey(state) + ".journal");
         bool resumed = state.VisitedMapCoords.Count > 0 || state.TotalFloor > 0;
         bool exists = File.Exists(path);
 

@@ -430,7 +430,7 @@ Tested (`ModChoiceTests`): every value type through a written tape (valid CRC), 
 - The unaudited-version flag uses this recorder's list of builds, so it is `false` on v0.111 and v0.113 where Spirebird writes `true`.
 - Rollbacks and discarded decisions are counted (above) where Spirebird writes 0.
 - Reward claims can have type 7 (card upgrade), which Spirebird's format does not define.
-- Runs that do not save are not recorded unless `record_unsaved_runs` is on. A Cairn Playback replay is never recorded, whatever that setting says; a run it hands over is recorded as a branched tape (below).
+- Runs that do not save are not recorded unless `record_unsaved_runs` is on. A Cairn Playback replay is never recorded, whatever that setting says (unless the test option `record_replays` is on, below); a run it hands over is recorded as a branched tape (below).
 - Combat-state dumps are off by default.
 - In-progress tapes (result 3, integrity key 9.8), which Spirebird does not write.
 - Decision timing (keys 22–28 on every record, below), which Spirebird does not write.
@@ -448,8 +448,9 @@ before the rename stay in `spgn-recorder\tapes`.
 - `tapes/<SEED>_<yyyyMMddTHHmmssZ>_<victory|defeat|abandoned>.spgn`: finished tapes. Each is parsed back before the journal is deleted.
 - `tapes/<journal name>_inprogress.spgn`: the tape of a run still in progress (above), removed when the run is finalized.
 - `journals/<journal key>_branch_<yyyyMMddTHHmmssZ>.journal`: the journal of a run a replay handed over (below). Its in-progress tape is named after it the same way.
+- `journals/<journal key>_rerecord_<yyyyMMddTHHmmssZ>.journal`: a replay re-recorded with the test option `record_replays` (below).
 - `failed/`: journals that could not be finalized (kept, never deleted).
-- `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30), `write_in_progress_tapes` (true).
+- `config.json`: `enabled`, `record_checksums`, `dump_combat_states`, `record_unsaved_runs`, `stale_journal_days` (30), `write_in_progress_tapes` (true), `record_replays` (false; a test option, "Replays and branched tapes" below).
 
 ## Lifecycle
 - **New run:** preamble, ID table, run-start boundary. An existing journal with the same key belongs to a run that can no
@@ -516,6 +517,15 @@ This matters even though replays run with `shouldSave: false` (and so were alrea
 `record_unsaved_runs` on, a replay of a saved run has the same journal key (seed, character, mode, ascension, version)
 as the real run, and starting a session would have finalized the real run's journal as abandoned and rewritten its
 in-progress tape. Confirmed: the contract, from Cairn Playback's source (`PlaybackStatus.cs`, `ReplayController.cs`).
+
+**Test option `record_replays` (0.5.6, off by default): re-record replays.** With it on, a run that starts with
+`IsReplaying` true is recorded like any other run, into a journal of its own,
+`journals/<journal key>_rerecord_<UTC time>.journal` (its in-progress tape is named after it), so the replayed run's
+own journal and in-progress tape are still never touched. A replay that reaches the run's end gives a final tape as
+usual; one that stops at the tape's last record before the run ended leaves the journal and its in-progress tape. No
+hand-off branch is started (a recording is already open). It exists for the round-trip test (sts2-envs
+`sts2env.ps1 rerecord`): the re-record is compared with the tape that was replayed (`tools/spgn-diff --pairs`). Real
+play never needs it; leave it off.
 
 **When the replay hands the run over, the rest is recorded as a new run that starts with the replayed tape.** That is
 when the player makes their first own move after pressing Take over (single player; from Cairn Playback 0.9.14 Take

@@ -72,6 +72,13 @@ internal sealed class RecorderConfig
     [JsonPropertyName("record_unsaved_runs")] public bool RecordUnsavedRuns { get; set; }
 
     /// <summary>
+    /// Test option, off by default: also record runs a replay drives (Cairn Playback's <c>IsReplaying</c>), each into
+    /// a journal of its own (<c>&lt;journal key&gt;_rerecord_&lt;UTC time&gt;.journal</c>), so a test can compare the
+    /// re-recorded tape with the tape that was replayed. The replayed run's own journal is never touched.
+    /// </summary>
+    [JsonPropertyName("record_replays")] public bool RecordReplays { get; set; }
+
+    /// <summary>
     /// A journal for a saved run that was not resumed for this many days is finalized as an abandoned, incomplete
     /// tape at launch. Resuming it afterwards starts a new tape.
     /// </summary>

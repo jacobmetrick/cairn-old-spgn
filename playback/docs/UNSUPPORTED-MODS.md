@@ -9,7 +9,7 @@ yet. The Workshop's 25 most-subscribed mods are surveyed in spgn-spec `design/wo
 |---|---|---|---|---|
 | ARAM: Mayhem | 3747501308 | source `s1f102500012/HextechRunes` `dd79723`; recorded runs (2026-12-03, 2026-12-06) | single-player runs recorded before Cairn Recorder 0.5.2 | Before Recorder 0.5.2 its rune picks never reached the tape. Runs recorded with 0.5.2 replay with Playback 0.9.51 and later (ModChoice, below). |
 | Auto-Anthonyology | 3786611028 | source `mewcodex/AutoAnthony` `6518a31` | single-player runs that use Card Tinkering (the Training Room, or card editing from the deck view) | Its card edits never reach the tape (below). |
-| Act Toggler 2 | 3787796638 | played tape D666EULNXUTP (2026-12-06, with Acts from the Past); headless env `acts-from-tape` (2026-12-06) | unfinished runs recorded before Cairn Recorder 0.5.5, when the replaying game's `mod_configs\ActToggler2.cfg` differs from the recording's | Its act selection lives in its own config file, not in the manifest's declared config or the run save, so before Recorder 0.5.5 nothing on the tape says which acts the run had. Since Recorder 0.5.5 and Playback 0.9.84 the run's acts are on the tape (below). |
+| Act Toggler 2 | 3787796638 | played tape D666EULNXUTP (2026-12-06, with Acts from the Past); headless env `acts-from-tape` (2026-12-06) | unfinished runs recorded before Cairn Recorder 0.5.5, when the replaying game's `mod_configs\ActToggler2.cfg` differs from the recording's | Its act selection lives in its own config file, not in the manifest's declared config or the run save, so before Recorder 0.5.5 nothing on the tape says which acts the run had. Since Recorder 0.5.5 and Playback 0.9.85 the run's acts are on the tape (below). |
 
 Probably affected, not checked: **ARAM: Mayhem: Extra Expansion Pack** (3749708876), which adds runes and forges that are
 picked on ARAM: Mayhem's screens.
@@ -41,7 +41,7 @@ game's run-history file, which exists only for a finished run on the recording c
 replaying game's settings. Played tape D666EULNXUTP (Recorder 0.5.4, acts set to Slay the Spire 1's three acts from Acts
 from the Past) replays clean 235/235 when the settings match; with all three acts set to the game's own instead, the replay draws
 Overgrowth, Hive and Glory and diverges at the run start (record #2, run RNG counter). **Since Cairn Recorder 0.5.5**
-the tape records the run's act IDs (run params key 10, spgn-spec E19), and **Playback 0.9.84** starts the run with them:
+the tape records the run's act IDs (run params key 10, spgn-spec E19), and **Playback 0.9.85** starts the run with them:
 a copy of the same tape with the key added replays clean 235/235 with the other settings, the log saying "Act order
 from the tape". A tape recorded with 0.5.5 has not been played yet; nothing in either mod names Act Toggler 2. A recorded
 act the replaying game does not have (its mod missing) is named in the replay log, and the replay falls back to drawing

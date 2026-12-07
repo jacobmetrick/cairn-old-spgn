@@ -1,0 +1,45 @@
+<Project>
+  <!--
+    Game builds this mod compiles for, oldest first, as major.minor. List a build here only when the game changed
+    something the mod has to handle. To add one: append it, then guard the new code with its flag (README, "Game versions").
+
+    Derived from the list, for GameTarget vMMMM (the version without its dot, for example v0114 for 0.114):
+    - GameTarget defaults to the newest build. Any other value must be in the list.
+    - Every build up to and including the target defines STS2_MMMM_OR_LATER: building for v0114 defines
+      STS2_0111_OR_LATER and STS2_0114_OR_LATER. Code that needs something v0.114 introduced checks
+      STS2_0114_OR_LATER, so it stays on in every later build.
+    - Sts2GameTargetVersion is the target's major.minor (also in the assembly metadata "Sts2GameTarget").
+    - Older targets build into their own bin and obj folders (bin/Release-v0111).
+    build.ps1 reads the same list.
+  -->
+  <PropertyGroup>
+    <Sts2GameVersions>0.111;0.113;0.114</Sts2GameVersions>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- ";v0111;v0114;" -->
+    <_Sts2GameTargets>;v$(Sts2GameVersions.Replace('.', '').Replace(';', ';v'));</_Sts2GameTargets>
+    <_Sts2LatestGameTarget>$([System.Text.RegularExpressions.Regex]::Match($(_Sts2GameTargets), 'v[^;]+(?=;$)').Value)</_Sts2LatestGameTarget>
+    <GameTarget Condition="'$(GameTarget)' == ''">$(_Sts2LatestGameTarget)</GameTarget>
+    <_Sts2GameTargetIndex>$(_Sts2GameTargets.IndexOf(';$(GameTarget);'))</_Sts2GameTargetIndex>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(_Sts2GameTargetIndex)' != '-1'">
+    <!-- ";v0111;v0114" for v0114, ";v0111" for v0111 -->
+    <_Sts2GameTargetsUpTo>$(_Sts2GameTargets.Substring(0, $([MSBuild]::Add($(_Sts2GameTargetIndex), $([MSBuild]::Add($(GameTarget.Length), 1))))))</_Sts2GameTargetsUpTo>
+    <DefineConstants>$(DefineConstants)$([System.Text.RegularExpressions.Regex]::Replace($(_Sts2GameTargetsUpTo), 'v([^;]+)', 'STS2_$1_OR_LATER'))</DefineConstants>
+    <!-- "0.111=v0111;0.114=v0114", then the version before "=GameTarget" -->
+    <_Sts2GameVersionMap>$([System.Text.RegularExpressions.Regex]::Replace($(Sts2GameVersions), '(\d+)\.(\d+)', '$1.$2=v$1$2'))</_Sts2GameVersionMap>
+    <Sts2GameTargetVersion>$([System.Text.RegularExpressions.Regex]::Match($(_Sts2GameVersionMap), '[^;=]+(?==$(GameTarget)(;|$))').Value)</Sts2GameTargetVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GameTarget)' != '$(_Sts2LatestGameTarget)'">
+    <OutputPath>bin\$(Configuration)-$(GameTarget)\</OutputPath>
+    <IntermediateOutputPath>obj\$(Configuration)-$(GameTarget)\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Sts2GameTargetVersion)' != ''">
+    <AssemblyMetadata Include="Sts2GameTarget" Value="$(Sts2GameTargetVersion)" />
+  </ItemGroup>
+  <Target Name="CheckGameTarget" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(_Sts2GameTargetIndex)' == '-1'"
+           Text="GameTarget '$(GameTarget)' is not a known game build. Known: $(_Sts2GameTargets.Trim(';').Replace(';', ', ')) (GameVersions.props)." />
+  </Target>
+</Project>

@@ -1461,3 +1461,33 @@ own copies, then play on through the room again; the three full tapes):
   prices' colours following the restored gold, a used card removal available again (ER0ZY92QYFGU #3144), events with
   their options again.
 - `stepback` (19 rooms, earlier flags): 19 of 19 clean, all reference checksums equal.
+
+### 8.22 The open cases of §8.20: combat IDs of spawned monsters, orb nodes (2026-12-07, Playback 0.9.87)
+
+**Spawned monsters' combat IDs (confirmed, code and run).** A tape aims a card at a creature by its combat ID
+(`NetPlayCardAction.targetId`), which `CombatState.CreateCreature` hands out in creation order. The Gremlin Merc's
+death makes the Fat Gremlin before it adds the Sneaky Gremlin to the fight (`SurprisePower.AfterDeath`), so the fight's
+order is not the creation order; the loader made the monsters spawned since the live decision in the fight's order,
+and a card aimed at the Sneaky Gremlin hit the Fat one (2Q8ER2S6B9XM floor 6, load at the middle decision). It now
+makes them in the engine's uid order, which is the game's creation order. A monster spawned and killed since the live
+decision is made too, for its ID, but left out of the fight: without it every later monster's ID was one low, and the
+game waited for a creature that never came ("Timed out waiting for creature with target index 3", load at the last
+decision).
+
+**Orb nodes (confirmed, code and run).** Evoking an orb finds its node (`NOrbManager.EvokeOrbAnim`, which throws when
+there is none); an orb the loader made had none, so the action that evoked it stopped there: Tempest after a load
+channelled nothing (N5WQALPVD6BR floor 22) and Meteor Strike, played by Uproar, likewise (floor 11).
+`CombatLoadOrbNodes` rebuilds the player's orb nodes from the loaded queue, one per slot. The loader also sets the
+orb slots (`OrbQueue.Capacity`) from the engine's `orb_slots` before the orbs (not the cause here: no slot difference
+was logged).
+
+**Results (confirmed, run, the six rooms of §8.20).** Clean to the room's end with the load at the
+last decision 6 of 6 (was 5 of 6, then 4 of 6) and at the middle decision 6 of 6 (was 4 of 6).
+
+**No change elsewhere (confirmed, run):** `undo-load-fwd`'s flags 79 of 87 clean (78 before), every jump
+checksum-equal at its target (`rs2-fwd-all`).
+
+**v0.111.0 (confirmed, run, trials: every later decision of the fight loaded and compared, `o111-trials`).** Seeker
+Strike's room 31 of 31 and Photon Cut's 28 of 28 loaded states checksum-equal; The Hunt's room 10 of 18 (Shivs in the
+exhaust pile have Exhaust and Retain in the game, Exhaust only after the load: a Retain given to the card from outside
+is not written) and Armaments' room 21 of 36 (a card the loader made again has no "floor added to deck"). Not fixed.

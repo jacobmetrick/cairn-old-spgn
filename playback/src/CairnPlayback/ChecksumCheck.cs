@@ -76,8 +76,9 @@ internal sealed class ChecksumCheck
     private void OnChecksum(NetChecksumData data, string context, NetFullCombatState full)
     {
         DumpState(full);
-        if (_next >= _expected.Count) { Unmatched++; return; }
         string live = Normalize(context);
+        _replay.LiveChecksums.Add((data.checksum.ToString(), live));
+        if (_next >= _expected.Count) { Unmatched++; return; }
         int match = -1;
         for (int i = _next; i < _expected.Count && i < _next + LookAhead; i++)
             if (Normalize(_expected[i].Record.Context) == live) { match = i; break; }

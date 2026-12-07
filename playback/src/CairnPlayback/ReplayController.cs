@@ -84,6 +84,11 @@ internal sealed class ReplayController
     public string Status { get; private set; } = "Starting";
     public string? Waiting { get; private set; }
     public List<Divergence> Divergences { get; } = new();
+    /// <summary>
+    /// Every state checksum the game made during this replay, in order, with its normalized description (kept when
+    /// the tape has checksum records): what <c>--cairn-check-attention</c> compares between two replays of a tape.
+    /// </summary>
+    internal List<(string Value, string Context)> LiveChecksums { get; } = new();
     /// <summary>Cairn E13 part B: mod state to apply and room-entry digests to check; null when the tape has none.</summary>
     internal ModStateReplay? ModState { get; private set; }
     public bool Finished { get; private set; }

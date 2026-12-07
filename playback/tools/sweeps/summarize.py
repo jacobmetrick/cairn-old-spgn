@@ -16,7 +16,7 @@ import re
 import statistics
 import sys
 
-RESULTS = re.compile(r'^(clean|\d+-divergences|stuck|refused|taken-over|back-incomplete|missing|stalled)$')
+RESULTS = re.compile(r'^(clean|\d+-divergences|stuck|refused|taken-over|back-incomplete|attention-differs|attention-unchecked|missing|stalled)$')
 
 
 def read_check(path):

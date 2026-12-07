@@ -60,6 +60,9 @@ public static class TapeRows
             // Header key 104, the run's merged locked epochs (core 4.5): in single player the player's own, so a
             // simulator can take the same epochs' cards, relics and potions out of its pools.
             ["locked_epochs"] = h.LockedEpochs,
+            // Header key 105, the encounters the run's merged unlock state has not seen (core 4.5), as model ids
+            // (ENCOUNTER.X): the game's boss discovery order puts an act's first unseen boss in its boss room.
+            ["unseen_encounters"] = h.UnseenEncounters,
         };
     }
 

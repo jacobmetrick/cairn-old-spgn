@@ -562,21 +562,32 @@ internal static class StepBack
         rc.Log.Line($"Step back: at record #{target} after {ms:F0} ms, {how}.");
         if (UndoMeasure.Enabled)
         {
+            // Measured once the game is idle: a fast-forward reaches the target as soon as the previous action is
+            // issued and seen, while its effects may still be resolving (22 arrivals by the game's own replay read a
+            // checksum different from the reference that way, and every one played on clean).
             string tape = Path.GetFileName(rc.TapePath);
-            uint sum = UndoMeasure.Checksum();
-            int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
-            if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
-            UndoMeasure.Write("stepback", tape, target, fromCopy ? "copy+game" : _how != null ? "engine" : "game", $"{ms:F0}", refOk, (_how ?? "").Replace('\t', ' '), _source);
+            string kind = fromCopy ? "copy+game" : _how != null ? "engine" : "game";
+            string detail = (_how ?? "").Replace('\t', ' ');
+            string? source = _source;
             bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
             int left = _remaining - 1;
-            if (_remaining > 0 || shot)
-            {
-                rc.Restarting = true; // the replay waits here: for the screenshot, then for the next step back
-                string name = $"{tape[..Math.Min(12, tape.Length)]}-back-{target}";
-                Callable.From(() => { TaskHelper.RunSafely(AfterArrivalAsync(rc, shot ? name : null, left)); }).CallDeferred();
-            }
+            rc.Restarting = true; // the replay waits here: for the measurement, the screenshot, the next step back
+            string name = $"{tape[..Math.Min(12, tape.Length)]}-back-{target}";
+            Callable.From(() => { TaskHelper.RunSafely(MeasureArrivalAsync(rc, tape, target, kind, ms, detail, source, shot ? name : null, left)); }).CallDeferred();
         }
         return true;
+    }
+
+    private static async Task MeasureArrivalAsync(ReplayController rc, string tape, int target, string kind, double ms,
+        string detail, string? source, string? shot, int left)
+    {
+        await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+        for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
+        uint sum = UndoMeasure.Checksum();
+        int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
+        if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
+        UndoMeasure.Write("stepback", tape, target, kind, $"{ms:F0}", refOk, detail, source);
+        await AfterArrivalAsync(rc, shot, left);
     }
 
     private static async Task AfterArrivalAsync(ReplayController rc, string? shot, int left)

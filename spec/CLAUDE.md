@@ -8,7 +8,11 @@ state, overlay-screen task completion as in spgn-spec E13 part E, net messages).
 stop and report why, and list it as unsupported (for example `cairn-playback/docs/UNSUPPORTED-MODS.md`); don't add an
 adapter. The only exception is an explicit override from the user for a particular case. Tests, test environments, docs
 and surveys may name mods.
-$EXC
+
+Standing exception (approved by the user 2026-12-07): BaseLib's config registry (`BaseLib.Config.ModConfigRegistry`)
+may be read by reflection as a generic settings source, behind an interface, with BaseLib optional (absent or another
+version means no scan, never a fault). No other BaseLib feature and no mod built on it may be special-cased. Design:
+cairn-recorder `docs/BASELIB-SETTINGS-SCAN.md`.
 
 ## Fast check (T0) before merging to main
 

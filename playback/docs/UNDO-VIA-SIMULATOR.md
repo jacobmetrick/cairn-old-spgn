@@ -1626,3 +1626,20 @@ The three v0.111.0 start files that differed before any load (§8.20) were the e
 
 Made again with that engine, all three replay clean to the tape's end on v0.111.0, and the sweep's
 `loader-v0111` inputs hold the new ones.
+
+With its start file right, ST60VAQ1W5RV f45 measured the loader for the first time: 17 of 43 trials equal. Three more
+gaps, all fixed (engine 5b8f109b):
+
+- **A card's saved properties.** Genetic Algorithm grows its block when played (`CurrentBlock`, `IncreasedBlock`, on
+  the combat card and its deck card). The engine's save already maps such fields (`save::card_props`: Genetic
+  Algorithm, The Scythe, Show Off, Mad Science, Dowsing, Guilty); the combat rows now carry them (`load.card_props`,
+  by stable_idx) and the loader sets them by name on the card and its deck card.
+- **Dampen.** The Magi Knight's `DampenPower` downgrades every upgraded card and gives the levels back when removed.
+  The loader now downgrades a card the engine has lower (`DowngradeInternal`, was a `card-downgrade` gap), and writes
+  Dampen's internal data: its casters (the Applier) and each downgraded card's old level (its deck card's).
+- **Hex.** `HexPower` gives Hexed cards Ethereal while it lasts and ends when its applier dies. The rows now carry each
+  power's applier (`load.power_appliers`: creature uid or "player"), which the loader sets after the monsters are
+  loaded; and the engine's `ethereal` card flag is written after the powers, so a Hexed card's Ethereal stays Hex's
+  and goes with it (it was made the card's own, and outlived Hex).
+
+ST60VAQ1W5RV f45: 43 of 43 trials, the jump equal, clean to the room's end.

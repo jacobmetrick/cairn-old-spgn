@@ -1403,3 +1403,61 @@ flags).**
   rooms had no fight load (no fight decision there).
 - Inferred: an older build's tape tests the same game code where it did not change (The Hunt, selects, relics), but
   start files made for v0.111.0 are not all sound, so a v0.114.0 tape is the better test where one exists.
+
+### 8.21 In-memory copies in rest sites, shops and events (2026-12-06, Playback 0.9.86)
+
+The reward screen's copies (§8.18) extended to the other rooms outside a fight. Before each decision in a rest site, a
+shop or an event, with the game idle at the replay's gate, the run is copied into the room's store; a Back to a decision
+of the same room writes the copy back and rebuilds the room's screen on the same room node. `RoomScreens` says which
+kind the room is, when it is idle, what of its screen to note with a copy, and how to rebuild it.
+
+**What a copy must hold here.** The rooms' state is not all under the run state: a rest site's options are on the
+`RestSiteSynchronizer`, a shop's stock on the `MerchantSynchronizer`, an event's page and pending option tasks on the
+`EventSynchronizer`. Copies taken outside a fight add those (and the reward, one-off and treasure relic synchronizers)
+as roots. The state checksum covers none of them, so the first try passed its checksums and still diverged (a card
+bought again "not for sale", a Smith that never asked for its card). Completion sources (§8.18) are now handled for all
+copies alike: the copy notes each `TaskCompletionSource` it passes and whether it had completed, and after a write-back
+one that has completed since is replaced by a new one. That covers the rewards set's and the rest site's
+(`PlayerRestSite.completionTaskSource`: choosing an option after it completed throws).
+
+**Idle.** No game action, no screen open over the room, and the room's own work done: a rest site's option buttons all
+enabled, or its proceed button enabled (after an option, once the option's effects end); a shop with no purchase in
+flight; an event whose option tasks (`EventSynchronizer._pendingOptionTasks`) have all completed and whose page shows
+its options. A decision taken while the room isn't idle gets no copy; a Back to it loads the room as before.
+
+**Rest sites.** The room's own `UpdateRestSiteOptions` makes the option buttons again from the restored options. The
+choices are shown again, the proceed button and map travel turned off while options remain, and the fire lit again: the
+room puts it out when the last option is used (`ExtinguishFireIfAble`: the lighting hidden, the characters greyed, the
+flame glow set on animation track 1, the campfire music changed), so the lighting is shown, the characters' colour put
+back, track 1 emptied and the music track updated. Effect nodes a later option added to the room (a rest's smoke and
+desaturation) are taken away: the room's children are noted with the copy. A Smith (or any option whose card choice the
+replay starts early, `StepBack.EarlyChoice`) is one Back with its card choice: the target is the choice, and its copy is
+taken before the option starts.
+
+**Shops.** Each slot of the merchant's rug draws itself from its entry (`NMerchantSlot.UpdateVisual`), and the entries
+are restored in place. But a bought card's slot hides itself and a used card removal locks itself (`_isUnavailable`, its
+"used" animation), so the copy notes each slot's visibility, mouse and focus modes, its own plain fields and the
+animation its players had; after a write-back these are put back, an animation started since is reset to its first
+frame, and the slot redraws.
+
+**Events.** In the game's standard event layout, the room's own `RefreshEventState` sets the description and the option
+buttons from the restored event; effects added to the layout's effect container since the copy are taken away. Not
+rebuilt (a Back there loads the room): a custom event screen (`ICustomEventNode`: Crystal Sphere, the Fake Merchant's
+shop) and an event's fight (`NCombatEventLayout`).
+
+**Not covered (a room load, as before):** a choice made inside an event option (Self-Help Book's card pick: the option's
+task is still waiting, which a copy can't hold); a rewards screen a rest site, a shop or an event offers (Wuppy's potion,
+Tiny Mailbox: the overlay isn't rebuilt); and the decisions before one of those in the same room, since a chain of Backs
+stops there. An event's portrait or layout changes made by its own code are not undone (none seen in the tapes).
+
+**Checked** (`--cairn-measure-stepback-rooms`: at the decision that leaves each room, up to 6 Backs through that room's
+own copies, then play on through the room again; the three full tapes):
+- 327 Backs from in-room copies, all checksum-equal to their copies: 273 on reward screens, 24 in rest sites, 20 in
+  shops (one with a card removal), 10 in events. Write-back and screen: p50 14–19 ms by kind, max 136 ms; from the
+  button to paused p50 21 ms, p90 79 ms.
+- All 3 tapes play on clean to their ends, every recorded state checksum equal (ER0ZY92QYFGU: 1425 of 1425).
+- Windowed (`--cairn-measure-stepback-shot`, 0VSKKWZQY9D2 and ER0ZY92QYFGU; for a shop the shot opens the merchant's
+  rug): rest sites with their options and the fire lit again, shops with bought cards and relics back in stock and the
+  prices' colours following the restored gold, a used card removal available again (ER0ZY92QYFGU #3144), events with
+  their options again.
+- `stepback` (19 rooms, earlier flags): 19 of 19 clean, all reference checksums equal.

@@ -1345,3 +1345,61 @@ Only rewards queued on the run outside the fight still refuse the save. No mod's
 - None of the three tapes has The Hunt: its card reward is checked by the unit test and the game's code only.
 - Seen in passing, not changed: a Back into the fight itself on 0VSKKWZQY9D2 (#597, an engine combat load) still loses
   the returned card (§8.15's room-state writer doesn't write it), and the replay stops at #605.
+
+### 8.20 Thieves, escapes and self-settled choices on more tapes, older builds included (2026-12-06, Playback 0.9.84)
+
+The three tapes of §8.9–8.19 have no Thieving Hopper steal before a load, no escape, and few selects the game settles
+by itself. Existing tapes that do (found by the played-runs survey, `tape-survey.md` in the shared notes): three
+v0.114.0 tapes (2Q8ER2S6B9XM, ERFLJ51GL2PP, N5WQALPVD6BR) and, for what no v0.114.0 tape has, eleven v0.111.0 tapes.
+Engine fork `cairn/modifiers` at 8edd05e8 (pinned in Playback 0.9.84).
+
+**References.** Each tape replayed whole in a fresh game of its build with the game's state dumped at every combat
+decision (`sw-ref`: 3 of 3 clean; `old-ref-111`: 11 of 11 clean). Three v0.113.1 tapes of the survey were re-recorded
+in another env's profile and diverged at their first fight's end in a fresh profile (the player's Rewards RNG, 61 to
+72 recorded): not used.
+
+**The game's choice IDs (confirmed, run, offline against those dumps).** The engine's count (§8.13) missed, on the
+v0.111.0 tapes, the selects these cards settle by themselves: Cosmic Indifference (19 decisions), Begone, Charge,
+True Grit, Armaments, Photon Cut, Seeker Strike, Secret Weapon and The Hermit; and it went on counting through a
+resume, after which the game counts from 0. Now counted, each after the game's combat-end guard: those cards'
+shortcuts, the put-back-from-hand helper (one card in hand), the draw-to-hand select helper, Armaments' two-or-more
+path (opened without the engine's choice funnel), and a resume (the tape loader's undo of the resumed rows dropped the
+tape's Session row; it now adds one, and cairn-sim counts from 0 there). The base is kept per fight, not per floor
+(between fights the engine still holds the last one).
+- Equal to the game's next choice ID at 11,419 of 11,421 combat decisions of 17 tapes (v0.111.0 and v0.114.0; the
+  three tapes of §8.9 included). The 2 left follow a Havoc auto-play.
+
+**Swipe (confirmed, code and run).** A Thieving Hopper's steal takes the card out of the fight
+(`CardPileCmd.RemoveFromCombat`) and out of the run deck (`CardPileCmd.RemoveFromDeck`), both through
+`RemoveFromState`; `SwipePower.BeforeDeath` puts it back when the thief dies. A load after the steal skipped it: the
+deck checksum differed at the fight's end. The engine now exports `load.swipe` (thief uid, the stolen card's uid as in
+`card_ids`, given back or not), and `CombatLoadRoomState` sets the thief's `SwipePower.StolenCard` and takes the cards
+out as the steal does. A rewind to before a steal puts the deck card back at the deck's end (its place is not known).
+Inside a fight a given-back card can't be reached: the Hopper fights end with its death.
+
+**Loads in those rooms (confirmed, run, jumps to the fight's last and middle decision, `undo-load-fwd`'s other
+flags).**
+
+| Room | Case | Last | Middle |
+|---|---|---|---|
+| 2Q8ER2S6B9XM floor 19 | Hopper steal, load after it, Hopper killed | clean (was: deck checksum at the fight's end) | clean |
+| ERFLJ51GL2PP floor 19 | same | clean (was: same) | clean |
+| N5WQALPVD6BR floor 22 | same | differs at the kill | differs at the kill (load before the steal) |
+| ERFLJ51GL2PP floor 9 | Fat Gremlin escapes (§8.15's escapes) | clean | clean |
+| N5WQALPVD6BR floor 11 | Fat Gremlin killed, 60 gold back (§8.15) | clean | differs at #358 |
+| 2Q8ER2S6B9XM floor 6 | Gremlin Merc fight | differs at #147 | differs at #132 |
+
+- Not found: N5WQALPVD6BR floor 22 differs at the kill also when the load is before the steal, so it is not the
+  stolen card; 2Q8ER2S6B9XM floor 6 has the Sneaky and Fat Gremlins in the other order after the load.
+
+**On v0.111.0 (confirmed, run, Playback built for v0.111 with the same loader, `o111-last`, `o111-mid`, 13 rooms).**
+- Clean after a load at both decisions: Shuriken (14_10_2026_1P floor 11), Charge (5BQ4H4HN08VR floor 28), Armaments
+  (P8XD0G5B7FMD floor 31).
+- The Hunt (NMNC7U0MFERB floor 24): clean with the load before the kill; with the load at the last decision before it,
+  the loaded state's checksum differs and the replay at the kill. Photon Cut (Q2KTXBGM3L8N floor 43) and Seeker Strike
+  (ZY3Z4DM04F41 floor 17): differ after the load.
+- Three rooms (the Hopper flee, LB8XDS1UKDKM floor 20; ST60VAQ1W5RV floor 45; 96Q473680MAC floor 42) differ right after
+  the room's start, before any load: the engine's room save on v0.111.0, not the loader. Kunai and Letter Opener's
+  rooms had no fight load (no fight decision there).
+- Inferred: an older build's tape tests the same game code where it did not change (The Hunt, selects, relics), but
+  start files made for v0.111.0 are not all sound, so a v0.114.0 tape is the better test where one exists.

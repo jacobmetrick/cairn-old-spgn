@@ -1219,6 +1219,21 @@ session has no later save of its own, and starts there (`SimSeek.TryFightEndAsyn
   equal apart from what the engine's room-start saves already differ in (the room history's detail, the act's
   starting point in the visited points, `is_custom_game`, `events_seen`, the saved map) and a rounding of the potion
   odds.
+- Two more differences, harmless after a load (confirmed, code; diff of 0VSKKWZQY9D2 #433 and #602 and ER0ZY92QYFGU
+  #1221, 2026-12-06):
+  - **The shared relic grab bag's `ancient` and `event` lists** (for example RELIC.VERY_HOT_COCOA, RELIC.LOOMING_FRUIT,
+    RELIC.FRESNEL_LENS) are missing from the engine's save. The game fills them only because
+    `RelicGrabBag.Populate(IEnumerable<RelicModel>, Rng)`, which `RunManager` uses for the shared bag, doesn't drop the
+    Event and Ancient rarities as the player's `Populate(Player, Rng)` does. Nothing reads them: the shared bag is pulled
+    only in `TreasureRoomRelicSynchronizer.BeginRelicPicking`, with `RelicFactory.RollRarity` (Common, Uncommon or Rare),
+    and `GetAvailableDeque`'s fallback goes Shop → Common → Uncommon → Rare → none, never to Event or Ancient. Every other
+    use of the shared bag is `Remove` (a no-op on a list that isn't there) or the multiplayer sync. `Contains` and
+    `HasAvailableRelics` are called only on the player's bag, whose save has no such lists in either save. The
+    lists' contents don't feed any RNG, so later relic rolls are the same.
+  - **`props` with `CardsExhausted` 0 on a Joss Paper** (ER0ZY92QYFGU #1221, `players[0]/relics[1]`). The property is
+    `[SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]`, so the game leaves out 0. Loading it sets the
+    property to its default, and the setter's status check (`CardsExhausted == ExhaustAmount - 1`) gives Normal, as
+    a relic with no props has. The game's next save leaves it out again.
 - `stepback-g` (4 rooms, two step backs each, ending on a reward decision, then playing on to the next room): 4 of 4
   clean; every reward target started from the engine's fight-end save, the first step back of a session in 1.4–4.1 s
   (it fast-forwarded from the run's start before, 6–28 s).

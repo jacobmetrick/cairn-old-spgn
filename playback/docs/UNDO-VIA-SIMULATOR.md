@@ -1552,6 +1552,12 @@ the reward-screen rooms 4 of 4, the three full tapes clean. Arrivals right after
 checksum different from the reference although the game replayed them (the measurement reads the state while that action
 is still finishing); playing on from them is clean.
 
+**Measured once idle (Playback 0.9.91).** The repo sweep found 22 step backs by the game's replay from a fight's first
+copy whose checksum differed from the reference, most of them not after a choice: the measurement read the state as soon
+as the replay reached the target, while the previous action's effects could still be resolving. It now waits until the
+game is idle. On both 19-room chains: 0 such differences in-fight (31 by that path), 1 from the rewards (ER0ZY92QYFGU
+#162: the replay paused inside Acrobatics, waiting for its discard pick, as the target is); 19 of 19 clean both ways.
+
 ### 8.25 The sweeps in the repository, and a headless Back check (2026-12-07)
 
 The room sweeps of §8.9–8.20 now run from `tools/sweeps` (`sts2env.ps1 sweep ENV -Kind loader|stepback|back`), with a

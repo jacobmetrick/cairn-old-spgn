@@ -1061,9 +1061,69 @@ game's state at every decision, `hp-fwd-h3-pd-cont`: 12 rooms diverged in that r
 - At no decision (4 rooms): the difference is inside a turn.
 - Hand and piles (4): one is an Offering card the loaded run had Bound (an affliction) and the normal one didn't; the
   others are hands and discard piles after a later draw.
-- A monster's Sandpit amount one lower after the enemies' turn (2 rooms, 0VSKKWZQY9D2 and LHDBKP9JATAT): it ticked
-  down once more after the load. Not found.
+- A monster's Sandpit amount one lower after a Frantic Escape (2 rooms, floor 33 of 0VSKKWZQY9D2 and LHDBKP9JATAT).
+  Confirmed (code, run): Frantic Escape raises only a Sandpit whose `Target` is the player, and the loader created the
+  power without one; the 0.9.72 fix of §8.11 sets it, and both rooms replay clean on the rebased build.
 - Player block (1), a monster's HP and moves (1, a monster called in), many fields at once (1, ER0ZY92QYFGU).
 - What the loader doesn't write yet: the attack or card latched by a power inside a play, relic fields beyond the
   counter table and Art of War (Joss Paper's and others), stars, afflictions and arrows in the history, and the game's
   next choice ID where the game settles a choice by itself (the engine has no choice counter).
+
+### 8.13 Stage 2 continued: relic fields, the engine's choice IDs, the Sandpit case (2026-12-06)
+
+Three follow-ups from §8.12's list of what still differs. Engine fork `cairn/modifiers` at 922057cd (branch
+`cairn/combat-extras`, pinned in Playback 0.9.76); Playback `CombatLoadRelicData.cs`, `CombatLoader.AdvanceIds`. Measured as §8.12, once per
+variant: `undo-load-fwd`'s flags (logged choice IDs) and `guard-fwd`'s (§8.11 step 4: no trials, the guard on, choice
+IDs not logged).
+
+**Sandpit (confirmed, code and run).** The two rooms where a monster's Sandpit was one lower after the load (floor 33
+of 0VSKKWZQY9D2 and LHDBKP9JATAT) diverged at a Frantic Escape, which raises only a Sandpit whose `Target` is the
+player. The loader created Sandpit without a target; §8.11's 0.9.72 fix sets it, and both rooms replay clean since.
+
+**Relic fields.** Relics that keep a turn's or a combat's state in a private field (or a property with a private
+setter) were not written: only the relics with one saved counter or bool (§8.9's tables) and Art of War (§8.12) were.
+`CombatLoadRelicData` writes 29 more from the engine's relic `counter` (already in the export), unpacked as sts2-core
+keeps it:
+- per turn: Kunai, Shuriken, Ornamental Fan, Kusarigama (attacks), Letter Opener (skills), Brilliant Scarf and
+  Pocketwatch (cards; Pocketwatch also last turn's, in the counter's second byte), Rainbow Ring (a bit per type and
+  one for "activated"), Mini Regent, Regalite, Music Box, Conductor's Baton, Demon Tongue (used this turn), Beating
+  Remnant (damage this turn);
+- per combat: Centennial Puzzle, Burning Sticks, Permafrost, Throwing Axe, Ruined Helmet, Vambrace, Unsettling Lamp,
+  Pael's Eye, Red Skull, Belt Buckle (used), Pael's Legion (cooldown), Metronome (orbs channeled), Lava Lamp, Byrdpip.
+- Not written: fields set only while a card resolves (Pen Nib's attack to double, Music Box's card, Vambrace's and
+  Unsettling Lamp's triggering card) and the multiplayer-only ones. A property of the field's name is set where it has
+  a setter, so the relic's own display update runs; the bare fields (Pocketwatch, Conductor's Baton, Demon Tongue,
+  Pael's Legion) leave the relic's icon as it was.
+
+**The game's next choice ID (confirmed, code and run).** The game reserves a player choice ID for each
+`CardSelectCmd` call that gets past its combat-end guard, also when it settles the choice by itself (no more cards
+than must be picked; `PlayerChoiceSynchronizer.ReserveChoiceId`), but not under Whispering Earring's selector. A tape
+records only the choices the player made, so a load before a self-settled choice could not know whether it had
+happened (§8.10, §8.11 step 3). The engine now counts them (`TurnEvents::choice_ids_reserved`): one per hand or pile
+choice it opens (`CombatState::open_hand_choice`, which also settles the forced ones), one per hand or pile select
+with nothing to pick, and at the two shortcuts seen on the three tapes (the Fool's select-from-discard, Hidden
+Daggers' auto-discard). cairn-sim keeps the last recorded choice's `choice_id` and counts on from it; the export has
+`load.next_choice_id`, and the loader sets it when no logged IDs are given.
+- Equal to the game's next choice ID at all 2,229 combat decisions of the three tapes (offline, against the
+  reference of §8.10); 2,193 before the two shortcuts were counted (Wah Ki and Hidden Daggers missing one each).
+- Not counted yet: about 35–45 other content shortcuts that settle a select before calling the engine's choice
+  functions (Purity, Brand, Burning Pact, True Grit, Armaments with one card, and others), none of which comes up on
+  these tapes. A recorded choice puts the count right again.
+
+**Forward jumps (confirmed, run, clean to the room's end, of 87).**
+
+| Harness | Variant | Clean | Equal at J | Guard writes |
+|---|---|---:|---:|---:|
+| `undo-load-fwd` | 0.9.74 (§8.12) | 77 | 87 | — |
+| `undo-load-fwd` | same build, relic fields off | 77 | 87 | — |
+| `undo-load-fwd` | + relic fields | 78 | 87 | — |
+| `guard-fwd` | 0.9.74 | 80 | 84 | 47 |
+| `guard-fwd` | + relic fields + choice IDs | **82** | **87** | 31 |
+| `guard-fwd` | + relic fields, choice IDs off | 80 | 84 | 44 |
+
+- The engine's choice IDs make every jump checksum-equal at J without logged IDs (87 of 87, from 84) and save a
+  third of the guard's writes.
+- The relic fields took one room clean (0VSKKWZQY9D2 floor 46, the player-block difference of §8.12) and none
+  the other way.
+- Trials (`undo-load-fwd`): 2,089 of 2,090 checksum-equal, as before.
+- Each variant ran once; a difference of one or two rooms is within run-to-run variation (§8.9).

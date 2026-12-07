@@ -226,6 +226,11 @@ internal static class CombatLoader
         if (dChoice < 0 || dReward < 0 || dAction < 0 || dHook < 0) { gaps.Add("ids-resume-between"); return; }
         if (choiceIdsAtTarget is { Count: > 0 })
             rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(choiceIdsAtTarget.ToList());
+        // The engine's count (cairn-sim: the tape's last choice ID, then the IDs the game reserves for choices it
+        // settles by itself, which the tape doesn't record). Single player only.
+        else if (!UndoMeasure.LoadNoEngineChoiceIds && LoadInfo?["next_choice_id"] is JsonValue nc && nc.TryGetValue<long>(out long next)
+            && rm.PlayerChoiceSynchronizer.ChoiceIds.Count() <= 1)
+            rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(new List<uint> { (uint)next });
         else if (dChoice > 0)
         {
             var ids = rm.PlayerChoiceSynchronizer.ChoiceIds.ToList();
@@ -583,10 +588,15 @@ internal static class CombatLoader
     private static void LoadRelics(JsonArray? relics, Player player, List<string> gaps)
     {
         var byKey = new Dictionary<string, int>();
+        var rows = new Dictionary<string, JsonObject>();
         foreach (var r in relics?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+        {
             byKey[Norm(S(r["id"]))] = I(r["counter"]);
+            rows[Norm(S(r["id"]))] = r;
+        }
         foreach (var relic in player.Relics)
         {
+            CombatLoadRelicData.Write(relic, rows.GetValueOrDefault(Norm(relic.Id.Entry)), gaps);
             if (RelicBools.TryGetValue(relic.Id.Entry, out string? bp))
             {
                 byKey.TryGetValue(Norm(relic.Id.Entry), out int c);

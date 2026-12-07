@@ -70,6 +70,10 @@ internal static class UndoMeasure
     public static readonly bool LoadNoPowerData = LoadOn && Args.Contains("--cairn-measure-undo-load-no-power-data");
     /// <summary>Leave the combat history unwritten on a forward load (<see cref="CombatLoadHistory"/>), to measure without it.</summary>
     public static readonly bool LoadNoHistory = LoadOn && Args.Contains("--cairn-measure-undo-load-no-history");
+    /// <summary>Leave relic turn and combat fields unwritten (<see cref="CombatLoadRelicData"/>), to measure without them.</summary>
+    public static readonly bool LoadNoRelicData = LoadOn && Args.Contains("--cairn-measure-undo-load-no-relic-data");
+    /// <summary>Move choice IDs by the tape's count instead of setting the engine's (<c>load.next_choice_id</c>).</summary>
+    public static readonly bool LoadNoEngineChoiceIds = LoadOn && Args.Contains("--cairn-measure-undo-load-no-engine-choice-ids");
 
     public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 

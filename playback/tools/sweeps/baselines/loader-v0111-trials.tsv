@@ -1,0 +1,6 @@
+# Playback 0.9.90 built for v0111, game v0.111.0 (sweep-v0111, -Trials, 2026-12-07): 90/113 trials equal, as o111-trials (docs 8.22): The Hunt 10/18 (Retain on exhausted Shivs), Armaments 21/36 (floor added to deck), Seeker Strike 31/31, Photon Cut 28/28. Trials only, no jump.
+room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
+NMNC7U0MFERB_floor24	NMNC7U0MFERB	1332				no jump, clean	clean	552/1181		0		18	10	
+P8XD0G5B7FMD_floor31	P8XD0G5B7FMD	2038				no jump, clean	clean	744/1095		0		36	21	
+Q2KTXBGM3L8N_floor43	Q2KTXBGM3L8N	2176				no jump, clean	clean	733/872		0		28	28	
+ZY3Z4DM04F41_floor17	ZY3Z4DM04F41	650				no jump, clean	clean	245/868		0		31	31	

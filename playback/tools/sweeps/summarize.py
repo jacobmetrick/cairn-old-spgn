@@ -66,12 +66,19 @@ def short(text, n=160):
 # ------------------------------------------------------------------ kinds
 
 LOADER_COLS = ['room', 'tape', 'start', 'fight_first', 'jump_to', 'jump_equal', 'outcome', 'result', 'steps',
-               'diverged_at', 'writes', 'load_ms', 'detail']
+               'diverged_at', 'writes', 'load_ms', 'trials', 'trials_equal', 'detail']
 
 
 def loader_rows(checks, measures):
     m = read_measure(measures)
     jumps = {c[1]: c for c in m['jump']}
+    # The loader's trials (Invoke-Sweep -Trials): trial, label, F, N, steps, ok (1, 0 or err), ... The memento
+    # trials (--cairn-measure-undo-memento) write a word in column 3 instead of a record and are left out.
+    trials, trials_equal = collections.Counter(), collections.Counter()
+    for c in m['trial']:
+        if len(c) > 5 and c[3].isdigit() and c[5] in ('0', '1', 'err'):
+            trials[c[1]] += 1
+            trials_equal[c[1]] += c[5] == '1'
     writes = collections.Counter()
     for c in m['guard-end']:
         if len(c) > 4 and c[4].isdigit():
@@ -95,7 +102,9 @@ def loader_rows(checks, measures):
                 'room': r['room'], 'tape': r['tape'][:12], 'start': r['start'],
                 'fight_first': j[2] if j else '', 'jump_to': j[3] if j else '', 'jump_equal': j[4] if j else '',
                 'outcome': outcome, 'result': r['result'], 'steps': r['steps'], 'diverged_at': div or '',
-                'writes': writes.get(label_of(r), 0), 'load_ms': j[5] if j else '', 'detail': short(r['detail']),
+                'writes': writes.get(label_of(r), 0), 'load_ms': j[5] if j else '',
+                'trials': trials.get(label_of(r), 0), 'trials_equal': trials_equal.get(label_of(r), 0),
+                'detail': short(r['detail']),
             })
     return rows
 
@@ -112,6 +121,10 @@ def loader_summary(rows):
     ms = [float(r['load_ms']) for r in jumped if r['load_ms']]
     if ms:
         lines.append(f'jump load ms: p50 {statistics.median(ms):.1f}, max {max(ms):.1f}')
+    t = sum(int(r['trials']) for r in rows)
+    if t:
+        lines.append(f'trials: {sum(int(r["trials_equal"]) for r in rows)}/{t} loaded states checksum-equal')
+        lines += [f'  {r["room"]}: {r["trials_equal"]}/{r["trials"]}' for r in rows if int(r['trials'])]
     return lines
 
 
@@ -212,6 +225,19 @@ def score(kind, r):
     return s
 
 
+def trial_change(b, r):
+    """-1 when the rate of checksum-equal trials fell (or no trial ran where the baseline had some), 1 when it rose."""
+    bt = int(b.get('trials') or 0)
+    if not bt:
+        return 0
+    rt = int(r.get('trials') or 0)
+    if not rt:
+        return -1
+    rb = int(b.get('trials_equal') or 0) / bt
+    rr = int(r.get('trials_equal') or 0) / rt
+    return -1 if rr < rb else 1 if rr > rb else 0
+
+
 def compare(kind, rows, baseline):
     key = lambda r: tuple(str(r.get(k, '')) for k in KEYS[kind])
     base = {key(r): r for r in read_tsv(baseline)}
@@ -221,9 +247,12 @@ def compare(kind, rows, baseline):
         r = now.get(k)
         if r is None:
             gone.append(k)
-        elif score(kind, r) < score(kind, b):
+            continue
+        # A baseline row with trials (Invoke-Sweep -Trials) is also judged by its rate of checksum-equal trials.
+        t = trial_change(b, r) if kind == 'loader' else 0
+        if score(kind, r) < score(kind, b) or t < 0:
             worse.append((k, b, r))
-        elif score(kind, r) > score(kind, b):
+        elif score(kind, r) > score(kind, b) or t > 0:
             better.append((k, b, r))
     new = [k for k in now if k not in base]
     lines = [f'against {os.path.basename(baseline)}: {len(worse)} worse, {len(better)} better, {len(gone)} not run, '
@@ -232,6 +261,8 @@ def compare(kind, rows, baseline):
         for k, b, r in items:
             lines.append(f'  {title}: {"/".join(k)}: {b.get("result")} -> {r.get("result")}'
                          + (f' (jump equal {b.get("jump_equal")} -> {r.get("jump_equal")})' if kind == 'loader' else '')
+                         + (f' (trials equal {b.get("trials_equal")}/{b.get("trials")} -> {r.get("trials_equal")}/{r.get("trials")})'
+                            if kind == 'loader' and int(b.get('trials') or 0) else '')
                          + f' {r.get("detail", "")}')
     for k in gone:
         lines.append(f'  not run: {"/".join(k)}')

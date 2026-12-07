@@ -23,7 +23,12 @@ with .\sts2env.ps1 new NAME -Lean -ModsFrom DIR holding the CairnPlayback build 
 Results: ENV\results\sweep\SET-TIME\ (rows.tsv, summary.txt, and the check's own files). Exit code 1 when a row is
 worse than the baseline's.
 
-  .\Invoke-Sweep.ps1 -Env NAME -Kind loader|stepback|back [-Set NAME] [-Sts2Envs DIR] [-Only PATTERN] [-Baseline FILE]
+-Trials (loader only): instead of the jump, load every later decision of that fight and compare it with the
+reference (section 8.22's o111-trials). A row then has a trial count and how many trials were checksum-equal. The
+baseline is baselines\SET-trials.tsv, and only its rooms run unless -Only is given. A row whose rate of equal trials
+falls is worse; one whose rate rises is better.
+
+  .\Invoke-Sweep.ps1 -Env NAME -Kind loader|stepback|back [-Set NAME] [-Trials] [-Sts2Envs DIR] [-Only PATTERN] [-Baseline FILE]
 #>
 param(
     [Parameter(Mandatory)][string]$Env,
@@ -41,6 +46,8 @@ param(
     [string]$Set,
     # The baseline to compare with (default: baselines\SET.tsv beside this script; back-cases.tsv for back).
     [string]$Baseline,
+    # loader: run the trials too (every later decision of the fight loaded and compared), against SET-trials.tsv.
+    [switch]$Trials,
     [int]$StallSeconds = 180
 )
 $ErrorActionPreference = 'Stop'
@@ -55,7 +62,14 @@ if (-not $Inputs) { $Inputs = Join-Path $Sts2Envs 'regression\tapes\sweeps' }
 if (-not $Set) { $Set = @{ loader = 'loader-rooms'; stepback = 'stepback-rooms'; back = 'loader-rooms' }[$Kind] }
 $setDir = Join-Path $Inputs $Set
 if (-not (Test-Path $setDir)) { throw "No input set $setDir." }
-if (-not $Baseline) { $Baseline = Join-Path $PSScriptRoot ('baselines\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + '.tsv') }
+if ($Trials -and $Kind -ne 'loader') { throw '-Trials is for -Kind loader only.' }
+$setName = $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + $(if ($Trials) { '-trials' } else { '' })
+if (-not $Baseline) { $Baseline = Join-Path $PSScriptRoot "baselines\$setName.tsv" }
+# With -Trials, only the rooms the baseline lists (a whole set's trials take long), unless -Only says otherwise.
+$rooms = $null
+if ($Trials -and $Only -eq '*' -and (Test-Path $Baseline)) {
+    $rooms = @(Get-Content $Baseline | Where-Object { $_ -and -not $_.StartsWith('#') } | Select-Object -Skip 1 | ForEach-Object { ($_ -split "`t")[0] })
+}
 $envDir = Join-Path $Sts2Envs "envs\$Env"
 if (-not (Test-Path (Join-Path $envDir 'env.json'))) { throw "No environment $Env in $Sts2Envs\envs (make one with sts2env.ps1 new)." }
 $work = Join-Path $envDir 'host\AppData\Roaming\SlayTheSpire2\cairn-playback'
@@ -99,7 +113,7 @@ function Copy-Ref {
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$out = Join-Path $envDir ('results\sweep\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + "-$stamp")
+$out = Join-Path $envDir "results\sweep\$setName-$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
 $sum = @()
 $measure = @('--cairn-measure-undo', '--cairn-measure-undo-room')
@@ -107,10 +121,16 @@ $measure = @('--cairn-measure-undo', '--cairn-measure-undo-room')
 switch ($Kind) {
     'loader' {
         $set = $setDir
-        Set-Tapes @(Get-ChildItem $set -Filter '*.cairnstart.json' | Where-Object Name -like $Only | ForEach-Object FullName) (Join-Path $set 'full')
+        $starts = @(Get-ChildItem $set -Filter '*.cairnstart.json' | Where-Object Name -like $Only |
+            Where-Object { -not $rooms -or $rooms -contains ($_.Name -replace '\.cairnstart\.json$', '') } | ForEach-Object FullName)
+        if (-not $starts) { throw "No start files in $set for this run." }
+        Set-Tapes $starts (Join-Path $set 'full')
         Copy-Ref
-        $r = Invoke-Check ($measure + @('--cairn-measure-undo-load', '--cairn-measure-undo-load-jump=mid',
-            '--cairn-measure-undo-load-notrials', '--cairn-measure-undo-load-guard'))
+        # Trials load every later decision and restore the live state, then replay on without a jump (as section 8.22's
+        # o111-trials): the jump is the plain loader sweep's job.
+        $flags = if ($Trials) { @('--cairn-measure-undo-load', '--cairn-measure-undo-load-jump=none') }
+                 else { @('--cairn-measure-undo-load', '--cairn-measure-undo-load-jump=mid', '--cairn-measure-undo-load-notrials', '--cairn-measure-undo-load-guard') }
+        $r = Invoke-Check ($measure + $flags)
         if (-not $r.Checks) { throw 'The check wrote no results.' }
         foreach ($f in $r.Checks) { $sum += @('--check', $f) }
         foreach ($f in $r.Measures) { $sum += @('--measure', $f) }

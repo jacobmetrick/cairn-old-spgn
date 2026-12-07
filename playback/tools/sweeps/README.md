@@ -42,6 +42,12 @@ A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -Playb
     Letter Opener / Charge (ST60VAQ1W5RV f8, f11, f45), Shuriken (14_10_2026_1P f11), Metronome (26_10_2026_1P f38),
     Demon Tongue (96Q473680MAC f42), Whispering Earring (YFP3NGN47W5D f34), selects the game settles: Charge
     (5BQ4H4HN08VR f28), Armaments (P8XD0G5B7FMD f31), Photon Cut (Q2KTXBGM3L8N f43), Seeker Strike (ZY3Z4DM04F41 f17).
+- **loader with trials** (`-Kind loader -Trials`; flags `--cairn-measure-undo-load-jump=none` without `-notrials`):
+  in each room, every later decision of the fight is loaded from the engine's state and compared with the reference
+  checksum, and the live state is restored; then the room replays on. A row adds `trials` and `trials_equal`. The
+  baseline is `baselines\SET-trials.tsv`, and only its rooms run (unless `-Only`). A room whose rate of equal trials
+  falls is worse; a rise is reported as better. `loader-v0111-trials` (§8.22): The Hunt (NMNC7U0MFERB f24) 10/18,
+  Armaments (P8XD0G5B7FMD f31) 21/36, Seeker Strike 31/31, Photon Cut 28/28.
 - **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.

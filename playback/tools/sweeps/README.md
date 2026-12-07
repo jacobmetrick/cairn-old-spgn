@@ -48,15 +48,15 @@ A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -Playb
 - **back** (`back-cases.tsv`, on `loader-rooms\full`): each case replays a whole tape, steps back at a record, and plays
   on to the tape's end. Pass: clean, with every Back landed.
 
-## Numbers (2026-12-07, Playback 0.9.85 + `--cairn-check-back`, engine 8edd05e8)
+## Numbers (2026-12-07, Playback 0.9.90, engine 8ea26722)
 
 | Set | Result | Against the last hand-run numbers |
 |---|---|---|
-| loader-rooms | 82/89 clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 41 guard writes | 0.9.72's 77/89 (84 equal): 9 rooms better (history and power data written since). 3 worse: the Exoskeleton rooms (0VSKKWZQY9D2 f23, ER0ZY92QYFGU f20, f27) hang after the jump, `move-unknown:EXOSKELETON/MANDIBLE`; clean on 0.9.72 |
-| stepback-rooms | in-fight 19/19 (255 Backs, 186 from copies, none differing from the reference); rewards 17/19 | the same as §8.18 |
-| loader-more | 4/6 | §8.20 (without the guard): 3/6; N5WQALPVD6BR f11 now clean with the guard |
+| loader-rooms | 85/89 clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 31 guard writes | 0.9.72's 77/89 (`guard-fwd`, 84 equal); the combat-loader session's latest by hand, 82/87 (0.9.76). On 0.9.85 the sweep gave 82/89: the 3 Exoskeleton rooms hung because the measurement read the move table only from the work folder (fixed in 0.9.89) |
+| stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
+| loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
 | loader-v0111 | 8/13 | `o111-mid`: 8/13 |
-| back-cases | 8/9 | `card-choice` fails: the copy of #151 is written back while the game waits inside that action, then the turn never ends |
+| back-cases | 9/9 | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon
 Cut and Seeker Strike jump equal and differ later. The Hopper flee (LB8XDS1UKDKM f20) and Charge at ST60VAQ1W5RV f45

@@ -1558,3 +1558,9 @@ The room sweeps of §8.9–8.20 now run from `tools/sweeps` (`sts2env.ps1 sweep 
 baseline per set; `tools/sweeps/README.md` has the sets and the numbers. A check can press Back:
 `--cairn-check-back=RECORD:COUNT[:auto]` steps back COUNT times at RECORD (the first one while the replay runs, with
 `:auto`), then replays to the tape's end with every check on; `back-cases.tsv` is the `backtest` hand plan as cases.
+
+On Playback 0.9.90 (engine 8ea26722, headless): the 89 rooms of §8.11, 85 clean to the room's end and all 87 jumps
+checksum-equal at the target; §8.20's six v0.114.0 rooms 6/6; its thirteen v0.111.0 rooms 8/13 (as before: two differ
+before the jump, at the engine's v0.111 room save, and five never jump, so Metronome, Demon Tongue, Kunai, Letter
+Opener and Whispering Earring are not tested by the loader there); step back 19/19 in both passes; the nine Back
+cases 9/9. Not covered: v0.113.1 (its tapes with these cases diverge in a fresh profile, §8.20).

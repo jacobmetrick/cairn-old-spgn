@@ -1491,3 +1491,40 @@ checksum-equal at its target (`rs2-fwd-all`).
 Strike's room 31 of 31 and Photon Cut's 28 of 28 loaded states checksum-equal; The Hunt's room 10 of 18 (Shivs in the
 exhaust pile have Exhaust and Retain in the game, Exhaust only after the load: a Retain given to the card from outside
 is not written) and Armaments' room 21 of 36 (a card the loader made again has no "floor added to deck"). Not fixed.
+
+### 8.23 A load past a Fatal kill of The Hunt: its card rewards (2026-12-07, Playback 0.9.88)
+
+**The case (confirmed, code).** `TheHunt.OnPlay` (v0.114.0, `MegaCrit.Sts2.Core.Models.Cards/TheHunt.cs`) adds a card
+reward to the room for each Fatal kill: `CombatRoom.AddExtraReward(owner, new CardReward(CardCreationOptions.ForRoom(owner,
+roomType), 3, owner))`, and applies `TheHuntPower` (a counter shown on the player, no behaviour). A combat load past
+such a kill skips it, so the room's reward screen lacks those rewards; §8.15 and §8.19 left this open for loads (the
+engine's fight-end save already writes them).
+
+**The change (confirmed, code).**
+- Engine fork `cairn/modifiers` 8ea26722: each `combat_states` row's `load` has `hunt_card_rewards`, the engine's
+  `combat_log.extra_card_rewards_this_combat` (one per Fatal kill so far this fight).
+- `CombatLoadRoomState` brings the room's Hunt rewards to that count, after Heist's gold: missing ones are added at the
+  end of the room's extra rewards, as the kill adds them; extra ones (a load to before a kill the live fight played)
+  are taken from the end, and leave the player's `RelicObtained`, which a `CardReward` joins when it is made
+  (`CardReward.cs`: a claimed one leaves it).
+- Which rewards are The Hunt's: a plain `CardReward` whose `ToSerializable` matches `ForRoom` for the room with 3 cards
+  (the character's pool, `encounter`, the room's rarity odds). No other game code adds such a reward to a fight's room:
+  the other `AddExtraReward` callers add gold (`HeistPower`, `RoyaltiesPower`), a card removal (`ForbiddenGrimoirePower`),
+  a special card (`SwipePower`), and the events that start a fight (`EventModel.EnterCombatWithoutExitingEvent`:
+  Battleworn Dummy, Dense Vegetation, Fake Merchant, Punch Off, The Lantern Key) add relic, potion and special-card
+  rewards. Inferred: a mod that adds the same card reward to a fight would have it counted as The Hunt's.
+- Tests: engine `combat_dump::tests::hunt_card_rewards_count_the_fatal_kills` and the fixture rows
+  (`tests/combat_states.rs`, 0 in every row); Playback `HuntRewardsTests` (the match, adding, a rewind's removal).
+
+**Not checked in a game run.** No tape has a load past a Fatal kill of The Hunt. The two tapes with a kill (the played-runs
+survey, both v0.111.0): NMNC7U0MFERB floor 24 kills the fight's last enemy with it (#1394; the fight ends there, so no
+fight decision follows the kill), and 04_10_2026_1P floor 7 uses Big Game Hunter, which the engine doesn't play. The
+writer's adding and removing are checked by the unit tests and the game's code only.
+
+**Checked (confirmed, run, with engine 8ea26722: on 0.9.86, and again on 0.9.88 with §8.22 under it, same results).**
+- `stepback` (19 rooms, flags `--cairn-measure-undo-room`, `--cairn-measure-stepback=15`, `-after=8`; own env
+  `hunt-stepback`): 19 of 19 clean; 33 engine loads, the 19 with a reference checksum all equal, none differing.
+- The three full tapes (`hunt-regress`): 3 of 3 clean.
+- NMNC7U0MFERB floor 24 on v0.111.0 (`hunt-o111`, §8.20's `o111-last` flags): the load at #1393 (no kill yet, count 0)
+  then differs at the kill, #1394, with the same checksums as before the change (§8.20; not this writer).
+- `check-all-targets`: v0111, v0113, v0114 OK.

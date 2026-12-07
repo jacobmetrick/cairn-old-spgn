@@ -9,6 +9,11 @@ stop and report why, and list it as unsupported (for example `cairn-playback/doc
 adapter. The only exception is an explicit override from the user for a particular case. Tests, test environments, docs
 and surveys may name mods.
 
+Standing exception (approved by the user 2026-12-07): BaseLib's config registry (`BaseLib.Config.ModConfigRegistry`)
+may be read by reflection as a generic settings source, behind an interface, with BaseLib optional (absent or another
+version means no scan, never a fault). No other BaseLib feature and no mod built on it may be special-cased. Design:
+`docs/BASELIB-SETTINGS-SCAN.md`.
+
 ## Check every game build before merging to main (T0)
 
 Before merging or pushing to main, commit everything, then run

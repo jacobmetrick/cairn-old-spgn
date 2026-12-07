@@ -1,7 +1,6 @@
 # Recording mod settings by scanning BaseLib's config registry
 
-Design note, 2026-12-07. Status: **proposal, nothing built.** It needs the user's decision on the BaseLib rule
-exception first.
+Design note, 2026-12-07. Status: **the BaseLib exception is approved (2026-12-07, see CLAUDE.md); nothing built yet.**
 
 ## Short answer
 

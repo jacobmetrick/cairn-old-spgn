@@ -7,10 +7,11 @@ The monorepo's T0 (sts2-envs\TESTING.md): runs the fast check of every component
   engine\    -> cargo nextest run -p <touched crates> and cargo test --doc -p <same>, in engine\sts2-rs
 
 The change is Base..Head (default: origin/main..HEAD), plus uncommitted changes when Head is HEAD. The checks run on
-the working tree, so commit everything first. -All runs every check. The root .githooks\pre-push calls this on a push
-to main (git config core.hooksPath .githooks turns it on).
+the working tree, so commit everything first. -All runs every check; for the engine that is the cairn-sim crate
+(the one Playback uses) unless -AllCrates, which tests every crate in engine\sts2-rs (slow). The root
+.githooks\pre-push calls this on a push to main (git config core.hooksPath .githooks turns it on).
 
-  powershell -ExecutionPolicy Bypass -File tools\check-touched.ps1 [-Base REF] [-Head REF] [-All] [-List]
+  powershell -ExecutionPolicy Bypass -File tools\check-touched.ps1 [-Base REF] [-Head REF] [-All [-AllCrates]] [-List]
 
 -List prints what would run and runs nothing. Exit code 1 if any check fails.
 #>
@@ -18,6 +19,7 @@ param(
     [string]$Base = 'origin/main',
     [string]$Head = 'HEAD',
     [switch]$All,
+    [switch]$AllCrates,
     [switch]$List
 )
 $ErrorActionPreference = 'Stop'
@@ -29,8 +31,8 @@ $files = @()
 if (-not $All) {
     $range = $Base
     if (-not (git -C $root rev-parse -q --verify "$Base^{commit}" 2>$null)) {
-        # A new branch or no origin yet: everything since the root counts as touched.
-        Write-Host "check-touched: no $Base; checking every component"
+        # No such base (no origin yet, as before the first push): every component, the engine as cairn-sim only.
+        Write-Host "check-touched: no $Base; checking every component (engine: cairn-sim)"
         $All = $true
     } else {
         $mb = (git -C $root merge-base $Base $Head 2>$null)
@@ -46,7 +48,8 @@ $touched = { param($dir) $All -or [bool]($files | Where-Object { $_ -like "$dir/
 # Engine crates touched: engine/sts2-rs/crates/<dir>/ -> the package name in its Cargo.toml.
 $crates = @()
 if (& $touched 'engine/sts2-rs') {
-    $dirs = if ($All) { Get-ChildItem (Join-Path $root 'engine\sts2-rs\crates') -Directory | ForEach-Object Name }
+    $dirs = if ($AllCrates) { Get-ChildItem (Join-Path $root 'engine\sts2-rs\crates') -Directory | ForEach-Object Name }
+            elseif ($All) { 'cairn-sim' }
             else { $files | Where-Object { $_ -match '^engine/sts2-rs/crates/([^/]+)/' } | ForEach-Object { ($_ -split '/')[3] } | Sort-Object -Unique }
     $crates = @($dirs | ForEach-Object {
         $toml = Join-Path $root "engine\sts2-rs\crates\$_\Cargo.toml"

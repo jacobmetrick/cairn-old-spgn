@@ -253,7 +253,9 @@ internal sealed class Memento
             || typeof(MemberInfo).IsAssignableFrom(t) || typeof(CancellationTokenSource).IsAssignableFrom(t)
             || t == typeof(CancellationToken) || t == typeof(ModelId) || t == typeof(ModelDb)
             || ns.StartsWith("System.Threading") || ns.StartsWith("System.Reflection") || ns.StartsWith("System.Runtime")
-            || ns.StartsWith("Godot") || ns.StartsWith("MegaCrit.Sts2.Core.Logging") || ns.StartsWith("MegaCrit.Sts2.Core.Localization")
+            || ns.StartsWith("Godot") || ns.StartsWith("MegaCrit.Sts2.Core.Logging")
+            // Localized text is not state, but a model's dynamic variables are (ImpaledPower's HitCounter, card values).
+            || (ns.StartsWith("MegaCrit.Sts2.Core.Localization") && !ns.StartsWith("MegaCrit.Sts2.Core.Localization.DynamicVars"))
             || t.Name.Contains("Logger") || t.Name.Contains("TaskCompletionSource") || t.Name is "PacketWriter" or "PacketReader";
         return SkipCache[t] = s;
     }

@@ -67,6 +67,14 @@ internal static class StepBack
     {
         if (_pending != null || rc.Script.Tape is not { } tape || PreviousDecision(rc) is not int target) { rc.Restarting = false; return; }
         long t0 = Stopwatch.GetTimestamp();
+        // Inside the current fight, from the in-memory copy taken there (exact, no room load). Not while the game is
+        // inside an action (waiting for a choice): the copy can't hold the action's own progress.
+        if (FightCopies.Has(target) && CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning)
+        {
+            rc.Restarting = false;
+            int left = remaining ?? 0;
+            if (rc.RequestRewind(target, () => FightCopies.RestoreAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
+        }
         rc.Log.Line($"Step back: to the decision at record #{target}.");
         var start = await StartFor(rc, tape, target);
         _pending = new Plan(rc.TapePath, rc.ViewSlot, rc.CheckMode, start, target, t0, remaining ?? 0);
@@ -114,18 +122,9 @@ internal static class StepBack
         if (k < 0) return;
         int start = records[k + 1].Index;
         if (GameSaves.ContainsKey(start)) return;
-        // The last fight of an act (its boss): a load of this save parted from the tape at the next act's Ancient
-        // (0VSKKWZQY9D2 floor 33, §8.11), where a replay from an earlier room save does not. Not kept.
-        for (int i = k + 1; i < records.Count; i++)
-        {
-            if (records[i] is not BoundaryRecord { Type: BoundaryType.RoomEnter }) continue;
-            for (int j = i + 1; j < records.Count && records[j] is BoundaryRecord; j++)
-                if (records[j] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
-            break;
-        }
         try
         {
-            string json = MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(RunManager.Instance.ToSave(room));
+            string json = WithCombatLeftovers(MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(RunManager.Instance.ToSave(room)));
             GameSaves[start] = new StartPoint(start, json, "the game's save at the fight's end, earlier in this session");
         }
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the fight's end save: {ex.Message}"); }
@@ -145,24 +144,95 @@ internal static class StepBack
         for (int i = 0; i < records.Count; i++)
             if (records[i].Index >= from && records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter } b && b.TotalFloor == floor) { k = i; break; }
         if (k < 0) return;
-        int enter = k;
         while (k > 0 && records[k - 1] is BoundaryRecord { Type: not BoundaryType.RoomExit }) k--;
         int start = records[k].Index;
         if (GameSaves.ContainsKey(start)) return;
-        // An act's first room (its Ancient): a load of this save parted from the tape when leaving the event (0VSKKWZQY9D2
-        // floor 35, §8.11). Not kept: a step back there starts from the previous fight's end save instead.
-        for (int i = k; i < enter; i++)
-            if (records[i] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
-        for (int i = enter - 1; i >= 0 && records[i] is not BoundaryRecord { Type: BoundaryType.RoomEnter }; i--)
-            if (records[i] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
-        for (int i = enter + 1; i < records.Count && records[i] is BoundaryRecord; i++)
-            if (records[i] is BoundaryRecord { Type: BoundaryType.ActEnter }) return;
         try
         {
-            string json = MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(save);
+            string json = WithCombatLeftovers(MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(save));
             GameSaves[start] = new StartPoint(start, json, "the game, earlier in this session");
         }
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the room save: {ex.Message}"); }
+    }
+
+    /// <summary>After a step back from an in-memory copy: the measurement, and the next step back of a test chain.</summary>
+    private static void AfterCopy(ReplayController rc, int target, long t0, int remaining)
+    {
+        double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        if (!UndoMeasure.Enabled) return;
+        string tape = Path.GetFileName(rc.TapePath);
+        uint sum = UndoMeasure.Checksum();
+        int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
+        UndoMeasure.Write("stepback", tape, target, "copy", $"{ms:F0}", refOk, "", "an in-memory copy");
+        bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
+        if (remaining > 0 || shot)
+        {
+            rc.Restarting = true; // the replay waits: for the screenshot, then for the next step back
+            string name = $"{tape[..Math.Min(12, tape.Length)]}-copy-{target}";
+            int left = remaining - 1;
+            Callable.From(() => { TaskHelper.RunSafely(AfterArrivalAsync(rc, shot ? name : null, left)); }).CallDeferred();
+        }
+    }
+
+    /// <summary>
+    /// Measurements only: at the first state checksum that differs from the tape's, which of the run's ID counters (one
+    /// at a time, -2..+2) would give the tape's checksum. The counters are put back after.
+    /// </summary>
+    public static string DiagnoseCounters(uint recorded)
+    {
+        var rm = RunManager.Instance;
+        var l = CombatLoader.Snapshot();
+        var hits = new List<string>();
+        void Put(CombatLoader.Logged x)
+        {
+            rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(x.ChoiceIds.ToList());
+            rm.RewardsSetSynchronizer.FastForwardRewardIds(x.RewardIds.ToList());
+            if (x.ActionId is uint a) rm.ActionQueueSet.FastForwardNextActionId(a);
+            if (x.HookId is uint h) rm.ActionQueueSynchronizer.FastForwardHookId(h);
+        }
+        try
+        {
+            foreach (int d in new[] { -2, -1, 1, 2 })
+            {
+                var tries = new (string Name, CombatLoader.Logged X)[]
+                {
+                    ("choice", l with { ChoiceIds = l.ChoiceIds.Select(v => (uint)(v + d)).ToList() }),
+                    ("reward", l with { RewardIds = l.RewardIds.Select(v => v + d).ToList() }),
+                    ("action", l with { ActionId = l.ActionId is uint a ? (uint)(a + d) : null }),
+                    ("hook", l with { HookId = l.HookId is uint h ? (uint)(h + d) : null }),
+                };
+                foreach (var (name, x) in tries)
+                {
+                    Put(x);
+                    if (UndoMeasure.Checksum() == recorded) hits.Add($"{name}{d:+0;-0}");
+                    Put(l);
+                }
+            }
+        }
+        catch (Exception ex) { hits.Add("error " + ex.GetType().Name); Put(l); }
+        return hits.Count > 0 ? string.Join(",", hits) : "none";
+    }
+
+    /// <summary>
+    /// Each player's combat state as the last fight left it (turn number, energy, stars), which the game keeps until
+    /// the next fight and the state checksum reads, but its save doesn't hold; added as <c>cairn_player_combat</c>, the
+    /// key the engine's saves carry for this (RunSetup.RestoreCombatLeftovers). Without it, a replay from the save at a
+    /// fight's end differed in energy and turn number when leaving the next room (0VSKKWZQY9D2 #356, a rest site).
+    /// </summary>
+    private static string WithCombatLeftovers(string json)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject o
+            || RunManager.Instance.DebugOnlyGetState() is not { } state) return json;
+        var list = new System.Text.Json.Nodes.JsonArray();
+        foreach (var p in state.Players)
+            if (p.PlayerCombatState is { } pcs)
+                list.Add(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["net_id"] = p.NetId, ["energy"] = pcs.Energy, ["stars"] = pcs.Stars, ["turn_number"] = pcs.TurnNumber,
+                });
+        if (list.Count == 0) return json;
+        o["cairn_player_combat"] = list;
+        return o.ToJsonString();
     }
 
     /// <summary>The latest room save at or before <paramref name="target"/>: the game's own from this session or the
@@ -245,7 +315,9 @@ internal static class StepBack
         if (s >= target || !CombatManager.Instance.IsInProgress) return null;
         if (EngineStates.Current is not { } states) return null;
         // Same fight: no room entry between the two.
-        if (tape.Records.Any(r => r.Index > s && r.Index <= target && r is BoundaryRecord { Type: BoundaryType.RoomEnter })) return null;
+        // Same fight: no room entry or fight end between the two (the engine keeps a state for decisions on the reward
+        // screen too, which a fight state can't be loaded for: 0VSKKWZQY9D2 #1245, a potion discard).
+        if (tape.Records.Any(r => r.Index > s && r.Index <= target && r is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.CombatEnd })) return null;
         // A choice inside an action (a card picked from the hand) has the game waiting in the middle of that action,
         // which a state can't recreate: load the action that opens it, and the game plays on from there to the choice.
         // Only a decision inside the fight: an action with an engine state, or a choice right after one. Anything else
@@ -318,6 +390,9 @@ internal static class StepBack
     public static bool MeasureStart(ReplayController rc, ReplayStep step)
     {
         if (MeasureBacks <= 0 || _measureStarted || _pending != null || Target != null || !CombatManager.Instance.IsInProgress) return false;
+        // --cairn-measure-stepback-after=K: play K fight decisions first (in-room copies to step back to).
+        int after = int.TryParse(UndoMeasure.ArgValue("--cairn-measure-stepback-after="), out int k) ? k : 0;
+        if (_decisionsSeen++ < after) return false;
         _measureStarted = true;
         int n = MeasureBacks - 1;
         rc.Restarting = true;
@@ -326,9 +401,12 @@ internal static class StepBack
     }
 
     /// <summary>A new replay from the tape browser or a check: forget the measurement's state.</summary>
+    private static int _decisionsSeen;
+
     public static void FreshReplay()
     {
         _measureStarted = false;
+        _decisionsSeen = 0;
         _pending = null;
         Target = null;
     }

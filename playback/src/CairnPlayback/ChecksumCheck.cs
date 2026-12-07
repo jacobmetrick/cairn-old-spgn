@@ -73,8 +73,9 @@ internal sealed class ChecksumCheck
 
     private static string Normalize(string? context) => ObjectHash.Replace(context ?? "", "").Trim();
 
-    private void OnChecksum(NetChecksumData data, string context, NetFullCombatState _)
+    private void OnChecksum(NetChecksumData data, string context, NetFullCombatState full)
     {
+        DumpState(full);
         if (_next >= _expected.Count) { Unmatched++; return; }
         string live = Normalize(context);
         int match = -1;
@@ -93,9 +94,31 @@ internal sealed class ChecksumCheck
             return;
         }
         Differing++;
+        if (Differing == 1 && UndoMeasure.Enabled)
+            UndoMeasure.Write("counters", record.Index, StepBack.DiagnoseCounters(record.Value));
         if (Differing == 1)
             _replay.Diverge(step, "state checksum", $"after {Normalize(context)} the game's state differs from the recording (checksum {data.checksum}, recorded {record.Value}, record #{record.Index}); later differences are counted in the log"
                 + (_journal && Compared == 1 ? ". A Spire Codex journal does not record the players' net IDs, which every checksum includes: its checksums match only on a run whose players had IDs 1 and 1000 on (a --fastmp test lobby)" : ""), pause: false);
+    }
+
+    /// <summary>Measurements: --cairn-measure-dump-checksum=N writes the state behind the next live checksum matched to
+    /// record #N (checks/state-N-TIME.json), for a field diff of two replays.</summary>
+    private void DumpState(NetFullCombatState full)
+    {
+        if (!UndoMeasure.Enabled || !int.TryParse(UndoMeasure.ArgValue("--cairn-measure-dump-checksum="), out int want)) return;
+        if (_next >= _expected.Count || _expected[Math.Min(_next, _expected.Count - 1)].Record.Index > want) return;
+        bool near = false;
+        for (int i = _next; i < _expected.Count && i < _next + LookAhead; i++) if (_expected[i].Record.Index == want) near = true;
+        if (!near) return;
+        try
+        {
+            var opts = new System.Text.Json.JsonSerializerOptions { IncludeFields = true, WriteIndented = true, MaxDepth = 128,
+                ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles };
+            string dir = Path.Combine(TapeBrowser.WorkDir, "checks");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, $"state-{want}-{DateTime.Now:HHmmssfff}.json"), System.Text.Json.JsonSerializer.Serialize(full, opts));
+        }
+        catch (Exception ex) { UndoMeasure.Write("state-dump", want, ex.GetType().Name, ex.Message.Replace('\t', ' ')); }
     }
 
     /// <summary>Rewind prototype: the replay jumped to a later record; recorded checksums before it are not expected.</summary>

@@ -1067,3 +1067,44 @@ game's state at every decision, `hp-fwd-h3-pd-cont`: 12 rooms diverged in that r
 - What the loader doesn't write yet: the attack or card latched by a power inside a play, relic fields beyond the
   counter table and Art of War (Joss Paper's and others), stars, afflictions and arrows in the history, and the game's
   next choice ID where the game settles a choice by itself (the engine has no choice counter).
+
+### 8.14 In-room undo from in-memory copies, and the last fight's leftovers in a save (2026-12-06)
+
+**In-room undo (confirmed, run, `stepback-copy`, `stepback-cpshot` windowed, `stepback`; Playback 0.9.77).**
+`FightCopies`: before each fight action the replay issues, with the game idle, §8.2's in-memory copy of the model is
+taken (current fight only, at most 80; replays a person watches, and checks that measure step backs). **Back** to a
+decision of the current fight that has a copy writes it back in place, rebuilds the screen and moves the cursor there,
+without the main menu or a room load (`ReplayController.RequestRewind`; not while the game is inside an action, waiting
+for a choice).
+- 6 rooms, 10 fight decisions played, then 8 step backs inside the fight, then playing on to the next room with every
+  check on: 6 of 6 clean, 33 step backs from copies.
+- 19 rooms, 8 played, then 15 step backs (copies inside the fight, then the restart of §8.11 across rooms): 93 step
+  backs from copies, 93 of 93 equal to a normal replay's checksum at the target; time from the request to the pause
+  p50 41 ms, max 126 ms headless (the write-back itself 0.4–3 ms, the screen 9–22 ms).
+- Two fixes found on the way:
+  - The copy skipped every type in `MegaCrit.Sts2.Core.Localization`, which includes a model's dynamic variables:
+    `ImpaledPower.HitCounter` lives there and the state checksum doesn't cover it. After a write-back the checksum was
+    equal, but the next Ki Whip dislodged the Fool's arrow early (0VSKKWZQY9D2 floor 12). `DynamicVars` are copied now.
+  - The write-back is repeated (up to 4 times, 5 frames apart) until the model's checksum equals the copy's, so an
+    effect still running from the decisions after the copy can't change it afterwards.
+- The screen: a creature present before and after keeps its node (the game only frees a node when its creature has
+  died, so making the nodes again left two of each): its power icons are matched to its powers (the container's own
+  applied/removed handlers, which a write-back doesn't raise), power amounts and intents are refreshed, and the combat
+  state's change event is raised for the health bars and energy counter; creatures that came or went, the hand, the
+  pile counts and the end-turn button go through `CombatLoader.RefreshScreen`. Windowed, two rooms, 3 step backs each:
+  one node per creature, hand, powers, intents, energy and "End Turn N" as at the target.
+
+**The last fight's leftovers in a game save (confirmed, run, `stepback-rs`, `stepback-f35`).** The game keeps each
+player's combat state (turn number, energy, stars) after a fight until the next one, and the state checksum reads it;
+its save doesn't hold it (the engine's saves carry it as `cairn_player_combat`, §5.4). The game's own saves that step
+back keeps (§8.11) now get the same key from the live state. A save with the fight finished needs it again after the
+load, because entering that room sets the player's combat state up again (`RunSetup`). Without it a replay from a
+fight's end save differed when leaving the next room (0VSKKWZQY9D2 #356, a rest site: energy 0 against 3, turn 1
+against 4), found with a field diff of the checksummed state of two replays (`--cairn-measure-dump-checksum=N`).
+- This was also the act-boundary divergence of §8.11 (leaving the next act's Ancient event): with the fix, a replay from
+  the act 2 boss's fight-end save runs to the end of the tape clean (701/701), and a step back into the Ancient's room
+  from its room-entry save plays on clean. Both saves are kept again.
+- Also fixed: a step back's engine load was allowed for a decision on the fight's reward screen (the engine keeps a
+  state there), which can't be loaded as a fight (0VSKKWZQY9D2 #1245); the same-fight check now stops at the fight's end.
+- Measurement aid: at the first differing checksum the run's ID counters are tried one at a time, ±1 and ±2, and the
+  one giving the tape's checksum is logged (`counters` line); here none did, which pointed away from the counters.

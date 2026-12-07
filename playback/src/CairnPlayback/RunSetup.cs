@@ -381,6 +381,9 @@ internal static class RunSetup
         RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
+        // A save with the fight finished (a step back to its rewards): entering that room set the player's combat state
+        // up again, so the last fight's values go back after it.
+        if (save.PreFinishedRoom != null) RestoreCombatLeftovers(state, start.SaveJson);
         UndoMeasure.LoadDone(start.SaveJson.Length);
         return state;
     }

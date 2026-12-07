@@ -118,6 +118,7 @@ internal sealed class ReplayController
     {
         if (Active != null) throw new InvalidOperationException("A replay is already running.");
         if (stepBackTo == null) StepBack.FreshReplay();
+        FightCopies.Clear();
         UndoMeasure.BeginReplay(tapePath, start?.Record);
         ReplayScript script;
         List<DecodedAction> actions = new();
@@ -511,6 +512,21 @@ internal sealed class ReplayController
     private ChecksumCheck? _checksums;
     /// <summary>Rewind prototype (UndoMeasure, combat load): the record the replay jumps to after this step.</summary>
     private int? _jumpToRecord;
+
+    private sealed record Rewind(int Index, Func<Task<string?>> Apply, Action? After);
+    private Rewind? _rewind;
+
+    /// <summary>A step back inside the current fight: at the replay's next turn of its loop, <paramref name="apply"/>
+    /// writes the copy back (null: no copy, nothing happens) and the cursor moves to <paramref name="record"/>.</summary>
+    internal bool RequestRewind(int record, Func<Task<string?>> apply, Action? after = null)
+    {
+        int index = -1;
+        for (int k = 0; k < Script.Steps.Count; k++) if (Script.Steps[k].Record.Index == record) { index = k; break; }
+        if (index < 0) return false;
+        _rewind = new Rewind(index, apply, after);
+        Wake();
+        return true;
+    }
     private ResumeReload? _resumeReload;
 
     private void InstallSelector()
@@ -587,6 +603,7 @@ internal sealed class ReplayController
         _loadedRoomEntered = true;
         _combatBegan = null;
         ModState?.OnRoomEntered();
+        FightCopies.Clear();
         StepBack.OnRoomEntered(this);
         UndoMeasure.OnRoomEntered();
         Observe(BoundaryType.RoomEnter, snapshot);
@@ -750,9 +767,25 @@ internal sealed class ReplayController
                 await WaitUntilAsync(() => !Restarting, 60);
                 if (_stopped) break;
             }
+            // A step back inside the current fight (FightCopies): write the copy back and pause at its decision.
+            if (_rewind is { } rewind)
+            {
+                _rewind = null;
+                if (await rewind.Apply() is { } line)
+                {
+                    int again = _checksums?.RewindTo(Script.Steps[rewind.Index].Record.Index) ?? 0;
+                    Log.Line($"Step back: {line}; back to step {Script.Steps[rewind.Index].Number} ({again} recorded checksums expected again).");
+                    Cursor = rewind.Index;
+                    if (!CheckMode) { Mode = PlaybackMode.Paused; }
+                    Changed?.Invoke();
+                    rewind.After?.Invoke();
+                    continue;
+                }
+            }
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
             {
                 if (!await GateAsync()) break;
+                if (_rewind != null) continue;
             }
             if (!_preExecuted.Contains(step.Record.Index)) await Attention.ShowBeforeAsync(this, step.Record.Index);
             Waiting = null;
@@ -889,6 +922,7 @@ internal sealed class ReplayController
         Changed?.Invoke();
         while (!_stopped)
         {
+            if (_rewind != null) return true;
             if (_stepRequested) { _stepRequested = false; return true; }
             if (Mode == PlaybackMode.Playing) return true;
             await SleepAsync(0.05);
@@ -1183,12 +1217,17 @@ internal sealed class ReplayController
         else if (StepBack.MeasureStart(this, step))
         {
             await WaitUntilAsync(() => !Restarting, 60);
-            if (_stopped) return true;
+            if (_stopped || _rewind != null) return true;
         }
         if (LoadGuard.Pending && CombatManager.Instance.IsInProgress)
         {
             await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
             await LoadGuard.HealAsync(this, step);
+        }
+        if (CombatManager.Instance.IsInProgress && FightCopies.On(this) && !_stopped && !Restarting)
+        {
+            await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            FightCopies.Capture(this, step.Record.Index);
         }
         if (UndoMeasure.LoadOn && CombatManager.Instance.IsInProgress)
         {

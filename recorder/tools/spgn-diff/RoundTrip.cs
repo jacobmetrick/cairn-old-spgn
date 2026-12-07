@@ -57,7 +57,7 @@ public static class RoundTrip
 {
     private sealed record Tape(string Path, SpgnTape Data, string Seed, ulong? Player);
 
-    public static int Run(string originalsDir, string rerecordsDir, RuleFile? rules, string outDir, string? title, int max)
+    public static int Run(string originalsDir, string rerecordsDir, RuleFile? rules, string? rulesPath, string outDir, string? title, int max)
     {
         var problems = new List<string>();
         var originals = Load(originalsDir, problems);
@@ -89,7 +89,7 @@ public static class RoundTrip
         md.AppendLine();
         md.AppendLine($"{DateTime.Now:yyyy-MM-dd HH:mm}. Each re-record (a headless replay recorded again by Cairn Recorder with " +
                       "`record_replays`) is compared with the tape it replayed. **Real** differences are those no rule in " +
-                      $"`{(rules != null ? "the rule file" : "the built-in rules")}` explains.");
+                      $"{(rulesPath != null ? $"`{System.IO.Path.GetFileName(rulesPath)}`" : "the built-in rules")} explains.");
         if (rules?.Description != null) md.AppendLine().AppendLine($"Rules: {rules.Description}");
         md.AppendLine();
         md.AppendLine("| Original | Re-record | Records (orig / re) | Aligned | Real differences | Expected | Note |");

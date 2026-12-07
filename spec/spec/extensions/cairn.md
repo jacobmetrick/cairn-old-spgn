@@ -606,10 +606,11 @@ unknown kind.
 | 1 | uint | Anchor. |
 | 2 | uint | Occasion: 1 = run start, 2 = resume, 3 = changes since the state built up from earlier ModState records. |
 | 3 | array of save-entry | *opt* The mod-owned parts of the run save. In occasion 3, only what changed (see Occasion 3). |
-| 4 | map text → map text → any | *opt*, occasions 1 and 2 only: part C, the declared config values, by mod ID, then by declared entry (see Part C below). |
+| 4 | map text → map text → any | *opt*, occasions 1 and 2 only: part C, the declared (and scanned) config values, by mod ID, then by entry (see Part C below). |
 | 5 | | *reserved* (part D, code contract). Not written. |
 | 6 | array of text | *opt* What was left out, by location only, never by value: `"<pointer>: private name"`, `"<pointer>: local path"`, `"<pointer>: too large (<n> bytes)"`; for part C, `"<mod ID> config <entry>: <reason>"` with the same reasons; and, in occasions 1 and 2, `"<mod ID>: excluded"` for each loaded mod the recorder config `mod_state_exclude` names. |
 | 7 | array of removed-member | *opt*, occasion 3 only: what disappeared since the built-up state. `[pointer]` = the whole entry; `[pointer, member]` = one member; `[pointer, "props", name]` = one saved property. |
+| 8 | array of text | *opt*, occasions 1 and 2 only, with key 4 or 6: the mod IDs (preamble key 4 order) whose settings were scanned from BaseLib's config registry, so that their key 4 entries are all of their settings, not only the declared ones (see Part C, scanned settings). |
 
 A save-entry is a map: **1** a JSON Pointer (RFC 6901) to the object in the save (`""` for the run), **2** *opt* the
 owning mod's manifest ID (only for a mod-added model), **3** the object's mod-owned members, JSON as CBOR by RFC 8949
@@ -727,11 +728,29 @@ order, to the value. Duplicate entries count once.
   empty one, always wins. The tape does not say where a declaration came from; it holds only the values. Cairn
   Recorder 0.4.4 carries them in `src/CairnRecorder/ModDeclarations.json` (Downfall: `PrismaticOption`), together with
   the other changes it asks of each mod's author; its `docs/MOD-AUTHORS.md` is the guide for mod authors.
+- **Scanned settings (key 8):** a recorder MAY also list, for each loaded mod, every setting the mod registers with
+  BaseLib's config registry, without any declaration. These are the public static properties BaseLib saves to the
+  mod's `.cfg` file: the config's own `ConfigProperties` list, or, when it has none, its public static read-write
+  properties without `[ConfigIgnore]`, in declaration order. Each one is a bare entry in key 4, read and written exactly
+  as a declared BaseLib entry. They come after the mod's declared entries, and a name already declared counts once.
+  The rules are these:
+  - A mod whose manifest says `"affects_gameplay": false` is not scanned. That leaves out BaseLib's own config.
+  - Privacy, size and key 6 apply unchanged.
+  - Key 8 names the mods whose settings were scanned. A reader learns from it that a mod's key 4 map is complete,
+    against a declared subset.
+  - The registry is found by reflection only (`BaseLib.Config.ModConfigRegistry.Get(string)`). With BaseLib absent,
+    or a version without that method, nothing is scanned and nothing fails.
+  - **Built:** Cairn Recorder 0.5.7, on by default, with the recorder config `config_scan: false` to turn it off.
+    Design and survey: cairn-recorder `docs/BASELIB-SETTINGS-SCAN.md`.
 
 **Why.** A config value that is read live and never saved into the run (Downfall's `PrismaticOption` filters which
 characters' cards some effects offer) is invisible to part B, and changes the run. Config files hold tokens, names
 and paths, so nothing is read unless the author lists it, and listing it in the manifest needs no code and no
-reference to Cairn.
+reference to Cairn. Scanned settings exist for the settings nobody declared. Tape `D666EULNXUTP` (Act Toggler 2's act
+weights live in its BaseLib config) replayed only in an environment with the recording player's `ActToggler2.cfg`.
+Many mods keep their settings in BaseLib's registry, so a scan covers them all with no work from their authors. Its
+values are only what BaseLib already writes to the user's config files, after part C's privacy rules. Whole configs
+are a few hundred bytes each.
 
 **Replaying.** A replayer applies the first key 4 it finds before the run starts, in memory only: a BaseLib property
 is set from the recorded string through the same converter. It puts the player's own values back when the replay
@@ -739,7 +758,12 @@ ends and before the game quits, ahead of BaseLib's quit-time config save (`NGame
 replayed values never reach the player's file. A file value is compared with the live file and reported, never
 written. Key 4 holds the recording player's config: a replayer that shows a co-op run from another player's seat
 does not apply it to the local game, whose player is then that teammate (their own config is not on the tape), and
-says so.
+says so. Scanned entries are applied the same way.
+- **When they cannot be applied:** BaseLib is not loaded, or the mod's config has no such property (another
+  version). The replayer warns once with the count of values it could not apply, and does not refuse.
+- **When applied values differ from the player's:** it says so per mod.
+- **Settings a mod reads only at launch:** setting such a value in memory may not change the replay, and a replayer
+  cannot tell which ones they are.
 
 **Seen in the game** (2026-12-04, v0.114.0, Downfall 0.1.28 with `"spgn": {"config": ["PrismaticOption"]}` added to
 its manifest in the test environment, the part C code of Recorder 0.4.3 and Playback 0.9.29, built before their version labels were settled): a played run (tape `R0JWRL121DGQ`, to floor 5,

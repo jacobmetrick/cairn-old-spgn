@@ -8,6 +8,7 @@ state, overlay-screen task completion as in spgn-spec E13 part E, net messages).
 stop and report why, and list it as unsupported (for example `cairn-playback/docs/UNSUPPORTED-MODS.md`); don't add an
 adapter. The only exception is an explicit override from the user for a particular case. Tests, test environments, docs
 and surveys may name mods.
+$EXC
 
 ## Fast check (T0) before merging to main
 

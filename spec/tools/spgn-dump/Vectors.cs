@@ -36,6 +36,7 @@ public static class Vectors
         Write(dir, "cairn-console", CairnConsole());
         Write(dir, "cairn-mod-netmessage", CairnModNetMessage());
         Write(dir, "cairn-attention", CairnAttention());
+        Write(dir, "cairn-linux-build", CairnLinuxBuild());
         var bad = CoreMinimal();
         bad[^1] ^= 0xFF;
         Write(dir, "bad-crc", bad);
@@ -424,5 +425,29 @@ public static class Vectors
             Boundary(9, 2, false, 1, "CombatRoom", p, State(80, 116)),
         };
         return Container(Header("cairn-recorder", "0.5.0", 2, 2, 1, 1, custom: false), recs);
+    }
+
+    /// <summary>
+    /// The game's build (E20), single player: preamble key 36 and header key 122 say the run was recorded on the
+    /// native Linux build of v0.114.0, whose main_assembly_hash (-18123171) differs from the Windows build's
+    /// (-1918903744). Keys 2 and 101 are the same on both builds.
+    /// </summary>
+    static byte[] CairnLinuxBuild()
+    {
+        long[] p = { P1 };
+        var build = new CMap { { 1, "Linux" }, { 2, -18123171 } };
+        var preamble = Preamble("cairn-recorder", "0.5.8", 1, false);
+        preamble.Add(36, build);
+        var recs = new List<CMap>
+        {
+            preamble,
+            new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } },
+            Boundary(2, 0, true, 0, "", p, State(80, 99)),
+            Boundary(3, 1, true, 1, "EventRoom", p, State(80, 99)),
+            Boundary(4, 2, false, 1, "EventRoom", p, State(80, 99)),
+        };
+        var header = Header("cairn-recorder", "0.5.8", 1, 2, 1, 1, custom: false);
+        header.Add(122, build);
+        return Container(header, recs);
     }
 }

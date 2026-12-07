@@ -1168,3 +1168,28 @@ against 4), found with a field diff of the checksummed state of two replays (`--
   state there), which can't be loaded as a fight (0VSKKWZQY9D2 #1245); the same-fight check now stops at the fight's end.
 - Measurement aid: at the first differing checksum the run's ID counters are tried one at a time, ±1 and ±2, and the
   one giving the tape's checksum is logged (`counters` line); here none did, which pointed away from the counters.
+
+### 8.15 A load past a death: the room's reward state (2026-12-06)
+
+**The case (confirmed, run).** A step back on ER0ZY92QYFGU floor 14 (the Gremlin Merc fight; §8.14's step-back test,
+`stepback`) loaded the engine's state for #849 at #753 and diverged at #856: "no Gold reward on screen". Reproduced on
+its own (`gm-last`: the room, jump from the fight's first decision #753 to its last, #851). The tape's reward screen
+has two gold claims: 15, the room's gold, and 60, the stolen gold the Fat Gremlin's Heist hands back when it dies
+(`HeistPower.BeforeDeath` → `CombatRoom.AddExtraReward`, a gold reward marked stolen back). The load lands after
+that death, so the game never runs it and the room has no such reward.
+
+**What is written now (confirmed, code).** Engine fork `cairn/modifiers` at 5448454b (pinned in Playback 0.9.78)
+exports `load.heist_recovered_gold` (the engine's `heist_recovered_gold`) and `load.escaped` (monsters that fled: HP 0
+with an escape as their last move). `CombatLoadRoomState` writes, on every load:
+- the room's stolen-back gold rewards, replaced by one of the engine's amount;
+- `CombatState.EscapedCreatures`, which sets the share of the room's gold (`EncounterModel.CalculateGoldProportion`;
+  a monster that came and went after the live decision gets a detached creature of its kind);
+- the Gremlin Merc fight's "gold was stolen" flag, from a dead monster still holding Thievery gold.
+- Not written: The Hunt's extra card rewards and Swipe's returned card (also added at a kill), which the room's extra
+  rewards can't tell apart from an event fight's own. None of the three tapes has an escape.
+
+**Results (confirmed, run, Playback 0.9.78 with engine 5448454b).**
+- The floor-14 jump: clean to the room's end (`gm-last-fix`); with the new writer off
+  (`--cairn-measure-undo-load-no-room-state`), the same divergence at #856 (`gm-last-off`).
+- No change elsewhere: `guard-fwd`'s flags 82 of 87 clean, `undo-load-fwd`'s 78 of 87, every jump checksum-equal at
+  its target (`rs-g-all`, `rs-fwd-all`).

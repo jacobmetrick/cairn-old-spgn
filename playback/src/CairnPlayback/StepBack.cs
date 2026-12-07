@@ -54,13 +54,27 @@ internal static class StepBack
             if (steps[k].Record.Index < here && steps[k].IsDecision)
             {
                 int t = steps[k].Record.Index;
-                // An input the replay starts early for the choice before it (a rest site's Smith and its card): the
-                // two are one decision, made at the choice. Pausing "at" the input would show it done already, and the
-                // next Back would land there again (0VSKKWZQY9D2 #1327, the forge played over and over).
-                return EarlyChoice.TryGetValue((rc.TapePath, t), out int choice) && choice < here ? choice : t;
+                // An input the replay starts early for the choice or claim before it (a rest site's Smith and its card;
+                // Tiny Mailbox's HEAL and its potions): the two are one decision, made at the choice or claim. Pausing
+                // "at" the input would show it done already, and the next Back would land there again (0VSKKWZQY9D2
+                // #1327, the forge played over and over).
+                if (EarlyChoice.TryGetValue((rc.TapePath, t), out int choice) && choice < here) return choice;
+                // A decision inside an event's or a rest site's option (§8.27): a card choice the option asked for is
+                // one decision with it; a reward the option offered is one from outside, once its screen has closed and
+                // the option has gone on (a copy can't hold the option's waiting task).
+                if (Inside.TryGetValue((rc.TapePath, t), out var inside) && inside.Option < here
+                    && (inside.Joined || !Inside.TryGetValue((rc.TapePath, here), out var hereInside) || hereInside.Option != inside.Option))
+                    return inside.Option;
+                return t;
             }
         return null;
     }
+
+    private static readonly Dictionary<(string Tape, int Decision), (int Option, bool Joined)> Inside = new();
+
+    /// <summary><paramref name="decision"/> was reached inside the option of <paramref name="option"/>; joined: a card
+    /// choice taken with the option, without a pause of its own.</summary>
+    public static void InsideOption(string tapePath, int decision, int option, bool joined) => Inside[(tapePath, decision)] = (option, joined);
 
     private static readonly Dictionary<(string Tape, int Input), int> EarlyChoice = new();
 
@@ -602,7 +616,7 @@ internal static class StepBack
     private static async Task AfterArrivalAsync(ReplayController rc, string? shot, int left)
     {
         // In a shop the replay buys without opening the merchant's rug: the shot opens it, to show the stock.
-        var rug = shot != null && RoomScreens.Kind() == CopyKind.Shop ? MegaCrit.Sts2.Core.Nodes.Rooms.NMerchantRoom.Instance?.Inventory : null;
+        var rug = shot != null && RoomScreens.Kind() == CopyKind.Shop ? RoomScreens.Rug() : null;
         bool opened = rug is { IsOpen: false };
         if (opened) { rug!.Open(); for (int i = 0; i < 60; i++) await rc.NextFrameAsync(); }
         if (shot != null) await CombatLoadTrial.ShotAsync(rc, shot, 30);

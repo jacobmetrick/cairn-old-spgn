@@ -48,6 +48,35 @@ internal static class RewardScreen
         return NOverlayStack.Instance?.Peek() is NRewardsScreen s && GodotObject.IsInstanceValid(s) && TerminalField?.GetValue(s) is true ? s : null;
     }
 
+    /// <summary>
+    /// A rewards screen an option offers (an event's, a rest site's: <c>RewardsCmd.OfferCustom</c>), on top of the
+    /// overlays, outside a fight, or null. It isn't terminal: it closes itself when its last reward is taken or it is
+    /// skipped, and the option that offered it goes on then.
+    /// </summary>
+    public static NRewardsScreen? Offered()
+    {
+        if (CombatManager.Instance.IsInProgress) return null;
+        return NOverlayStack.Instance?.Peek() is NRewardsScreen s && GodotObject.IsInstanceValid(s) && TerminalField?.GetValue(s) is false ? s : null;
+    }
+
+    private static readonly MethodInfo? ProceedPressed = typeof(NRewardsScreen).GetMethod("OnProceedButtonPressed", Inst);
+
+    /// <summary>
+    /// Closes a rewards screen an option offered as its skip button does (the rewards left are skipped), so the option
+    /// goes on and ends. A card reward's pick screen open over it is skipped first. False when it could not be closed.
+    /// </summary>
+    public static async Task<bool> CloseOfferedAsync(ReplayController rc)
+    {
+        if (UiDriver.FindPendingCardReward() is { } card)
+        {
+            UiDriver.ResolveCardReward(card, new MegaCrit.Sts2.Core.Entities.Multiplayer.NetPlayerChoiceResult { type = MegaCrit.Sts2.Core.Entities.Models.PlayerChoiceType.Index, indexes = new List<int>() });
+            await rc.WaitUntilAsync(() => Offered() != null && !RunManager.Instance.ActionExecutor.IsRunning, 3);
+        }
+        if (Offered() is not { } screen || ProceedPressed == null) return false;
+        ProceedPressed.Invoke(screen, new object?[] { null });
+        return await rc.WaitUntilAsync(() => !GodotObject.IsInstanceValid(screen) || NOverlayStack.Instance?.Peek() != screen, 3);
+    }
+
     public static RewardsSet? SetOf(NRewardsScreen screen) => SetField?.GetValue(screen) as RewardsSet;
 
     /// <summary>Nothing under way on the screen: no game action, no reward being taken (its button is disabled while

@@ -71,6 +71,39 @@ public class RecordingDamageTests
         Assert.Null(ReplayScript.Build(tape).Source.Damage);
     }
 
+    /// <summary>
+    /// TEST-PLAN.md section 5 (2026-12-03), done by hand then: a copy of a tape edited to carry the incomplete flag and
+    /// a Fault record, read from disk as the headless check reads it (<see cref="Recording.Load"/>). The flagged copy's
+    /// damage column names the flag and the fault, a divergence after the fault carries the flag, and the untouched
+    /// original reports nothing (the column's "-").
+    /// </summary>
+    [Fact]
+    public void AFlaggedCopyOnDiskIsReportedAndTheOriginalIsNot()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"cairn-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string original = Path.Combine(dir, "TESTSEED0001_original.spgn"), flagged = Path.Combine(dir, "TESTSEED0001_flagged.spgn");
+            File.WriteAllBytes(original, SyntheticTape.Bytes(Integrity(0, false), Room(1), Room(2)));
+            File.WriteAllBytes(flagged, SyntheticTape.Bytes(Integrity(1, true), Room(1), Fault("Hook failed: NullReferenceException"), Room(2)));
+
+            var (originalJournal, originalTape) = Recording.Load(original);
+            Assert.Null(RecordingDamage.Of(originalJournal, originalTape));
+            Assert.Null(ReplayScript.Build(originalTape!).Source.Damage);
+
+            var (journal, tape) = Recording.Load(flagged);
+            Assert.True(tape!.CrcValid);
+            var damage = RecordingDamage.Of(journal, tape)!;
+            Assert.Equal("the recording was flagged incomplete; 1 fault(s); first at record #1, floor 1: Hook failed: NullReferenceException",
+                damage.Summary);
+            Assert.Equal("the recording was flagged incomplete; nearest fault at record #1, floor 1: Hook failed: NullReferenceException",
+                damage.DivergenceNote(2));
+            Assert.True(ReplayScript.Build(tape).Source.Damage!.Incomplete);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void TheWarningStaysShort()
     {

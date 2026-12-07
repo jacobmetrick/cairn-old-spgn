@@ -26,8 +26,8 @@ internal static class FightCopies
     private static readonly MethodInfo? Notify =
         typeof(CombatStateTracker).GetMethod("NotifyCombatStateChanged", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    /// <summary>Copies are made in replays a person watches, and in checks that measure step backs.</summary>
-    public static bool On(ReplayController rc) => !rc.CheckMode || StepBack.MeasureBacks > 0;
+    /// <summary>Copies are made in replays a person watches, and in checks that measure or test step backs.</summary>
+    public static bool On(ReplayController rc) => !rc.CheckMode || StepBack.MeasureBacks > 0 || BulkCheck.Back != null;
 
     public static void Clear() => Copies.Clear();
 
@@ -55,47 +55,77 @@ internal static class FightCopies
 
     public static bool Has(int record) => Copies.Any(c => c.Record == record);
 
-    /// <summary>A copy taken on the reward screen before <paramref name="record"/>.</summary>
-    public static bool HasOnRewards(int record) => Copies.Any(c => c.Record == record && c.OnRewards);
+    /// <summary>A copy taken outside the fight (a reward screen, a rest site, a shop, an event) before <paramref name="record"/>.</summary>
+    public static bool HasInRoom(int record) => Copies.Any(c => c.Record == record && c.Kind != CopyKind.Fight);
+
+    public static bool HasRewardsCopy(int record) => Copies.Any(c => c.Record == record && c.Kind == CopyKind.Rewards);
 
     /// <summary>
-    /// Before a decision on a won fight's reward screen (a reward taken, a card reward's pick, a potion discarded, the
-    /// room left), with the game idle at the replay's gate: a copy of the run, its rewards set included (once every
-    /// reward is taken, the set is held only by the screen). Kept with the fight's copies until the room is left
-    /// (docs/UNDO-VIA-SIMULATOR.md §8.18).
+    /// Before a decision outside a fight, with the game idle at the replay's gate: a copy of the run. On a won fight's
+    /// reward screen (a reward taken, a card reward's pick, a potion discarded, the room left) its rewards set is added
+    /// as a root (once every reward is taken, the set is held only by the screen; §8.18). In a rest site, a shop or an
+    /// event (§8.21) what the room's screen needs noted is kept with it. Kept with the room's other copies until the room
+    /// is left.
     /// </summary>
-    public static async Task CaptureOnRewardsAsync(ReplayController rc, int record, bool rewardDecision)
+    public static async Task CaptureInRoomAsync(ReplayController rc, int record, bool rewardDecision)
     {
-        if (!On(rc) || Has(record) || CombatManager.Instance.IsInProgress
-            || RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is not MegaCrit.Sts2.Core.Rooms.CombatRoom) return;
-        NRewardsScreen? screen = null;
-        // The screen comes up after the fight's victory animation, which the replay doesn't wait for. A decision that
-        // isn't a reward's (leaving the room) waits only for a screen that is there: a fight without rewards has none.
-        bool there = rewardDecision || UiDriver.FindAll<NRewardsScreen>(MegaCrit.Sts2.Core.Nodes.NRun.Instance).Count > 0;
-        if (!there || !await rc.WaitUntilAsync(() => (screen = RewardScreen.Current()) != null && RewardScreen.Idle(screen), 5) || screen == null) return;
+        if (!On(rc) || Has(record) || CombatManager.Instance.IsInProgress) return;
+        object? extraRoot = null;
+        CopyKind kind;
+        object? screenNote = null;
+        if (RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom)
+        {
+            NRewardsScreen? screen = null;
+            // The screen comes up after the fight's victory animation, which the replay doesn't wait for. A decision that
+            // isn't a reward's (leaving the room) waits only for a screen that is there: a fight without rewards has none.
+            bool there = rewardDecision || UiDriver.FindAll<NRewardsScreen>(MegaCrit.Sts2.Core.Nodes.NRun.Instance).Count > 0;
+            if (!there || !await rc.WaitUntilAsync(() => (screen = RewardScreen.Current()) != null && RewardScreen.Idle(screen), 5) || screen == null) return;
+            extraRoot = RewardScreen.SetOf(screen);
+            kind = CopyKind.Rewards;
+        }
+        else
+        {
+            if (RoomScreens.Kind() is not CopyKind k || MegaCrit.Sts2.Core.Nodes.Screens.Overlays.NOverlayStack.Instance?.Peek() != null) return;
+            // The previous decision's effects (a rest's animation, a purchase) may still be running.
+            if (!await rc.WaitUntilAsync(() => RoomScreens.Idle(k), 5)) return;
+            kind = k;
+            screenNote = RoomScreens.Note(k);
+        }
         try
         {
-            var roots = Memento.Roots().Append(RewardScreen.SetOf(screen)).ToArray();
+            var roots = Memento.Roots(rooms: true).Append(extraRoot).ToArray();
             var copy = Memento.Capture(roots, UndoMeasure.Checksum());
             copy.Record = record;
-            copy.OnRewards = true;
+            copy.Kind = kind;
+            copy.Screen = screenNote;
             Copies.Add(copy);
             if (Copies.Count > Max) Copies.RemoveAt(0);
         }
-        catch (Exception ex) { ModEntry.LogError($"In-room undo: could not copy the run on the reward screen at record #{record}: {ex.Message}"); }
+        catch (Exception ex) { ModEntry.LogError($"In-room undo: could not copy the run ({kind}) at record #{record}: {ex.Message}"); }
+    }
+
+    /// <summary>The room is where a copy outside a fight can be written back now (idle, and of the copy's kind).</summary>
+    public static bool CanRestoreInRoom(int record)
+    {
+        if (Copies.FirstOrDefault(c => c.Record == record && c.Kind != CopyKind.Fight) is not { } copy
+            || CombatManager.Instance.IsInProgress || RunManager.Instance.ActionExecutor.IsRunning) return false;
+        return copy.Kind == CopyKind.Rewards ? RewardScreenOf() != null : RoomScreens.Kind() == copy.Kind && RoomScreens.Idle(copy.Kind);
     }
 
     /// <summary>
-    /// Writes back the reward-screen copy taken before <paramref name="record"/> and makes the reward screen and the top
-    /// bar follow it. Returns a line for the log, or null when there is no copy or no reward screen.
+    /// Writes back the copy taken outside a fight before <paramref name="record"/> and makes the room's screen and the
+    /// top bar follow it. Returns a line for the log, or null when there is no copy or the room can't take it.
     /// </summary>
-    public static async Task<string?> RestoreOnRewardsAsync(ReplayController rc, int record)
+    public static async Task<string?> RestoreInRoomAsync(ReplayController rc, int record)
     {
-        int at = Copies.FindIndex(c => c.Record == record && c.OnRewards);
-        if (at < 0 || RewardScreenOf() is not { } screen) return null;
+        int at = Copies.FindIndex(c => c.Record == record && c.Kind != CopyKind.Fight);
+        if (at < 0) return null;
         var copy = Copies[at];
+        NRewardsScreen? screen = null;
+        if (copy.Kind == CopyKind.Rewards ? (screen = RewardScreenOf()) == null : RoomScreens.Kind() != copy.Kind) return null;
         long t0 = Stopwatch.GetTimestamp();
-        if (!await RewardScreen.CloseOverAsync(rc, screen)) return null;
+        if (screen != null && !await RewardScreen.CloseOverAsync(rc, screen)) return null;
+        if (screen == null && !await rc.WaitUntilAsync(() => RoomScreens.Idle(copy.Kind), 3)) return null;
         int errors = 0, writes = 0;
         bool exact = false;
         while (writes < 4 && !exact)
@@ -105,15 +135,21 @@ internal static class FightCopies
             for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
             exact = UndoMeasure.Checksum() == copy.Checksum;
         }
-        int renewed = RewardScreen.RenewCompletions();
+        int renewed = copy.RenewSources();
         double restoreMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         Copies.RemoveRange(at + 1, Copies.Count - at - 1);
         long t1 = Stopwatch.GetTimestamp();
-        var fails = RewardScreen.Rebuild(screen);
-        fails.AddRange(RewardScreen.RefreshTopBar());
+        List<string> fails;
+        if (screen != null)
+        {
+            fails = RewardScreen.Rebuild(screen);
+            fails.AddRange(RewardScreen.RefreshTopBar());
+        }
+        else fails = RoomScreens.Rebuild(copy.Kind, (RoomScreens.Screen)copy.Screen!);
         double screenMs = (Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency;
-        return $"in-memory copy of record #{record} (reward screen) written back in {restoreMs:F1} ms ({writes} write(s), {errors} field errors, checksum {(exact ? "equal to the copy's" : "DIFFERS from the copy's")}"
-            + (renewed > 0 ? $", {renewed} rewards set(s) opened again" : "") + $"), screen in {screenMs:F0} ms"
+        string where = copy.Kind switch { CopyKind.Rewards => "reward screen", CopyKind.RestSite => "rest site", CopyKind.Shop => "shop", _ => "event" };
+        return $"in-memory copy of record #{record} ({where}) written back in {restoreMs:F1} ms ({writes} write(s), {errors} field errors, checksum {(exact ? "equal to the copy's" : "DIFFERS from the copy's")}"
+            + (renewed > 0 ? $", {renewed} completion source(s) renewed" : "") + $"), screen in {screenMs:F0} ms"
             + (fails.Count > 0 ? $" (screen: {string.Join(", ", fails)})" : "");
     }
 
@@ -123,7 +159,7 @@ internal static class FightCopies
             : UiDriver.FindAll<NRewardsScreen>(MegaCrit.Sts2.Core.Nodes.NRun.Instance).FirstOrDefault(s => GodotObject.IsInstanceValid(s) && s.IsInsideTree()));
 
     /// <summary>The record of the fight's earliest copy, or null.</summary>
-    public static int? Earliest => Copies.Count > 0 ? Copies[0].Record : null;
+    public static int? Earliest => Copies.FirstOrDefault(c => c.Kind == CopyKind.Fight)?.Record;
 
     /// <summary>Before a fight action is issued, with the game idle.</summary>
     public static void Capture(ReplayController rc, int record)
@@ -174,6 +210,9 @@ internal static class FightCopies
         result.Spawned.AddRange(creaturesAfter.Where(c => !creaturesBefore.Contains(c)));
         long t1 = Stopwatch.GetTimestamp();
         var fails = CombatLoader.RefreshScreen(result);
+        // The orb nodes follow the restored orbs (§8.22: an orb without a node ends the action that evokes it).
+        try { CombatLoadOrbNodes.Sync(player, fails); }
+        catch (Exception ex) { fails.Add("orb-nodes:" + ex.GetType().Name); }
         foreach (var cr in creaturesAfter.Where(c => powersBefore.ContainsKey(c)))
         {
             try { RefreshCreature(cr, (List<MegaCrit.Sts2.Core.Models.PowerModel>)powersBefore[cr]); }

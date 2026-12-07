@@ -89,32 +89,56 @@ internal static class StepBack
     {
         if (_pending != null || rc.Script.Tape is not { } tape || PreviousDecision(rc) is not int target) { rc.Restarting = false; return; }
         long t0 = Stopwatch.GetTimestamp();
+        // Test harness (--cairn-measure-stepback-rooms): a chain of step backs inside one room ends where the room's
+        // copies end, and the replay plays on from there.
+        if (_copiesOnly && remaining != null && !(FightCopies.HasInRoom(target) && FightCopies.CanRestoreInRoom(target)))
+        {
+            _copiesOnly = false;
+            rc.Log.Line($"Step back (measurement): no in-room copy for record #{target}; playing on.");
+            rc.Restarting = false;
+            return;
+        }
         _roundBefore = Round();
         ScreenCover.Show();
         // Inside the current fight, from the in-memory copy taken there (exact, no room load). Not while the game is
         // inside an action (waiting for a choice): the copy can't hold the action's own progress.
-        if (FightCopies.Has(target) && CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning)
+        // A choice inside an action (a card picked from the hand) is paused with the action suspended, which the action
+        // executor doesn't count as running: a write-back there leaves that action waiting, and the turn never ends
+        // (LHDBKP9JATAT #910). Such a Back loads the room.
+        bool idleInFight = CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning && !AtChoice(rc);
+        if (FightCopies.Has(target) && idleInFight)
         {
             rc.Restarting = false;
             int left = remaining ?? 0;
             if (rc.RequestRewind(target, () => FightCopies.RestoreAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
         }
-        // On the current fight's reward screen, from the copy taken there (§8.18). A target inside the fight from here is
-        // a room load: the fight's turn loop has ended, and a copy can't start it again.
-        if (FightCopies.HasOnRewards(target) && !CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning)
+        // Outside a fight, in the current room, from the copy taken there: a won fight's reward screen (§8.18), a rest
+        // site, a shop, an event (§8.21). A target inside the fight from its reward screen is a room load: the fight's
+        // turn loop has ended, and a copy can't start it again.
+        if (FightCopies.HasInRoom(target) && FightCopies.CanRestoreInRoom(target))
         {
             rc.Restarting = false;
             int left = remaining ?? 0;
-            if (rc.RequestRewind(target, () => FightCopies.RestoreOnRewardsAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
+            if (rc.RequestRewind(target, () => FightCopies.RestoreInRoomAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
         }
         // Inside the current fight without a copy of the target (the replay arrived in this fight by a step back's
-        // engine load): write back the earliest copy of the fight, then the engine's state for the target, in place.
-        if (CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning
-            && FightCopies.Earliest is int first && first < target && InPlaceTarget(rc, tape, first, target))
+        // engine load): write back the fight's earliest copy and let the game replay the actions from there to the
+        // target, fast, without a room load. The game's own replay is exact; the engine's state written there instead
+        // missed state outside the checksum (LHDBKP9JATAT #692: two actions on, the game asked for no card choice).
+        if (idleInFight && FightCopies.Earliest is int first && first < target && SameFight(tape, first, target))
         {
             rc.Restarting = false;
             int left = remaining ?? 0;
-            if (rc.RequestRewind(target, () => InPlaceAsync(rc, tape, first, target), () => AfterCopy(rc, target, t0, left))) return;
+            if (rc.RequestRewind(first, () => FightCopies.RestoreAsync(rc, first), () =>
+                {
+                    Target = target;
+                    _gameOnly = true;
+                    _started = t0;
+                    _remaining = left;
+                    _how = $"from the fight's first copy (record #{first}), the actions replayed in the game";
+                    _source = "an in-memory copy";
+                    rc.FastForward();
+                })) return;
         }
         rc.Log.Line($"Step back: to the decision at record #{target}.");
         var start = await StartFor(rc, tape, target);
@@ -220,27 +244,16 @@ internal static class StepBack
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the room save: {ex.Message}"); }
     }
 
-    /// <summary>An engine load from the fight's earliest copy can reach <paramref name="target"/>: same fight, an action
-    /// with an engine state (not a choice inside an action).</summary>
-    private static bool InPlaceTarget(ReplayController rc, SpgnTape tape, int first, int target)
-    {
-        if (EngineStates.Current is not { } states || states.State(target) is null || states.State(first) is null) return false;
-        if (tape.Records.Any(r => r.Index > first && r.Index <= target && r is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.CombatEnd })) return false;
-        return _full?.Script.Steps.FirstOrDefault(st => st.Record.Index == target)?.Role == StepRole.Input;
-    }
+    /// <summary>The replay is paused at a choice made inside a fight action.</summary>
+    private static bool AtChoice(ReplayController rc) =>
+        rc.Cursor < rc.Script.Steps.Count && rc.Script.Steps[rc.Cursor].Role == StepRole.Choice;
 
-    private static async Task<string?> InPlaceAsync(ReplayController rc, SpgnTape tape, int first, int target)
-    {
-        if (await FightCopies.RestoreAsync(rc, first) is not { } restored || EngineStates.Current is not { } states) return null;
-        _moves ??= CombatLoader.MoveTable.Read(MoveTablePath());
-        var loaded = CombatLoader.Load(states.State(target)!, RunCounters.Before(tape, first), RunCounters.Before(tape, target), _moves, null, states.State(first));
-        var screen = CombatLoader.RefreshScreen(loaded);
-        for (int i = 0; i < 3; i++) await rc.NextFrameAsync();
-        await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
-        LoadGuard.Arm(rc, target, _moves);
-        return $"{restored}; then the engine's state of record #{target} written in {loaded.Ms:F1} ms"
-            + (screen.Count > 0 ? $" (screen: {string.Join(", ", screen)})" : "");
-    }
+    /// <summary>No room entry or fight end between the two records.</summary>
+    private static bool SameFight(SpgnTape tape, int from, int to) =>
+        !tape.Records.Any(r => r.Index > from && r.Index <= to && r is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.CombatEnd });
+
+    /// <summary>The step back under way replays the game's own actions to its target (no engine load).</summary>
+    private static bool _gameOnly;
 
     private static int? _roundBefore;
 
@@ -263,12 +276,15 @@ internal static class StepBack
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         TurnBanner();
         TaskHelper.RunSafely(ScreenCover.HideAsync(2));
-        if (!UndoMeasure.Enabled) return;
+        CheckArrivals.Add(target);
         string tape = Path.GetFileName(rc.TapePath);
-        uint sum = UndoMeasure.Checksum();
-        int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
-        UndoMeasure.Write("stepback", tape, target, "copy", $"{ms:F0}", refOk, "", "an in-memory copy");
-        bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
+        if (UndoMeasure.Enabled)
+        {
+            uint sum = UndoMeasure.Checksum();
+            int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
+            UndoMeasure.Write("stepback", tape, target, "copy", $"{ms:F0}", refOk, "", "an in-memory copy");
+        }
+        bool shot = UndoMeasure.Enabled && UndoMeasure.HasArg("--cairn-measure-stepback-shot");
         if (remaining > 0 || shot)
         {
             rc.Restarting = true; // the replay waits: for the screenshot, then for the next step back
@@ -490,7 +506,7 @@ internal static class StepBack
     /// </summary>
     public static async Task<int?> AtCombatActionAsync(ReplayController rc, ReplayStep step)
     {
-        if (Target is not int target || rc.Script.Tape is not { } tape) return null;
+        if (Target is not int target || rc.Script.Tape is not { } tape || _gameOnly) return null;
         int s = step.Record.Index;
         if (s >= target || !CombatManager.Instance.IsInProgress) return null;
         if (EngineStates.Current is not { } states) return null;
@@ -513,7 +529,7 @@ internal static class StepBack
                 at = b.Record.Index;
         }
         if (at is not int loadAt || states.State(loadAt) is not { } to || states.State(s) is not { } from) return null;
-        _moves ??= CombatLoader.MoveTable.Read(MoveTablePath());
+        _moves ??= CombatLoader.MoveTable.Default();
         var sync = RunManager.Instance.PlayerChoiceSynchronizer;
         var countersFrom = RunCounters.Before(tape, s);
         // A choice the game settles by itself is not on the tape; RunCounters places its ID at the fight's start. When
@@ -540,33 +556,58 @@ internal static class StepBack
     {
         if (Target is not int target || step.Record.Index != target) return false;
         Target = null;
+        bool fromCopy = _gameOnly;
+        _gameOnly = false;
         double ms = (Stopwatch.GetTimestamp() - _started) * 1000.0 / Stopwatch.Frequency;
         string how = _how ?? "fast-forwarded in the game";
         TurnBanner();
         TaskHelper.RunSafely(ScreenCover.HideAsync());
         rc.Log.Line($"Step back: at record #{target} after {ms:F0} ms, {how}.");
-        if (UndoMeasure.Enabled)
+        CheckArrivals.Add(target);
+        string tape = Path.GetFileName(rc.TapePath);
+        // The measurement (once the game is idle: a fast-forward reaches the target as soon as the previous action is
+        // issued and seen, while its effects may still be resolving; 22 arrivals by the game's own replay read a
+        // checksum different from the reference that way, and every one played on clean), then the next step back of
+        // a chain (the measurements, a check's --cairn-check-back) and the measurements' screenshot.
+        bool measure = UndoMeasure.Enabled;
+        bool shot = measure && UndoMeasure.HasArg("--cairn-measure-stepback-shot");
+        int left = _remaining - 1;
+        if (measure || _remaining > 0 || shot)
         {
-            string tape = Path.GetFileName(rc.TapePath);
-            uint sum = UndoMeasure.Checksum();
-            int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
-            if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
-            UndoMeasure.Write("stepback", tape, target, _how != null ? "engine" : "game", $"{ms:F0}", refOk, (_how ?? "").Replace('\t', ' '), _source);
-            bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
-            int left = _remaining - 1;
-            if (_remaining > 0 || shot)
-            {
-                rc.Restarting = true; // the replay waits here: for the screenshot, then for the next step back
-                string name = $"{tape[..Math.Min(12, tape.Length)]}-back-{target}";
-                Callable.From(() => { TaskHelper.RunSafely(AfterArrivalAsync(rc, shot ? name : null, left)); }).CallDeferred();
-            }
+            rc.Restarting = true; // the replay waits here: for the measurement, the screenshot, the next step back
+            string name = $"{tape[..Math.Min(12, tape.Length)]}-back-{target}";
+            string kind = fromCopy ? "copy+game" : _how != null ? "engine" : "game";
+            string detail = (_how ?? "").Replace('\t', ' ');
+            string? source = _source;
+            Callable.From(() => { TaskHelper.RunSafely(MeasureArrivalAsync(rc, measure, tape, target, kind, ms, detail, source, shot ? name : null, left)); }).CallDeferred();
         }
         return true;
     }
 
+    private static async Task MeasureArrivalAsync(ReplayController rc, bool measure, string tape, int target, string kind,
+        double ms, string detail, string? source, string? shot, int left)
+    {
+        if (measure)
+        {
+            await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
+            uint sum = UndoMeasure.Checksum();
+            int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
+            if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
+            UndoMeasure.Write("stepback", tape, target, kind, $"{ms:F0}", refOk, detail, source);
+        }
+        await AfterArrivalAsync(rc, shot, left);
+    }
+
     private static async Task AfterArrivalAsync(ReplayController rc, string? shot, int left)
     {
+        // In a shop the replay buys without opening the merchant's rug: the shot opens it, to show the stock.
+        var rug = shot != null && RoomScreens.Kind() == CopyKind.Shop ? MegaCrit.Sts2.Core.Nodes.Rooms.NMerchantRoom.Instance?.Inventory : null;
+        bool opened = rug is { IsOpen: false };
+        if (opened) { rug!.Open(); for (int i = 0; i < 60; i++) await rc.NextFrameAsync(); }
         if (shot != null) await CombatLoadTrial.ShotAsync(rc, shot, 30);
+        // (v0.111 has no Close: the rug stays open there.)
+        if (opened && rug!.GetType().GetMethod("Close", Type.EmptyTypes) is { } close) { close.Invoke(rug, null); for (int i = 0; i < 30; i++) await rc.NextFrameAsync(); }
         if (left >= 0) await RequestAsync(rc, left);
         else rc.Restarting = false;
     }
@@ -575,7 +616,7 @@ internal static class StepBack
     public static bool MeasureStart(ReplayController rc, ReplayStep step)
     {
         if (MeasureBacks <= 0 || _measureStarted || _pending != null || Target != null || !CombatManager.Instance.IsInProgress
-            || UndoMeasure.HasArg("--cairn-measure-stepback-from-rewards")) return false;
+            || UndoMeasure.HasArg("--cairn-measure-stepback-from-rewards") || UndoMeasure.HasArg("--cairn-measure-stepback-rooms")) return false;
         // --cairn-measure-stepback-after=K: play K fight decisions first (in-room copies to step back to).
         int after = int.TryParse(UndoMeasure.ArgValue("--cairn-measure-stepback-after="), out int k) ? k : 0;
         if (_decisionsSeen++ < after) return false;
@@ -587,44 +628,92 @@ internal static class StepBack
     }
 
     /// <summary>
-    /// Test harness, <c>--cairn-measure-stepback-from-rewards</c>: start the run of step backs at the room's last decision
-    /// on a won fight's reward screen (the one that leaves the room), instead of in the fight. True when started.
+    /// Test harness, at the decision that leaves a room (the next decision of the script is past a room exit), with a copy
+    /// taken there outside a fight. <c>--cairn-measure-stepback-from-rewards</c>: once per replay, on a won fight's
+    /// reward screen, a chain of step backs that goes on into the fight (room loads included).
+    /// <c>--cairn-measure-stepback-rooms</c>: in every such room, a chain of step backs through the room's own copies
+    /// only; it ends at the first decision without one, and the replay plays on through the room again. True when a
+    /// chain starts.
     /// </summary>
-    public static bool MeasureStartOnRewards(ReplayController rc, ReplayStep step)
+    public static bool MeasureStartInRoom(ReplayController rc, ReplayStep step)
     {
-        if (MeasureBacks <= 0 || !UndoMeasure.HasArg("--cairn-measure-stepback-from-rewards") || _measureStarted || _pending != null
-            || Target != null || rc.Script.Tape is not { } tape || !FightCopies.HasOnRewards(step.Record.Index)) return false;
-        // The decision that leaves the room: the next decision of the script is past a room exit.
+        bool fromRewards = UndoMeasure.HasArg("--cairn-measure-stepback-from-rewards"), rooms = UndoMeasure.HasArg("--cairn-measure-stepback-rooms");
+        if (MeasureBacks <= 0 || !(fromRewards || rooms) || _pending != null || Target != null || rc.Script.Tape is not { } tape
+            || !FightCopies.HasInRoom(step.Record.Index)) return false;
+        if (fromRewards && (_measureStarted || !FightCopies.HasRewardsCopy(step.Record.Index))) return false;
+        if (rooms && !RoomsMeasured.Add((rc.TapePath, step.Record.Index))) return false;
         var steps = rc.Script.Steps;
         int i = rc.Cursor;
         if (i >= steps.Count || steps[i] != step || tape.Records.FirstOrDefault(r => r.Index > step.Record.Index && r is BoundaryRecord { Type: BoundaryType.RoomExit }) is not { } exit
             || steps.Skip(i + 1).FirstOrDefault(s => s.IsDecision) is { } next && next.Record.Index < exit.Index) return false;
         _measureStarted = true;
+        _copiesOnly = rooms;
         int n = MeasureBacks - 1;
         rc.Restarting = true;
         Callable.From(() => { TaskHelper.RunSafely(RequestAsync(rc, n)); }).CallDeferred();
         return true;
     }
 
+    private static bool _copiesOnly;
+    private static readonly HashSet<(string, int)> RoomsMeasured = new();
+
+    /// <summary>
+    /// A check's <c>--cairn-check-back</c> (<see cref="BulkCheck.Back"/>): at the decision at or after its record, start
+    /// its run of step backs. True when started (the replay waits while <see cref="ReplayController.Restarting"/>).
+    /// </summary>
+    public static bool CheckStart(ReplayController rc, ReplayStep step)
+    {
+        if (!rc.CheckMode || BulkCheck.Back is not { Autoplay: false } back || _measureStarted || _pending != null || Target != null
+            || step.Record.Index < back.Record) return false;
+        _measureStarted = true;
+        rc.Log.Line($"Check: {back.Count} step back(s) from record #{step.Record.Index} (--cairn-check-back).");
+        rc.Restarting = true;
+        Callable.From(() => { TaskHelper.RunSafely(RequestAsync(rc, back.Count - 1)); }).CallDeferred();
+        return true;
+    }
+
+    /// <summary>
+    /// A check's <c>--cairn-check-back=RECORD:COUNT:auto</c>: once the replay has performed RECORD, press Back while it
+    /// runs, as the button does during autoplay (pause, wait for the next decision, step back), without holding up the
+    /// replay's loop. The check's fast-forward starts again after.
+    /// </summary>
+    public static void CheckStartAutoplay(ReplayController rc)
+    {
+        if (!rc.CheckMode || BulkCheck.Back is not { Autoplay: true } back || _measureStarted || _pending != null || Target != null
+            || rc.LastPerformedRecordIndex < back.Record) return;
+        _measureStarted = true;
+        rc.Log.Line($"Check: Back during autoplay after record #{rc.LastPerformedRecordIndex}, {back.Count} step back(s) (--cairn-check-back).");
+        Callable.From(() => { TaskHelper.RunSafely(FromAutoplayAsync(rc, back.Count - 1)); }).CallDeferred();
+    }
+
+    private static async Task FromAutoplayAsync(ReplayController rc, int remaining)
+    {
+        if (rc.Mode == PlaybackMode.Playing)
+        {
+            rc.Pause();
+            await rc.WaitUntilAsync(() => rc.AtGate && !RunManager.Instance.ActionExecutor.IsRunning, 10);
+        }
+        await RequestAsync(rc, remaining);
+        // A step back inside the fight leaves this replay paused (the button's behaviour); a check goes on by itself.
+        rc.ResumeCheck();
+    }
+
+    /// <summary>The targets the step backs of the current check replay landed on, in order.</summary>
+    public static List<int> CheckArrivals { get; } = new();
+
     /// <summary>A new replay from the tape browser or a check: forget the measurement's state.</summary>
     private static int _decisionsSeen;
 
     public static void FreshReplay()
     {
+        CheckArrivals.Clear();
         _measureStarted = false;
         _decisionsSeen = 0;
         _pending = null;
         Target = null;
+        _gameOnly = false;
     }
 
     /// <summary>True while the replay is still on its way to a step back's target.</summary>
     public static bool Before(ReplayStep step) => Target is int t && step.Record.Index < t;
-
-    private static string? MoveTablePath()
-    {
-        string work = Path.Combine(TapeBrowser.WorkDir, "undo-load-moves.tsv");
-        if (File.Exists(work)) return work;
-        string? dir = Path.GetDirectoryName(typeof(StepBack).Assembly.Location);
-        return dir == null ? null : Path.Combine(dir, "engine-moves.tsv");
-    }
 }

@@ -69,33 +69,6 @@ internal static class RewardScreen
     }
 
     /// <summary>
-    /// After a write-back: the rewards sets the copy puts back on the synchronizer's stack get a new completion source
-    /// when theirs has completed since the copy (a completion source is not part of a copy, and completing one twice
-    /// throws). Nothing awaits the old one any more: the room's flow started the offer without waiting for it. Returns
-    /// how many were replaced.
-    /// </summary>
-    public static int RenewCompletions()
-    {
-        int n = 0;
-        var sync = RunManager.Instance.RewardsSetSynchronizer;
-        if (sync.GetType().GetField("_rewardStates", Inst)?.GetValue(sync) is not IList states) return 0;
-        foreach (var playerState in states)
-        {
-            if (playerState?.GetType().GetField("rewardsStack", Inst)?.GetValue(playerState) is not IList stack) continue;
-            foreach (var setState in stack)
-            {
-                var f = setState?.GetType().GetField("completionSource", Inst);
-                if (f?.GetValue(setState) is TaskCompletionSource { Task.IsCompleted: true })
-                {
-                    f.SetValue(setState, new TaskCompletionSource());
-                    n++;
-                }
-            }
-        }
-        return n;
-    }
-
-    /// <summary>
     /// Makes the screen's buttons again from its rewards set, as its <c>_Ready</c> does: one button (or linked set) per
     /// reward not taken yet, in the set's order, connected to the screen's own handlers. A screen that had completed
     /// (every reward taken: its window faded and the proceed button set to Proceed) is opened again.

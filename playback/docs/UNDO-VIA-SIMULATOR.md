@@ -1403,3 +1403,170 @@ flags).**
   rooms had no fight load (no fight decision there).
 - Inferred: an older build's tape tests the same game code where it did not change (The Hunt, selects, relics), but
   start files made for v0.111.0 are not all sound, so a v0.114.0 tape is the better test where one exists.
+
+### 8.21 In-memory copies in rest sites, shops and events (2026-12-06, Playback 0.9.86)
+
+The reward screen's copies (§8.18) extended to the other rooms outside a fight. Before each decision in a rest site, a
+shop or an event, with the game idle at the replay's gate, the run is copied into the room's store; a Back to a decision
+of the same room writes the copy back and rebuilds the room's screen on the same room node. `RoomScreens` says which
+kind the room is, when it is idle, what of its screen to note with a copy, and how to rebuild it.
+
+**What a copy must hold here.** The rooms' state is not all under the run state: a rest site's options are on the
+`RestSiteSynchronizer`, a shop's stock on the `MerchantSynchronizer`, an event's page and pending option tasks on the
+`EventSynchronizer`. Copies taken outside a fight add those (and the reward, one-off and treasure relic synchronizers)
+as roots. The state checksum covers none of them, so the first try passed its checksums and still diverged (a card
+bought again "not for sale", a Smith that never asked for its card). Completion sources (§8.18) are now handled for all
+copies alike: the copy notes each `TaskCompletionSource` it passes and whether it had completed, and after a write-back
+one that has completed since is replaced by a new one. That covers the rewards set's and the rest site's
+(`PlayerRestSite.completionTaskSource`: choosing an option after it completed throws).
+
+**Idle.** No game action, no screen open over the room, and the room's own work done: a rest site's option buttons all
+enabled, or its proceed button enabled (after an option, once the option's effects end); a shop with no purchase in
+flight; an event whose option tasks (`EventSynchronizer._pendingOptionTasks`) have all completed and whose page shows
+its options. A decision taken while the room isn't idle gets no copy; a Back to it loads the room as before.
+
+**Rest sites.** The room's own `UpdateRestSiteOptions` makes the option buttons again from the restored options. The
+choices are shown again, the proceed button and map travel turned off while options remain, and the fire lit again: the
+room puts it out when the last option is used (`ExtinguishFireIfAble`: the lighting hidden, the characters greyed, the
+flame glow set on animation track 1, the campfire music changed), so the lighting is shown, the characters' colour put
+back, track 1 emptied and the music track updated. Effect nodes a later option added to the room (a rest's smoke and
+desaturation) are taken away: the room's children are noted with the copy. A Smith (or any option whose card choice the
+replay starts early, `StepBack.EarlyChoice`) is one Back with its card choice: the target is the choice, and its copy is
+taken before the option starts.
+
+**Shops.** Each slot of the merchant's rug draws itself from its entry (`NMerchantSlot.UpdateVisual`), and the entries
+are restored in place. But a bought card's slot hides itself and a used card removal locks itself (`_isUnavailable`, its
+"used" animation), so the copy notes each slot's visibility, mouse and focus modes, its own plain fields and the
+animation its players had; after a write-back these are put back, an animation started since is reset to its first
+frame, and the slot redraws.
+
+**Events.** In the game's standard event layout, the room's own `RefreshEventState` sets the description and the option
+buttons from the restored event; effects added to the layout's effect container since the copy are taken away. Not
+rebuilt (a Back there loads the room): a custom event screen (`ICustomEventNode`: Crystal Sphere, the Fake Merchant's
+shop) and an event's fight (`NCombatEventLayout`).
+
+**Not covered (a room load, as before):** a choice made inside an event option (Self-Help Book's card pick: the option's
+task is still waiting, which a copy can't hold); a rewards screen a rest site, a shop or an event offers (Wuppy's potion,
+Tiny Mailbox: the overlay isn't rebuilt); and the decisions before one of those in the same room, since a chain of Backs
+stops there. An event's portrait or layout changes made by its own code are not undone (none seen in the tapes).
+
+**Checked** (`--cairn-measure-stepback-rooms`: at the decision that leaves each room, up to 6 Backs through that room's
+own copies, then play on through the room again; the three full tapes):
+- 327 Backs from in-room copies, all checksum-equal to their copies: 273 on reward screens, 24 in rest sites, 20 in
+  shops (one with a card removal), 10 in events. Write-back and screen: p50 14–19 ms by kind, max 136 ms; from the
+  button to paused p50 21 ms, p90 79 ms.
+- All 3 tapes play on clean to their ends, every recorded state checksum equal (ER0ZY92QYFGU: 1425 of 1425).
+- Windowed (`--cairn-measure-stepback-shot`, 0VSKKWZQY9D2 and ER0ZY92QYFGU; for a shop the shot opens the merchant's
+  rug): rest sites with their options and the fire lit again, shops with bought cards and relics back in stock and the
+  prices' colours following the restored gold, a used card removal available again (ER0ZY92QYFGU #3144), events with
+  their options again.
+- `stepback` (19 rooms, earlier flags): 19 of 19 clean, all reference checksums equal.
+
+### 8.22 The open cases of §8.20: combat IDs of spawned monsters, orb nodes (2026-12-07, Playback 0.9.87)
+
+**Spawned monsters' combat IDs (confirmed, code and run).** A tape aims a card at a creature by its combat ID
+(`NetPlayCardAction.targetId`), which `CombatState.CreateCreature` hands out in creation order. The Gremlin Merc's
+death makes the Fat Gremlin before it adds the Sneaky Gremlin to the fight (`SurprisePower.AfterDeath`), so the fight's
+order is not the creation order; the loader made the monsters spawned since the live decision in the fight's order,
+and a card aimed at the Sneaky Gremlin hit the Fat one (2Q8ER2S6B9XM floor 6, load at the middle decision). It now
+makes them in the engine's uid order, which is the game's creation order. A monster spawned and killed since the live
+decision is made too, for its ID, but left out of the fight: without it every later monster's ID was one low, and the
+game waited for a creature that never came ("Timed out waiting for creature with target index 3", load at the last
+decision).
+
+**Orb nodes (confirmed, code and run).** Evoking an orb finds its node (`NOrbManager.EvokeOrbAnim`, which throws when
+there is none); an orb the loader made had none, so the action that evoked it stopped there: Tempest after a load
+channelled nothing (N5WQALPVD6BR floor 22) and Meteor Strike, played by Uproar, likewise (floor 11).
+`CombatLoadOrbNodes` rebuilds the player's orb nodes from the loaded queue, one per slot. The loader also sets the
+orb slots (`OrbQueue.Capacity`) from the engine's `orb_slots` before the orbs (not the cause here: no slot difference
+was logged).
+
+**Results (confirmed, run, the six rooms of §8.20).** Clean to the room's end with the load at the
+last decision 6 of 6 (was 5 of 6, then 4 of 6) and at the middle decision 6 of 6 (was 4 of 6).
+
+**No change elsewhere (confirmed, run):** `undo-load-fwd`'s flags 79 of 87 clean (78 before), every jump
+checksum-equal at its target (`rs2-fwd-all`).
+
+**v0.111.0 (confirmed, run, trials: every later decision of the fight loaded and compared, `o111-trials`).** Seeker
+Strike's room 31 of 31 and Photon Cut's 28 of 28 loaded states checksum-equal; The Hunt's room 10 of 18 (Shivs in the
+exhaust pile have Exhaust and Retain in the game, Exhaust only after the load: a Retain given to the card from outside
+is not written) and Armaments' room 21 of 36 (a card the loader made again has no "floor added to deck"). Not fixed.
+
+### 8.23 A load past a Fatal kill of The Hunt: its card rewards (2026-12-07, Playback 0.9.88)
+
+**The case (confirmed, code).** `TheHunt.OnPlay` (v0.114.0, `MegaCrit.Sts2.Core.Models.Cards/TheHunt.cs`) adds a card
+reward to the room for each Fatal kill: `CombatRoom.AddExtraReward(owner, new CardReward(CardCreationOptions.ForRoom(owner,
+roomType), 3, owner))`, and applies `TheHuntPower` (a counter shown on the player, no behaviour). A combat load past
+such a kill skips it, so the room's reward screen lacks those rewards; §8.15 and §8.19 left this open for loads (the
+engine's fight-end save already writes them).
+
+**The change (confirmed, code).**
+- Engine fork `cairn/modifiers` 8ea26722: each `combat_states` row's `load` has `hunt_card_rewards`, the engine's
+  `combat_log.extra_card_rewards_this_combat` (one per Fatal kill so far this fight).
+- `CombatLoadRoomState` brings the room's Hunt rewards to that count, after Heist's gold: missing ones are added at the
+  end of the room's extra rewards, as the kill adds them; extra ones (a load to before a kill the live fight played)
+  are taken from the end, and leave the player's `RelicObtained`, which a `CardReward` joins when it is made
+  (`CardReward.cs`: a claimed one leaves it).
+- Which rewards are The Hunt's: a plain `CardReward` whose `ToSerializable` matches `ForRoom` for the room with 3 cards
+  (the character's pool, `encounter`, the room's rarity odds). No other game code adds such a reward to a fight's room:
+  the other `AddExtraReward` callers add gold (`HeistPower`, `RoyaltiesPower`), a card removal (`ForbiddenGrimoirePower`),
+  a special card (`SwipePower`), and the events that start a fight (`EventModel.EnterCombatWithoutExitingEvent`:
+  Battleworn Dummy, Dense Vegetation, Fake Merchant, Punch Off, The Lantern Key) add relic, potion and special-card
+  rewards. Inferred: a mod that adds the same card reward to a fight would have it counted as The Hunt's.
+- Tests: engine `combat_dump::tests::hunt_card_rewards_count_the_fatal_kills` and the fixture rows
+  (`tests/combat_states.rs`, 0 in every row); Playback `HuntRewardsTests` (the match, adding, a rewind's removal).
+
+**Not checked in a game run.** No tape has a load past a Fatal kill of The Hunt. The two tapes with a kill (the played-runs
+survey, both v0.111.0): NMNC7U0MFERB floor 24 kills the fight's last enemy with it (#1394; the fight ends there, so no
+fight decision follows the kill), and 04_10_2026_1P floor 7 uses Big Game Hunter, which the engine doesn't play. The
+writer's adding and removing are checked by the unit tests and the game's code only.
+
+**Checked (confirmed, run, with engine 8ea26722: on 0.9.86, and again on 0.9.88 with §8.22 under it, same results).**
+- `stepback` (19 rooms, flags `--cairn-measure-undo-room`, `--cairn-measure-stepback=15`, `-after=8`; own env
+  `hunt-stepback`): 19 of 19 clean; 33 engine loads, the 19 with a reference checksum all equal, none differing.
+- The three full tapes (`hunt-regress`): 3 of 3 clean.
+- NMNC7U0MFERB floor 24 on v0.111.0 (`hunt-o111`, §8.20's `o111-last` flags): the load at #1393 (no kill yet, count 0)
+  then differs at the kill, #1394, with the same checksums as before the change (§8.20; not this writer).
+- `check-all-targets`: v0111, v0113, v0114 OK.
+
+### 8.24 Back inside a fight after a room load, and while paused at a choice (2026-12-07, Playback 0.9.89)
+
+Found by §8.18's chains that start on the reward screen (`--cairn-measure-stepback-from-rewards`): 2 of 19 rooms
+(LHDBKP9JATAT floors 12 and 14) diverged later in a chain, inside the fight after a room load. Two causes, both fixed:
+- **A write-back at a choice inside an action.** The replay pauses at a card choice made inside an action (a pick from
+  the hand) with that action suspended; the action executor doesn't count it as running, so a Back there wrote a copy
+  back under the suspended action, and the turn never ended (#910). No copy is written back there now: that Back loads
+  the room.
+- **The engine's state written on the fight's first copy** (§8.17's in-place path) left out state the checksum doesn't
+  cover: the checksum at the target was equal, but two actions on the game asked for no card choice (#692 → #695). A Back
+  inside a fight with no copy of the target now writes back the fight's first copy and lets the game replay the actions
+  to the target, fast (`ReplayController.FastForward`), as exact as a Back from a copy and without a room load
+  (1.3–3.6 s for 2–20 actions).
+- Also: the monster move table falls back to the `engine-moves.tsv` the mod ships wherever a load needs it
+  (`CombatLoader.MoveTable.Default`): the measurement jumps read only the working folder's copy, and a sweep without it
+  hung in all three Exoskeleton rooms (MANDIBLE is MANDIBLES_MOVE). And the in-memory copies rebuild the orb nodes after a
+  write-back (§8.22's `CombatLoadOrbNodes`); no test tape has a Defect, so that is checked only by the build.
+
+Checked on engine 8ea26722: the chains from the reward screen 19 of 19 clean (17 before), the in-fight chains 19 of 19,
+the reward-screen rooms 4 of 4, the three full tapes clean. Arrivals right after a choice inside an action can show a
+checksum different from the reference although the game replayed them (the measurement reads the state while that action
+is still finishing); playing on from them is clean.
+
+**Measured once idle (Playback 0.9.91).** The repo sweep found 22 step backs by the game's replay from a fight's first
+copy whose checksum differed from the reference, most of them not after a choice: the measurement read the state as soon
+as the replay reached the target, while the previous action's effects could still be resolving. It now waits until the
+game is idle. On both 19-room chains: 0 such differences in-fight (31 by that path), 1 from the rewards (ER0ZY92QYFGU
+#162: the replay paused inside Acrobatics, waiting for its discard pick, as the target is); 19 of 19 clean both ways.
+
+### 8.25 The sweeps in the repository, and a headless Back check (2026-12-07)
+
+The room sweeps of §8.9–8.20 now run from `tools/sweeps` (`sts2env.ps1 sweep ENV -Kind loader|stepback|back`), with a
+baseline per set; `tools/sweeps/README.md` has the sets and the numbers. A check can press Back:
+`--cairn-check-back=RECORD:COUNT[:auto]` steps back COUNT times at RECORD (the first one while the replay runs, with
+`:auto`), then replays to the tape's end with every check on; `back-cases.tsv` is the `backtest` hand plan as cases.
+
+On Playback 0.9.90 (engine 8ea26722, headless): the 89 rooms of §8.11, 85 clean to the room's end and all 87 jumps
+checksum-equal at the target; §8.20's six v0.114.0 rooms 6/6; its thirteen v0.111.0 rooms 8/13 (as before: two differ
+before the jump, at the engine's v0.111 room save, and five never jump, so Metronome, Demon Tongue, Kunai, Letter
+Opener and Whispering Earring are not tested by the loader there); step back 19/19 in both passes; the nine Back
+cases 9/9. Not covered: v0.113.1 (its tapes with these cases diverge in a fresh profile, §8.20).

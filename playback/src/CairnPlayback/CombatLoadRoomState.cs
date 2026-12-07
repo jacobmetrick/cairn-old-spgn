@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves.Runs;
 
 namespace CairnPlayback;
 
@@ -27,9 +28,9 @@ namespace CairnPlayback;
 /// <item>An encounter's "gold was stolen" flag (the Gremlin Merc fight's, set when the merc dies with stolen gold, read
 /// with an escape): set from the engine's state, a dead monster still holding Thievery gold.</item>
 /// <item>A Swipe thief's stolen card, out of the run deck while the thief holds it.</item>
+/// <item>The Hunt's card rewards: <c>TheHunt.OnPlay</c> adds one per Fatal kill (<c>CombatRoom.AddExtraReward</c>,
+/// a 3-card <c>CardReward</c> for the room). Written from the engine's <c>hunt_card_rewards</c> (§8.23).</item>
 /// </list>
-/// Not written: The Hunt's extra card rewards, which the room's extra rewards can't tell apart from an event fight's
-/// own.
 /// </summary>
 internal static class CombatLoadRoomState
 {
@@ -48,6 +49,7 @@ internal static class CombatLoadRoomState
         var room = RunManager.Instance.DebugOnlyGetState()?.CurrentRoom as CombatRoom;
         if (room == null) { gaps.Add("room-state:no-combat-room"); return; }
         HeistGold(load, player, room, gaps);
+        HuntCards(load, player, room, gaps);
         Escapes(load, state, cs, monsters, canonical, gaps);
         GoldStolen(state, room);
         Swipe(load, player, cs, monsters, gaps);
@@ -101,6 +103,72 @@ internal static class CombatLoadRoomState
         if (extra.Contains(player) && extra[player] is List<Reward> list)
             list.RemoveAll(r => r is GoldReward g && StolenBackField.GetValue(g) is true);
         if (gold > 0) room.AddExtraReward(player, new GoldReward(gold, player, wasGoldStolenBack: true));
+    }
+
+    /// <summary>
+    /// The Hunt's card rewards (§8.23). The room's extra rewards of the form <c>TheHunt.OnPlay</c> adds (a plain
+    /// <c>CardReward</c> made with <c>CardCreationOptions.ForRoom</c>, 3 cards) are brought to the engine's count:
+    /// missing ones are added at the end, as the kill adds them, and extra ones (a rewind past a kill the live fight
+    /// played) are taken from the end. No event fight's own extra rewards have this form: the events that start a fight
+    /// (<c>EventModel.EnterCombatWithoutExitingEvent</c>) add relic, potion and special-card rewards.
+    /// </summary>
+    private static void HuntCards(JsonObject load, Player player, CombatRoom room, List<string> gaps)
+    {
+        if (load["hunt_card_rewards"] is not JsonValue) return;
+        int want = I(load["hunt_card_rewards"]);
+        if (ExtraRewardsField?.GetValue(room) is not IDictionary extra) { gaps.Add("room-state:extra-rewards"); return; }
+        if (room.RoomType == RoomType.Event) { if (want > 0) gaps.Add("room-state:hunt-in-event-room"); return; }
+        var list = extra.Contains(player) ? extra[player] as List<Reward> : null;
+        // The form CardReward.ToSerializable gives The Hunt's reward, made from the options alone: a CardReward made
+        // only to compare would stay subscribed to the player's RelicObtained.
+        var options = CardCreationOptions.ForRoom(player, room.RoomType);
+        var form = new SerializableReward
+        {
+            RewardType = RewardType.Card, Source = options.Source, RarityOdds = options.RarityOdds, OptionCount = HuntCardCount,
+            CardPoolIds = options.CardPools.Select(p => p.Id).ToList(),
+        };
+        var (remove, add) = HuntPlan((list ?? new List<Reward>()).Select(r => IsHuntReward(r, form)).ToList(), want);
+        foreach (int i in remove.OrderByDescending(i => i))
+        {
+            Unsubscribe(list![i], player, gaps);
+            list.RemoveAt(i);
+        }
+        for (int k = 0; k < add; k++) room.AddExtraReward(player, new CardReward(options, HuntCardCount, player));
+    }
+
+    private const int HuntCardCount = 3;
+    private static readonly EventInfo? RelicObtainedEvent = typeof(Player).GetEvent("RelicObtained", Any);
+    private static readonly MethodInfo? OnRelicObtained = typeof(CardReward).GetMethod("OnRelicObtained", Any);
+
+    /// <summary>A card reward taken out of the room leaves the player's RelicObtained, as a claimed one does.</summary>
+    private static void Unsubscribe(Reward r, Player player, List<string> gaps)
+    {
+        if (RelicObtainedEvent?.EventHandlerType is not { } type || OnRelicObtained == null) { gaps.Add("room-state:hunt-unsubscribe"); return; }
+        RelicObtainedEvent.RemoveEventHandler(player, Delegate.CreateDelegate(type, r, OnRelicObtained));
+    }
+
+    private static bool IsHuntReward(Reward r, SerializableReward form)
+    {
+        if (r.GetType() != typeof(CardReward)) return false;
+        try { return SameCardReward(r.ToSerializable(), form); }
+        catch (NotImplementedException) { return false; } // set cards, a pool filter or flags: not The Hunt's
+    }
+
+    /// <summary>Two card rewards made from the same options: pools, source, rarity odds and number of cards.</summary>
+    internal static bool SameCardReward(SerializableReward a, SerializableReward b) =>
+        a.RewardType == RewardType.Card && b.RewardType == RewardType.Card && a.Source == b.Source &&
+        a.RarityOdds == b.RarityOdds && a.OptionCount == b.OptionCount &&
+        a.CardPoolIds.Select(p => p.ToString()).SequenceEqual(b.CardPoolIds.Select(p => p.ToString()));
+
+    /// <summary>
+    /// Which of the room's rewards to take out (indices of the last Hunt rewards) and how many Hunt rewards to add, for
+    /// the room to hold <paramref name="want"/> of them.
+    /// </summary>
+    internal static (List<int> Remove, int Add) HuntPlan(IReadOnlyList<bool> isHunt, int want)
+    {
+        var at = Enumerable.Range(0, isHunt.Count).Where(i => isHunt[i]).ToList();
+        want = Math.Max(0, want);
+        return at.Count <= want ? (new List<int>(), want - at.Count) : (at.Skip(want).ToList(), 0);
     }
 
     private static void Escapes(JsonObject load, JsonObject state, CombatState cs, IReadOnlyDictionary<int, Creature> monsters,

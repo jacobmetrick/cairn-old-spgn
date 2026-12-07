@@ -88,7 +88,11 @@ internal static class SyntheticTape
     public static SpgnTape Build(params Dictionary<object, object?>[] records) => Build(null, records);
 
     /// <param name="editHeader">Changes the vector's header before the tape is written.</param>
-    public static SpgnTape Build(Action<Dictionary<object, object?>>? editHeader, params Dictionary<object, object?>[] records)
+    public static SpgnTape Build(Action<Dictionary<object, object?>>? editHeader, params Dictionary<object, object?>[] records) =>
+        SpgnTape.Parse(Bytes(editHeader, records));
+
+    /// <summary>The file bytes of the tape <c>Build</c> returns, to write it to disk.</summary>
+    public static byte[] Bytes(Action<Dictionary<object, object?>>? editHeader, params Dictionary<object, object?>[] records)
     {
         var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Vectors", "cairn-console.spgn"));
         int headerLength = (int)BitConverter.ToUInt32(bytes, 6);
@@ -103,7 +107,7 @@ internal static class SyntheticTape
         output.AddRange(BitConverter.GetBytes((uint)body.Length));
         output.AddRange(body);
         output.AddRange(BitConverter.GetBytes(Crc32C.Compute(output.ToArray())));
-        return SpgnTape.Parse(output.ToArray());
+        return output.ToArray();
     }
 
     public static Dictionary<object, object?> Boundary(BoundaryType type, int floor, string? room = null)

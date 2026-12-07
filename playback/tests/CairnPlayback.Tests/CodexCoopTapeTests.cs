@@ -135,8 +135,10 @@ public class CodexCoopTapeTests
         Assert.Equal(choices.Select(c => Dump(c.Result)), jChoices.Select(c => Dump(c.Result)));
 
         // The host decides shared events (SharedEventOptionChosenMessage on a joiner's journal): never delivered.
-        var messages = TapeDecoder.DecodeMessages(tape);
-        var jMessages = TapeDecoder.DecodeMessages(translated);
+        // The tapes come from a newer game: an older build (v0.111) lacks some message types (MerchantEntryPurchasedMessage),
+        // and those are left out on both sides.
+        var messages = TapeDecoder.DecodeMessages(tape).Where(m => TapeDecoder.MessageType(m.Record) != null).ToList();
+        var jMessages = TapeDecoder.DecodeMessages(translated).Where(m => TapeDecoder.MessageType(m.Record) != null).ToList();
         Assert.All(jMessages, m => Assert.True(m.Ok, $"#{m.Record.Index} {m.Record.TypeName}: {m.Error}"));
         Assert.Equal(messages.Select(m => Dump(m.Message)), jMessages.Select(m => Dump(m.Message)));
     }

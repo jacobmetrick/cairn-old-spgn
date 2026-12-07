@@ -48,7 +48,11 @@ if ($GameTarget -eq $latestTarget) {
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src\CairnPlayback\bin\$binDir\net9.0\CairnPlayback.dll") -Destination $package
 # Seek by simulation: Spire Mentor's engine as a native library, one per OS, with its MIT license text. SimSeek.cs
 # loads the one for the running OS from the mod folder; the game itself loads only CairnPlayback.dll.
-$files = @('CairnPlayback.dll', 'CairnPlayback.json')
+$files = @('CairnPlayback.dll', 'CairnPlayback.json', 'LICENSE.txt', 'LICENSE-spire-mentor.txt')
+# The mod's MIT license, and Spire Mentor's: the DLL itself holds code from cairn-sim (CombatLoader.cs), so its
+# license ships with every package, with or without the engine library.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination (Join-Path $package 'LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'native\LICENSE-spire-mentor.txt') -Destination $package
 # The engine the libraries must come from: the lock's fork commit, or in the monorepo engine\ as it is now
 # (tools\engine-id.ps1).
 . (Join-Path $PSScriptRoot 'tools\engine-id.ps1')
@@ -74,13 +78,7 @@ foreach ($rid in $simLibs.Keys) {
         Write-Warning "No $lib ($how): on $rid this package seeks by fast-forwarding only."
     }
 }
-if ($shipped) {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'native\LICENSE-spire-mentor.txt') -Destination $package
-    $files += 'LICENSE-spire-mentor.txt'
-    Write-Host "Seek by simulation: $($shipped -join ', ')"
-} else {
-    Remove-Item -LiteralPath (Join-Path $package 'LICENSE-spire-mentor.txt') -ErrorAction SilentlyContinue
-}
+if ($shipped) { Write-Host "Seek by simulation: $($shipped -join ', ')" }
 $version = (Get-Content -LiteralPath (Join-Path $package 'CairnPlayback.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null

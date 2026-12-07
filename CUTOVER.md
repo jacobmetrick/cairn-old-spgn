@@ -40,6 +40,7 @@ or in `mentor-accuracy`. Every Phase B step below waits for the user's go-ahead,
    **Decided 2026-12-07: public**, as `jacobmetrick/cairn` (B2 uses `--public`).
 2. **Licence for `recorder/` and `playback/`.** They have no licence file today and none was added. A public repository
    without one is "all rights reserved"; say if you want one.
+   **Decided 2026-12-07: MIT** for both, with a root `LICENSE` listing every folder's licence; both packages ship it.
 3. **Playback's diverged main.** GitHub's `cairn-playback` main is at `5187a89` (0.9.92, combat loader card hook), which
    local main does not contain; local main has 12 commits GitHub lacks, three of them the same changes as GitHub's
    other three. `5187a89` is on `playback/claude/hunt-daily-note` and `playback/claude/busy-bhabha-559319`, so it is

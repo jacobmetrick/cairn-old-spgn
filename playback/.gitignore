@@ -20,3 +20,5 @@ native/osx-universal/
 content/CairnPlayback/LICENSE-spire-mentor.txt
 content/CairnPlayback/*.so
 content/CairnPlayback/*.dylib
+# Copied from LICENSE by build.ps1.
+content/CairnPlayback/LICENSE.txt

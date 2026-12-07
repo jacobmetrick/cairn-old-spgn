@@ -1,6 +1,8 @@
 cairn_sim (the native library next to CairnPlayback.dll) is Spire Mentor's simulation engine, built from
 https://github.com/jacobmetrick/spire-mentor (a fork of https://github.com/tfriedel/spire-mentor), crates
-sts2-core, sts2-content, sts2-wire and cairn-sim. Its license follows.
+sts2-core, sts2-content, sts2-wire and cairn-sim. CairnPlayback.dll also contains code taken from cairn-sim (the
+combat loader's relic properties), so this file ships with every package, with or without cairn_sim. Its license
+follows.
 
 Slay the Spire 2 is (c) Mega Crit. Neither Spire Mentor nor Cairn Playback is affiliated with or endorsed by
 Mega Crit.

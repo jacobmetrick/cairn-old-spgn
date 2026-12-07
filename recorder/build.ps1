@@ -61,6 +61,8 @@ if ($GameTarget -eq $latestTarget) {
     [IO.File]::WriteAllText((Join-Path $package 'CairnRecorder.json'), $json + "`n", (New-Object Text.UTF8Encoding $false))
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src\CairnRecorder\bin\$binDir\net9.0\CairnRecorder.dll") -Destination $package
+# The mod's MIT license travels with every package.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination (Join-Path $package 'LICENSE.txt')
 $version = (Get-Content -LiteralPath (Join-Path $package 'CairnRecorder.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
@@ -70,10 +72,10 @@ Compress-Archive -LiteralPath $package -DestinationPath $zip -Force
 if ($Install) {
     $destination = Join-Path $GamePath 'mods\CairnRecorder'
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
-    foreach ($file in 'CairnRecorder.dll', 'CairnRecorder.json') {
+    foreach ($file in 'CairnRecorder.dll', 'CairnRecorder.json', 'LICENSE.txt') {
         Copy-Item -LiteralPath (Join-Path $package $file) -Destination $destination
     }
-    foreach ($file in 'CairnRecorder.dll', 'CairnRecorder.json') {
+    foreach ($file in 'CairnRecorder.dll', 'CairnRecorder.json', 'LICENSE.txt') {
         $sourceHash = (Get-FileHash -LiteralPath (Join-Path $package $file)).Hash
         $installedHash = (Get-FileHash -LiteralPath (Join-Path $destination $file)).Hash
         if ($sourceHash -ne $installedHash) { throw "Installed file differs: $file" }

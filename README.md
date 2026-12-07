@@ -36,6 +36,9 @@ game in `sts2-envs\builds` beside this checkout (or `STS2_BUILDS`), never the St
 
 ## Licences
 
-By folder, unchanged from the old repositories: `spec/LICENSE` (CC BY 4.0 for the text, CC0 for schemas and vectors,
-MIT for tools) and `engine/LICENSE` (MIT, with `engine/NOTICE`). `recorder/` and `playback/` had no licence file in
-their repositories and have none here.
+By folder; [`LICENSE`](LICENSE) at the root lists them. `recorder/` and `playback/` are MIT (added 2026-12-07,
+covering their whole history), `spec/` keeps its licences (CC BY 4.0 for the text, CC0 for schemas and vectors, MIT
+for tools), and `engine/` keeps Spire Mentor's MIT licence and `NOTICE`. Each mod's Workshop package carries its
+`LICENSE`; Playback's also carries Spire Mentor's.
+
+Contributions are accepted under the licence of the folder they change.

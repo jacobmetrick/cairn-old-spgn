@@ -1,0 +1,21 @@
+This repository uses several licenses, by folder. Each folder's own LICENSE file has the full text.
+
+  recorder/   Cairn Recorder               MIT License, Copyright (c) 2026 Jacob Metrick       recorder/LICENSE
+  playback/   Cairn Playback               MIT License, Copyright (c) 2026 Jacob Metrick       playback/LICENSE
+                                           (with Spire Mentor code under its MIT License, see playback/LICENSE)
+  spec/       SPGN specification           CC BY 4.0 for the text and documentation,           spec/LICENSE
+                                           CC0 1.0 for schema/ and the test vectors,
+                                           MIT for tools/
+  engine/     Spire Mentor engine          MIT License, Copyright (c) 2025-2026 Thomas Friedel            engine/LICENSE, engine/NOTICE
+              (squashed subtree of the jacobmetrick/spire-mentor fork)
+  tools/, docs/, .github/, .githooks/ and the other files at the root
+              MIT License, Copyright (c) 2026 Jacob Metrick (the text is in recorder/LICENSE)
+
+The MIT licenses of recorder/ and playback/ cover their whole history in this repository, including the commits
+made before the files were added (2026-12-07).
+
+SPDX identifiers: MIT, CC-BY-4.0, CC0-1.0.
+
+Slay the Spire 2 is a trademark of Mega Crit. No game code, assets or decompiled source are in this repository;
+the mods are built against the user's own copy of the game. Spirebird and Spirebird Stats are the work of their
+author and are not covered by these licenses; this repository contains no Spirebird code.

@@ -31,8 +31,11 @@ internal sealed class ModStateReplay
 
     private readonly ModSaveWalker _walker = new(LookupModel);
     private readonly ModStatePrivacy _privacy = new(LocalFolders());
-    private SerializableRun? _sinceRoomEntry;
-    private readonly List<SerializableRun?> _roomEntrySaves = new();
+    // Each save as JSON, taken at its save point: a SerializableRun shares some lists with the live run (the map point
+    // history), so a later change (a reward taken after the fight-end save) would show in it if it were read later
+    // (D666EULNXUTP floor 17: the act's first room has no entry save, so the fight-end save is compared).
+    private string? _sinceRoomEntry;
+    private readonly List<string?> _roomEntrySaves = new();
     private TapeModState? _lastRecorded;
 
     // The tape's built-up mod state up to the record applied last (occasion 1 or 2, then each occasion 3).
@@ -116,7 +119,7 @@ internal sealed class ModStateReplay
     /// <summary>The game would save now (a replay runs with saving off): keep the run as it would have been saved.</summary>
     public void OnSave(AbstractRoom? preFinishedRoom)
     {
-        try { _sinceRoomEntry = RunManager.Instance.ToSave(preFinishedRoom); }
+        try { _sinceRoomEntry = JsonSerializationUtility.ToJson(RunManager.Instance.ToSave(preFinishedRoom)); }
         catch (Exception ex) { ModEntry.LogError($"Mod state: could not take the run's save: {ex.Message}"); }
     }
 
@@ -138,7 +141,7 @@ internal sealed class ModStateReplay
         var save = ordinal >= 0 && ordinal < _roomEntrySaves.Count ? _roomEntrySaves[ordinal] : null;
         if (save == null) { _notCompared++; return null; }
         List<SaveEntry> live;
-        try { live = Entries(JsonSerializationUtility.ToJson(save)); }
+        try { live = Entries(save); }
         catch (Exception ex) { _differing++; return $"mod state could not be read from the replay's run: {ex.Message}"; }
         uint? replayed = ModStateDigest.Compute(live), recorded = RecordedDigest(boundary);
         _compared++;

@@ -340,7 +340,10 @@ internal static class StepBack
         // the live game is behind the tape's count here, that ID is still to come, and it has come once the tape shows
         // a later recorded choice before the target. The loader moves the IDs by the tape's difference, so it is added.
         long pending = (long)countersFrom.NextChoiceIds.Values.DefaultIfEmpty(0u).Max() - sync.ChoiceIds.DefaultIfEmpty(0u).Max();
-        bool settledSince = pending > 0 && tape.Records.Any(r => r.Index > s && r.Index < loadAt && r is ChoiceRecord);
+        // The engine's states carry the game's next choice ID since engine 922057cd (load.next_choice_id), which the
+        // loader sets; this tape-based correction is for older states only.
+        bool settledSince = pending > 0 && to["load"]?["next_choice_id"] == null
+            && tape.Records.Any(r => r.Index > s && r.Index < loadAt && r is ChoiceRecord);
         var loaded = CombatLoader.Load(to, countersFrom, RunCounters.Before(tape, loadAt), _moves, null, from);
         if (settledSince) sync.FastForwardChoiceIds(sync.ChoiceIds.Select(x => (uint)(x + pending)).ToList());
         LoadGuard.Arm(rc, loadAt, _moves);

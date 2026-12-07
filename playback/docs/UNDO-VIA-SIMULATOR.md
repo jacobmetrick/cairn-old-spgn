@@ -1219,6 +1219,21 @@ session has no later save of its own, and starts there (`SimSeek.TryFightEndAsyn
   equal apart from what the engine's room-start saves already differ in (the room history's detail, the act's
   starting point in the visited points, `is_custom_game`, `events_seen`, the saved map) and a rounding of the potion
   odds.
+- Two more differences, harmless after a load (confirmed, code; diff of 0VSKKWZQY9D2 #433 and #602 and ER0ZY92QYFGU
+  #1221, 2026-12-06):
+  - **The shared relic grab bag's `ancient` and `event` lists** (for example RELIC.VERY_HOT_COCOA, RELIC.LOOMING_FRUIT,
+    RELIC.FRESNEL_LENS) are missing from the engine's save. The game fills them only because
+    `RelicGrabBag.Populate(IEnumerable<RelicModel>, Rng)`, which `RunManager` uses for the shared bag, doesn't drop the
+    Event and Ancient rarities as the player's `Populate(Player, Rng)` does. Nothing reads them: the shared bag is pulled
+    only in `TreasureRoomRelicSynchronizer.BeginRelicPicking`, with `RelicFactory.RollRarity` (Common, Uncommon or Rare),
+    and `GetAvailableDeque`'s fallback goes Shop → Common → Uncommon → Rare → none, never to Event or Ancient. Every other
+    use of the shared bag is `Remove` (a no-op on a list that isn't there) or the multiplayer sync. `Contains` and
+    `HasAvailableRelics` are called only on the player's bag, whose save has no such lists in either save. The
+    lists' contents don't feed any RNG, so later relic rolls are the same.
+  - **`props` with `CardsExhausted` 0 on a Joss Paper** (ER0ZY92QYFGU #1221, `players[0]/relics[1]`). The property is
+    `[SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]`, so the game leaves out 0. Loading it sets the
+    property to its default, and the setter's status check (`CardsExhausted == ExhaustAmount - 1`) gives Normal, as
+    a relic with no props has. The game's next save leaves it out again.
 - `stepback-g` (4 rooms, two step backs each, ending on a reward decision, then playing on to the next room): 4 of 4
   clean; every reward target started from the engine's fight-end save, the first step back of a session in 1.4–4.1 s
   (it fast-forwarded from the run's start before, 6–28 s).
@@ -1517,9 +1532,16 @@ engine's fight-end save already writes them).
   (`tests/combat_states.rs`, 0 in every row); Playback `HuntRewardsTests` (the match, adding, a rewind's removal).
 
 **Not checked in a game run.** No tape has a load past a Fatal kill of The Hunt. The two tapes with a kill (the played-runs
-survey, both v0.111.0): NMNC7U0MFERB floor 24 kills the fight's last enemy with it (#1394; the fight ends there, so no
-fight decision follows the kill), and 04_10_2026_1P floor 7 uses Big Game Hunter, which the engine doesn't play. The
-writer's adding and removing are checked by the unit tests and the game's code only.
+survey, both v0.111.0) both end the fight with the kill, so no fight decision follows it:
+- NMNC7U0MFERB floor 24: the kill finishes the fight's last enemy (#1394).
+- 04_10_2026_1P floor 7, a Big Game Hunter daily (confirmed, run, env `hunt-daily`): the engine plays the run, and a seek
+  by simulation to floor 7 replays clean. The Hunt played from #552 kills at #553 and ends the fight. The engine's count
+  is 1 only from #557 on, which are the reward screen's choices. A forward jump from #463 to #552 does not reach the
+  kill. That load isn't checksum-equal, and the replay diverges at #553. Every trial in the fight (#463 to the later
+  decisions) reports the gap `cost-fit-failed`: #465 to #489 are equal, and #491 to #552 are not. None of this is about
+  The Hunt, whose count is 0 at every decision of the fight. Not looked into (a follow-up).
+
+The writer's adding and removing are checked by the unit tests and the game's code only.
 
 **Checked (confirmed, run, with engine 8ea26722: on 0.9.86, and again on 0.9.88 with §8.22 under it, same results).**
 - `stepback` (19 rooms, flags `--cairn-measure-undo-room`, `--cairn-measure-stepback=15`, `-after=8`; own env

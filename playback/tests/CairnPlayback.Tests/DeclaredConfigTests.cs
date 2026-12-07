@@ -60,4 +60,23 @@ public class DeclaredConfigTests
         };
         Assert.Equal(new[] { "HextechRunes" }, TapeModState.ExcludedIn(left));
     }
+
+    [Fact]
+    public void SummaryCountsWhatIsInEffectAndWarnsAboutWhatIsNot()
+    {
+        var lines = new List<string>
+        {
+            "ActToggler2 config EnabledAct1: Exordium:100 applied for the replay (the player has ; put back when the replay stops)",
+            "ActToggler2 config EnabledAct2: , as recorded",
+            "ActsFromThePast config RebalancedMode: the mod's config has no such property; not applied",
+            "Watcher config user:w.json#/x: differs from the recording; not applied (Playback does not write the player's files, so the mod uses this game's value)",
+        };
+        string summary = DeclaredConfigReplay.Summary(lines, new[] { "ActToggler2", "ActsFromThePast" })!;
+        Assert.StartsWith("Mod config: 2 of 4 value(s) in effect for the replay (all BaseLib settings of ActToggler2, ActsFromThePast are on the tape); 1 differ", summary);
+        Assert.Contains("(ActToggler2)", summary);
+        Assert.Contains("Warning: 2 could not be applied (ActsFromThePast, Watcher)", summary);
+        Assert.Null(DeclaredConfigReplay.Summary(new List<string>(), Array.Empty<string>()));
+        Assert.Equal("Mod config: 1 of 1 value(s) in effect for the replay.",
+            DeclaredConfigReplay.Summary(new List<string> { "Downfall config PrismaticOption: All, as recorded" }, Array.Empty<string>()));
+    }
 }

@@ -193,7 +193,7 @@ internal sealed class ReplayController
             else if (modState.ConfigValues > 0)
             {
                 // Before the run starts: mods read their config when the run launches.
-                controller.Log.Line($"Mod config declared by the mods ({modState.ConfigValues} value(s)), applied in memory for the replay:");
+                controller.Log.Line($"Mod config on the tape ({modState.ConfigValues} value(s), declared or scanned), applied in memory for the replay:");
                 foreach (string line in modState.ApplyConfigBeforeRun()) controller.Log.Line(line);
             }
         }

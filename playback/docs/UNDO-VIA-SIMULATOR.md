@@ -1532,9 +1532,16 @@ engine's fight-end save already writes them).
   (`tests/combat_states.rs`, 0 in every row); Playback `HuntRewardsTests` (the match, adding, a rewind's removal).
 
 **Not checked in a game run.** No tape has a load past a Fatal kill of The Hunt. The two tapes with a kill (the played-runs
-survey, both v0.111.0): NMNC7U0MFERB floor 24 kills the fight's last enemy with it (#1394; the fight ends there, so no
-fight decision follows the kill), and 04_10_2026_1P floor 7 uses Big Game Hunter, which the engine doesn't play. The
-writer's adding and removing are checked by the unit tests and the game's code only.
+survey, both v0.111.0) both end the fight with the kill, so no fight decision follows it:
+- NMNC7U0MFERB floor 24: the kill finishes the fight's last enemy (#1394).
+- 04_10_2026_1P floor 7, a Big Game Hunter daily (confirmed, run, env `hunt-daily`): the engine plays the run, and a seek
+  by simulation to floor 7 replays clean. The Hunt played from #552 kills at #553 and ends the fight. The engine's count
+  is 1 only from #557 on, which are the reward screen's choices. A forward jump from #463 to #552 does not reach the
+  kill. That load isn't checksum-equal, and the replay diverges at #553. Every trial in the fight (#463 to the later
+  decisions) reports the gap `cost-fit-failed`: #465 to #489 are equal, and #491 to #552 are not. None of this is about
+  The Hunt, whose count is 0 at every decision of the fight. Not looked into (a follow-up).
+
+The writer's adding and removing are checked by the unit tests and the game's code only.
 
 **Checked (confirmed, run, with engine 8ea26722: on 0.9.86, and again on 0.9.88 with §8.22 under it, same results).**
 - `stepback` (19 rooms, flags `--cairn-measure-undo-room`, `--cairn-measure-stepback=15`, `-after=8`; own env

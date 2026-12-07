@@ -63,6 +63,9 @@ public static class TapeRows
             // Header key 105, the encounters the run's merged unlock state has not seen (core 4.5), as model ids
             // (ENCOUNTER.X): the game's boss discovery order puts an act's first unseen boss in its boss room.
             ["unseen_encounters"] = h.UnseenEncounters,
+            // Run params key 7 (E8), null when the tape does not say: the game applies the boss discovery order only in a
+            // standard, non-custom run, and from v0.113 the game mode alone does not say whether a run was custom.
+            ["custom_game"] = rp.CustomGame,
         };
     }
 

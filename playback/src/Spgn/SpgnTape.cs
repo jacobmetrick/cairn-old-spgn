@@ -358,6 +358,7 @@ public sealed class RunParams
         Modifiers = raw.Strings(4);
         Daily = raw.Bool(5) ?? false;
         PlayerCount = raw.Int(6) ?? 1;
+        CustomGame = ours ? raw.Bool(7) : null;
         ModifierProps = ours ? TapeModifierProps.ReadList(raw.List(8), Modifiers.Count) : Modifiers.Select(_ => (TapeModifierProps?)null).ToList();
         StartTime = ours && raw.Long(9) is long t && t > 0 ? t : null;
         Acts = ours && raw.List(10) != null ? raw.Strings(10) : null;
@@ -372,6 +373,11 @@ public sealed class RunParams
     public IReadOnlyList<string> Modifiers { get; }
     public bool Daily { get; }
     public int PlayerCount { get; }
+    /// <summary>
+    /// Cairn extension E8 (run params key 7): the game's <c>RunState.IsCustomGame</c> (v0.113 and later; on v0.111,
+    /// <c>GameMode == Custom</c>). Null when the tape does not say.
+    /// </summary>
+    public bool? CustomGame { get; }
     /// <summary>
     /// Cairn extension E10 (run params key 8): the saved settings of each modifier in <see cref="Modifiers"/>, same
     /// order and length; null where the modifier has none or the tape does not say.

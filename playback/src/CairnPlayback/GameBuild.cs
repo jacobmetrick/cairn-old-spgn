@@ -46,6 +46,35 @@ internal static class GameBuild
         }
     }
 
+    /// <summary>The platform the game runs on, Godot's <c>OS.GetName()</c> (for example "Windows", "Linux"), or null.</summary>
+    public static string? RunningPlatform
+    {
+        get
+        {
+            try { return Godot.OS.GetName(); }
+            catch { return null; }
+        }
+    }
+
+    /// <summary>
+    /// True when a tape recorded on game <paramref name="recorded"/> is from the running game's version
+    /// <paramref name="running"/>. The version alone decides: the platform and the build's main_assembly_hash
+    /// (spgn-spec E20) differ between the Windows and Linux builds of one release, and never make a tape another game's.
+    /// </summary>
+    public static bool SameGameVersion(string? recorded, string? running) =>
+        !string.IsNullOrEmpty(recorded) && string.Equals(recorded, running, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A game build for the log: the version, then the commit and the platform when known, as in
+    /// "v0.114.0 (a7b9a9c0, Linux)".
+    /// </summary>
+    public static string Describe(string? version, string? commit, string? platform)
+    {
+        var extra = new[] { commit, platform }.Where(s => !string.IsNullOrEmpty(s)).ToList();
+        string v = string.IsNullOrEmpty(version) ? "an unknown version" : version;
+        return extra.Count == 0 ? v : $"{v} ({string.Join(", ", extra)})";
+    }
+
     /// <summary>
     /// True when the running game is the build this mod was compiled for. An unknown version is refused too: patching
     /// a game whose methods differ fails partway or, worse, patches the wrong thing.

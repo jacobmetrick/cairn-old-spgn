@@ -12,6 +12,11 @@ public sealed class ReplaySource
     /// <summary>Game version as recorded, such as <c>v0.113.1</c>.</summary>
     public required string GameVersion { get; init; }
     public string? GitCommit { get; init; }
+    /// <summary>
+    /// The platform the run was recorded on (Cairn E20, header key 122), such as <c>Linux</c>; null when not recorded.
+    /// For the log only: the same <see cref="GameVersion"/> on another platform is the same game version.
+    /// </summary>
+    public string? Platform { get; init; }
     /// <summary>Character model IDs such as <c>CHARACTER.FOOL</c>.</summary>
     public required IReadOnlyList<string> Characters { get; init; }
     public required int Ascension { get; init; }
@@ -55,6 +60,7 @@ public sealed class ReplaySource
             Seed = h.Seed,
             GameVersion = h.GameVersion,
             GitCommit = h.GitCommit,
+            Platform = h.Platform,
             Characters = h.RunParams.Characters,
             Ascension = h.RunParams.Ascension,
             GameModeValue = h.RunParams.GameMode,

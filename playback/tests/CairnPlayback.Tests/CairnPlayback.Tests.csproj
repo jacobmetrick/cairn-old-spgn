@@ -4,8 +4,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- The game: Steam's default install folder, and the data folder of the game's build for this OS (the native
+         Linux build names it data_sts2_linuxbsd_x86_64). Pass -p:Sts2Path=... for another copy of the game, and
+         -p:Sts2DataFolder=... to build against another OS's build. -->
+    <Sts2Path Condition="'$(Sts2Path)' == '' And $([MSBuild]::IsOSPlatform('Linux'))">$(HOME)/.local/share/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
-    <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
+    <Sts2DataFolder Condition="'$(Sts2DataFolder)' == '' And $([MSBuild]::IsOSPlatform('Linux'))">data_sts2_linuxbsd_x86_64</Sts2DataFolder>
+    <Sts2DataFolder Condition="'$(Sts2DataFolder)' == ''">data_sts2_windows_x86_64</Sts2DataFolder>
+    <GameDataPath>$(Sts2Path)/$(Sts2DataFolder)</GameDataPath>
   </PropertyGroup>
   <!-- dotnet test -p:GameTarget=v0111 -p:Sts2Path=... tests the v0.111 build against that game's assemblies. -->
   <Import Project="../../GameVersions.props" />

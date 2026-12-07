@@ -11,8 +11,8 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
+| Producer version | `0.5.5` added E19; `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E19 from 0.9.83; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -53,6 +53,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E16 | key **9** | run params | the run's start time (the game's `start_time`, which names its run-history file) | ignores it; finds the run-history file by seed and other run params, which can be ambiguous |
 | E17 | keys **33**, **34** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
 | E18 | aux **`action_cancelled`** | Aux | an action the game gave an ID and cancelled before it ran | ignores it; a replayer's action IDs run low after the cancellation |
+| E19 | run params key **10**, session key **10** | header, preamble, Session | the run's act IDs in order | takes the acts from the run-history file or draws them again; a replay can get other acts |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -1108,6 +1109,41 @@ in its own session. A reader counting the action IDs a save does not hold counts
 
 **Without it.** A reader ignores the unknown aux type (core 9.2). Older Cairn tapes have no such record: on them an ID
 that no Action, `hook_action` or resume accounts for is a cancelled action's, but where it fell is not known.
+
+## E19. Run params key 10, session key 10: the run's acts
+
+**What.** Array of text: the run's act model IDs in act order (`RunState.Acts`, e.g. `["ACT.OVERGROWTH", "ACT.HIVE",
+"ACT.GLORY"]`), as the game holds them when recording starts. In header key 5 and preamble key 5 (run params key 10),
+and in each Session record (session key 10), read from the resumed run. Left out when the producer cannot read them.
+Cairn Recorder 0.5.5. **[source]**, **[tests]**; **not yet seen in a played run.**
+
+**Where the data comes from.** The lobby draws the acts once at embark (`ActModel.GetRandomList` with the
+`act_selection` RNG, every player's unlocks merged, and in single player the profile's discovered acts) and passes
+them to `RunState.CreateForNewRun`; a continued save restores them from the save's `acts` (`ActModel.FromSave`). Each
+act's rooms are then drawn from the run's seed, so the IDs alone fix the acts. The game changes the list later only
+through the dev console's `act` command (`RunState.SetActDebug`, recorded by E14) or a mod. **[decompile]** of v0.111.0
+and v0.114.0.
+
+**Why.** The act draw depends on more than the seed: the profile's discovered acts, every player's unlocks, and any mod
+that changes the draw or adds acts, with whatever settings it reads from its own config file. A mod's own config file
+is not declared in its manifest, so E13 part C does not record it. Before E19 a replayer could take the order only
+from the game's run-history file, which exists only for a finished run and only on the recording machine, or draw the
+acts again with its own profile, mods and settings. Seen on a played tape with two act-changing mods (`D666EULNXUTP`,
+v0.114.0, Cairn Recorder 0.5.4): it replayed with the recorded acts only because the replaying environment had the
+same mod settings.
+
+**Session key 10.** The same array, read from the resumed run's `RunState.Acts`. It equals run params key 10 unless the
+acts changed between the start and the resume. **[source]**
+
+**Cost.** About 15 bytes per act ID: some 50 bytes in the preamble, 50 in the header and 50 per Session record.
+
+**Reading.** A replayer SHOULD start the run with these acts, in this order, ahead of a run-history file and of drawing
+them again, and SHOULD report it when an ID names an act its game does not have (a mod missing or at another
+version). A session key 10 that differs from run params key 10 means the acts changed during the run.
+
+**Without it.** Ignored (unknown key, core 9.2). A reader takes the order from the run-history file (E16 finds it) or
+draws the acts again the way the game does at embark. That matches the recording only when the replaying profile, mods
+and mod settings draw the same acts.
 
 ---
 

@@ -1551,3 +1551,10 @@ Checked on engine 8ea26722: the chains from the reward screen 19 of 19 clean (17
 the reward-screen rooms 4 of 4, the three full tapes clean. Arrivals right after a choice inside an action can show a
 checksum different from the reference although the game replayed them (the measurement reads the state while that action
 is still finishing); playing on from them is clean.
+
+### 8.25 The sweeps in the repository, and a headless Back check (2026-12-07)
+
+The room sweeps of §8.9–8.20 now run from `tools/sweeps` (`sts2env.ps1 sweep ENV -Kind loader|stepback|back`), with a
+baseline per set; `tools/sweeps/README.md` has the sets and the numbers. A check can press Back:
+`--cairn-check-back=RECORD:COUNT[:auto]` steps back COUNT times at RECORD (the first one while the replay runs, with
+`:auto`), then replays to the tape's end with every check on; `back-cases.tsv` is the `backtest` hand plan as cases.

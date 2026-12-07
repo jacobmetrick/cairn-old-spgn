@@ -464,6 +464,12 @@ internal sealed class ReplayController
 
     public void Play() { TakeOverPending = false; Mode = PlaybackMode.Playing; Wake(); Changed?.Invoke(); }
 
+    /// <summary>A check paused by a Back during autoplay (<see cref="StepBack.CheckStartAutoplay"/>) fast-forwards on.</summary>
+    internal void ResumeCheck()
+    {
+        if (CheckMode && !_stopped && !Seeking) BeginSeek(int.MaxValue);
+    }
+
     /// <summary>Pauses; during a seek, ends it here at normal speed.</summary>
     public void Pause()
     {
@@ -809,6 +815,13 @@ internal sealed class ReplayController
                         if (_rewind != null) continue;
                     }
                 }
+                // --cairn-check-back: the check's run of step backs starts at this decision.
+                if (StepBack.CheckStart(this, step))
+                {
+                    await WaitUntilAsync(() => !Restarting, 60);
+                    if (_stopped) break;
+                    if (_rewind != null) continue;
+                }
                 if (!await GateAsync()) break;
                 if (_rewind != null) continue;
             }
@@ -875,6 +888,8 @@ internal sealed class ReplayController
                 HandOffToPlayer("a check's --cairn-check-takeover");
                 break;
             }
+            // --cairn-check-back=RECORD:COUNT:auto: Back pressed while the replay runs (it goes on meanwhile).
+            if (CheckMode) StepBack.CheckStartAutoplay(this);
         }
         if (!_stopped && HeldModChoice != null) await ModChoiceReplay.SettleAsync(this, null);
         if (!_stopped)

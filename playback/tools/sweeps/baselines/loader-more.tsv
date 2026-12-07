@@ -1,0 +1,8 @@
+# Playback 0.9.85 + this branch (sweep-loader, 2026-12-07): 4/6, with the guard. Still differing as in docs 8.20: 2Q8ER2S6B9XM f6 (Gremlin Merc), N5WQALPVD6BR f22 (at the Hopper kill).
+room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	detail
+2Q8ER2S6B9XM_floor19	2Q8ER2S6B9XM	617	621	640	1	jump, clean to room end	clean	207/651		0	99.68	
+2Q8ER2S6B9XM_floor6	2Q8ER2S6B9XM	99	103	129	1	jump equal, diverged later	2-divergences	44/651	147	3	10.03	record #147 (step 44) state checksum: after finished action execution PlayCardAction card: CARD.HOBBLING_SHOT  index: 9 targetid: 3 the game's state differs ...
+ERFLJ51GL2PP_floor19	ERFLJ51GL2PP	586	590	596	1	jump, clean to room end	clean	202/588		0	5.74	
+ERFLJ51GL2PP_floor9	ERFLJ51GL2PP	196	200	225	1	jump, clean to room end	clean	88/588		0	1.56	
+N5WQALPVD6BR_floor11	N5WQALPVD6BR	308	312	342	1	jump, clean to room end	clean	119/630		1	10.04	
+N5WQALPVD6BR_floor22	N5WQALPVD6BR	690	694	708	1	jump equal, diverged later	2-divergences	238/630	726	0	6.68	record #726 (step 238) state checksum: after finished action execution PlayCardAction card: CARD.TEMPEST  index: 10 targetid: the game's state differs from t...

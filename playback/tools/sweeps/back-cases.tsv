@@ -1,0 +1,14 @@
+# The Back hand plan (backtest env, Playback 0.9.79) as headless checks. One full-tape replay per case:
+# --cairn-check-back=BACK (RECORD:COUNT[:auto]) plus FLAGS, then on to the tape's end with every check on.
+# Pass: the result is clean and the line says all COUNT Backs landed. "-" in flags: none (Back replays in the game).
+# Records are the tape's own (spgn-info). Tapes: regression\tapes\sweeps\loader-rooms\full in sts2-envs.
+id	tape	back	flags	covers
+fight-copies	0VSKKWZQY9D2	304:3	--cairn-engine-states	1. Back inside a fight: floor 12, 8 decisions in, 3 Backs (in-memory copies)
+fight-game	0VSKKWZQY9D2	304:3	-	1. the same without engine states (the default Back: replayed in the game)
+into-rewards	LHDBKP9JATAT	179:3	--cairn-engine-states	2. from floor 5's first decision into floor 4's rewards (its card reward)
+ten-backs	ER0ZY92QYFGU	746:10	--cairn-engine-states	3. 10 Backs across a room: from floor 13's map vote over its rewards into its fight
+act-boundary	0VSKKWZQY9D2	1264:6	--cairn-engine-states	4. act boundary: from floor 35's first decision over the act 3 Ancient into the act 2 boss's rewards
+act-boundary-game	0VSKKWZQY9D2	1264:6	-	4. the same without engine states
+autoplay	LHDBKP9JATAT	121:1:auto	--cairn-engine-states	5. Back pressed while the replay runs (floor 4), as during autoplay
+card-choice	LHDBKP9JATAT	152:1	--cairn-engine-states	6. Back while the game waits on a hand choice inside an action (floor 4, the plan's step 43)
+run-start	LHDBKP9JATAT	7:1	--cairn-engine-states	7. Back at one of the first decisions (from the run's start)

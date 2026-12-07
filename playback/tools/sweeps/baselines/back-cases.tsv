@@ -1,0 +1,11 @@
+# Playback 0.9.85 + --cairn-check-back (sts2-envs sweep-back, 2026-12-06). card-choice fails: the in-memory copy of #151 is written back while the game waits inside that action (fix pending in the combat-loader session).
+case	tape	back	landed	result	steps	detail
+fight-copies	0VSKKWZQY9D2	3	3	clean	701/701	back 3/3 to #295, #293, #291
+fight-game	0VSKKWZQY9D2	3	3	clean	701/701	back 3/3 to #295, #293, #291
+into-rewards	LHDBKP9JATAT	3	3	clean	948/948	back 3/3 to #172, #170, #169
+ten-backs	ER0ZY92QYFGU	10	10	clean	1354/1354	back 10/10 to #744, #743, #740, #739, #730, #728, #719, #717, #715, #713
+act-boundary	0VSKKWZQY9D2	6	6	clean	701/701	back 6/6 to #1256, #1255, #1251, #1247, #1246, #1245
+act-boundary-game	0VSKKWZQY9D2	6	6	clean	701/701	back 6/6 to #1256, #1255, #1251, #1247, #1246, #1245
+autoplay	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 (the first during autoplay) to #123
+card-choice	LHDBKP9JATAT	1	1	1-divergences	44/948	back 1/1 to #151; record #155 (step 44) NetPlayCardAction: combat never returned to the player's turn
+run-start	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 to #6

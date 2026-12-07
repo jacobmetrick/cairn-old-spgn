@@ -1,0 +1,80 @@
+# Sweeps: the combat loader, step back and Back, headless
+
+Repeatable versions of the measurements in `docs/UNDO-VIA-SIMULATOR.md` §8, which were run by scratchpad scripts
+(`stage.ps1`, `roomsum.py`, `loadsum.py`, `contdiff.py`, `loaddiff.py`, `gaps.py`) until 2026-12-07.
+
+| File | What it is |
+|---|---|
+| `Invoke-Sweep.ps1` | The runner: puts a set's inputs in an sts2-envs environment, launches the headless, muted check through `sts2env.ps1 check` with the sweep's switches, then summarizes |
+| `summarize.py` | The summarizer: one row per room (or case), totals, and the comparison with a baseline (exit code 1 if a row got worse) |
+| `back-cases.tsv` | The Back hand plan (the `backtest` env of Playback 0.9.79) as `--cairn-check-back` cases |
+| `baselines\SET.tsv` | One row per room (per room and pass for step back, per case for Back): the result to compare against |
+
+## Running
+
+From sts2-envs, in an environment of its own (the sweep replaces its tapes folder), made with the Playback build to
+test:
+
+```powershell
+.\sts2env.ps1 new sweep-loader -Lean -ModsFrom C:\path\to\mods-with-CairnPlayback
+.\sts2env.ps1 sweep sweep-loader -Kind loader          # 89 rooms, ~10 min
+.\sts2env.ps1 sweep sweep-loader -Kind stepback        # 19 rooms, two passes, ~15 min
+.\sts2env.ps1 sweep sweep-loader -Kind back            # 9 cases, one whole tape each
+.\sts2env.ps1 sweep sweep-loader -Kind loader -Set loader-more
+.\sts2env.ps1 sweep sweep-v0111 -Kind loader -Set loader-v0111   # a v0.111.0 env with Playback built for v0111
+```
+
+`-Playback DIR` runs the sweep scripts of another checkout (a worktree). Results go to
+`envs\NAME\results\sweep\SET-TIME\` (`rows.tsv`, `summary.txt`, the check's own files). After a change that is meant
+to move the numbers, copy the new `rows.tsv` over the baseline (keep the `#` line saying where it came from).
+
+A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -PlaybackArgs --cairn-engine-states`.
+
+## Kinds and sets
+
+- **loader** (`--cairn-measure-undo-load-jump=mid -notrials -guard`, stopping at the next room): each room's fight
+  jumps by an engine load to its middle decision, with the load guard, and plays on. A row says whether it jumped,
+  whether the state was checksum-equal at the target, and whether the room played clean to its end.
+  - `loader-rooms`: every fight room of 0VSKKWZQY9D2, ER0ZY92QYFGU, LHDBKP9JATAT (89; v0.114.0).
+  - `loader-more`: §8.20's v0.114.0 rooms: Thieving Hopper steal then kill (2Q8ER2S6B9XM f19, ERFLJ51GL2PP f19,
+    N5WQALPVD6BR f22), Fat Gremlin escape (ERFLJ51GL2PP f9) and kill (N5WQALPVD6BR f11), Gremlin Merc (2Q8ER2S6B9XM f6).
+  - `loader-v0111`: §8.20's v0.111.0 rooms: The Hunt kill (NMNC7U0MFERB f24), Hopper flee (LB8XDS1UKDKM f20), Kunai /
+    Letter Opener / Charge (ST60VAQ1W5RV f8, f11, f45), Shuriken (14_10_2026_1P f11), Metronome (26_10_2026_1P f38),
+    Demon Tongue (96Q473680MAC f42), Whispering Earring (YFP3NGN47W5D f34), selects the game settles: Charge
+    (5BQ4H4HN08VR f28), Armaments (P8XD0G5B7FMD f31), Photon Cut (Q2KTXBGM3L8N f43), Seeker Strike (ZY3Z4DM04F41 f17).
+- **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
+  from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
+  checksum-equal to the reference, and whether the room played clean to its end.
+- **back** (`back-cases.tsv`, on `loader-rooms\full`): each case replays a whole tape, steps back at a record, and plays
+  on to the tape's end. Pass: clean, with every Back landed.
+
+## Numbers (2026-12-07, Playback 0.9.85 + `--cairn-check-back`, engine 8edd05e8)
+
+| Set | Result | Against the last hand-run numbers |
+|---|---|---|
+| loader-rooms | 82/89 clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 41 guard writes | 0.9.72's 77/89 (84 equal): 9 rooms better (history and power data written since). 3 worse: the Exoskeleton rooms (0VSKKWZQY9D2 f23, ER0ZY92QYFGU f20, f27) hang after the jump, `move-unknown:EXOSKELETON/MANDIBLE`; clean on 0.9.72 |
+| stepback-rooms | in-fight 19/19 (255 Backs, 186 from copies, none differing from the reference); rewards 17/19 | the same as §8.18 |
+| loader-more | 4/6 | §8.20 (without the guard): 3/6; N5WQALPVD6BR f11 now clean with the guard |
+| loader-v0111 | 8/13 | `o111-mid`: 8/13 |
+| back-cases | 8/9 | `card-choice` fails: the copy of #151 is written back while the game waits inside that action, then the turn never ends |
+
+What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon
+Cut and Seeker Strike jump equal and differ later. The Hopper flee (LB8XDS1UKDKM f20) and Charge at ST60VAQ1W5RV f45
+differ right after the room's start, before the jump: the engine's room save on v0.111.0, not the loader. Metronome,
+Demon Tongue, Kunai, Letter Opener and Whispering Earring's rooms never jump, so the loader isn't tested there and their
+rows only guard the room's replay (Kunai and Letter Opener: no fight decision in that room, §8.20; Demon Tongue: a
+difference at an event before the fight; Metronome and Whispering Earring: not looked into). Those cases need a
+start file at a room with a fight, or a v0.114.0 tape (played run 8).
+
+Not covered: v0.113.1. Its only tapes with these cases (Headbutt, Conductor's Baton, Whispering Earring) were
+re-recorded in another environment's profile and diverge at their first fight's end in a fresh profile (§8.20), so a
+loader sweep on them would measure the tapes, not the loader.
+
+## Inputs
+
+In sts2-envs, `regression\tapes\sweeps\SET\` (git-ignored copies, never the originals): the start files
+(`*.cairnstart.json`, room saves the engine made with `cairn-sim seek --all`, kept for rooms with a fight), `full\` with
+their tapes, and `undo-load-ref.tsv` (tape, record, the game's state checksum before that combat decision in a normal
+replay, from the combat dumps of §8.8), which the loader and step back compare against. They were copied from the
+environments of §8: `guard-fwd` (loader-rooms), `stepback` (stepback-rooms), `sw-mid` (loader-more), `o111-mid`
+(loader-v0111).

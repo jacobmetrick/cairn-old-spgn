@@ -50,7 +50,7 @@ if (rulesPath != null)
     }
 }
 
-if (pairs) return RoundTrip.Run(files[0], files[1], rules, outDir ?? files[1], title, max);
+if (pairs) return RoundTrip.Run(files[0], files[1], rules, rulesPath, outDir ?? files[1], title, max);
 
 SpgnTape left, right;
 try

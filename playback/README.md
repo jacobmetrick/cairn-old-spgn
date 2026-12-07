@@ -273,6 +273,10 @@ powershell -ExecutionPolicy Bypass -File tools\check-all-targets.ps1   # about 2
 dotnet run --project tools/spgn-info -- <tape.spgn> --summary --records
 dotnet run --project tools/spgn-info -- <journal.jsonl> --records   # a Spire Codex journal as a replay script
 ```
+On Linux the projects build against the native Linux game (`data_sts2_linuxbsd_x86_64`), by default in Steam's
+folder `~/.local/share/Steam/steamapps/common/Slay the Spire 2`; pass `-p:Sts2Path=...` for another copy, and
+`-p:Sts2DataFolder=data_sts2_windows_x86_64` to build against a Windows copy of the game instead.
+
 Tests read tapes from `tapes/` at the repository root (git-ignored). Copy tapes there; never point tests at
 Spirebird's outbox. Tests whose tape is missing are skipped. `RunEndDeckCrcMatchesRunHistory` also needs the
 matching run-history file copied as `tapes/<SEED>.run`. The Spire Codex tests need both recordings of a run: the

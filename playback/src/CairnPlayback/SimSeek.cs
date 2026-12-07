@@ -118,7 +118,8 @@ internal static class SimSeek
         var h = tape.Header;
         if (h.Multiplayer || h.RunParams.PlayerCount > 1) return (null, "co-op tapes are not simulated");
         string? running = GameBuild.RunningVersion;
-        if (!string.Equals(h.GameVersion, running, StringComparison.OrdinalIgnoreCase))
+        // The version alone: a tape from the same version on another platform (spgn-spec E20) is simulated as usual.
+        if (!GameBuild.SameGameVersion(h.GameVersion, running))
             return (null, $"the tape is from game {h.GameVersion}, this game is {running ?? "unknown"}");
         if (tape.NetIds == null) return (null, "the tape has no net-ID table, so its actions can't be decoded");
         // The profile's first run (STS2's tutorial run) has fixed rooms, card rewards and a forced first relic, all keyed

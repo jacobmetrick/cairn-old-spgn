@@ -184,6 +184,9 @@ public sealed class TapeHeader
         UnseenEncounters = raw.Strings(105);
         FirstRunProfile = raw.Bool(106) ?? false;
         PlayerUnlocks = ours ? TapePlayerUnlocks.ReadMap(raw.Map(120)) : new Dictionary<ulong, TapePlayerUnlocks>();
+        var build = ours ? raw.Map(122) : null;
+        Platform = build?.String(1);
+        MainAssemblyHash = build?.Int(2);
     }
 
     public CborMap Raw { get; }
@@ -218,6 +221,17 @@ public sealed class TapeHeader
     public long? ResumeAnchor { get; }
     public uint ModelIdHash { get; }
     public string GitCommit { get; }
+    /// <summary>
+    /// Cairn extension E20 (header key 122, key 1): the platform the game ran on, Godot's <c>OS.GetName()</c> (e.g.
+    /// <c>Windows</c>, <c>Linux</c>). Null on tapes without it. For information only: tapes with the same
+    /// <see cref="GameVersion"/> are from the same game version on any platform.
+    /// </summary>
+    public string? Platform { get; }
+    /// <summary>
+    /// Cairn extension E20 (header key 122, key 2): the build's <c>main_assembly_hash</c> from <c>release_info.json</c>.
+    /// It differs between the platforms' builds of one release, so it is never compared. Null on tapes without it.
+    /// </summary>
+    public int? MainAssemblyHash { get; }
     /// <summary>
     /// Key 104: epochs not in the run's merged unlock state (core 4.5). In single player that is the player's own
     /// state; in co-op the union of every player's. Present only when non-empty.

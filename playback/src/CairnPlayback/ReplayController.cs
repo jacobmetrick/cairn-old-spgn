@@ -2016,7 +2016,7 @@ internal sealed class ReplayLog
         string dir = Path.Combine(Path.GetDirectoryName(tapePath)!, "..", "logs");
         Directory.CreateDirectory(dir);
         _path = Path.GetFullPath(Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(tapePath)}_{DateTime.Now:yyyyMMdd-HHmmss}.log"));
-        Line($"{(source.Format == "codex" ? "Spire Codex journal" : "Tape")} {Path.GetFileName(tapePath)}: seed {source.Seed}, recorded on {source.GameVersion} ({source.GitCommit}), result {source.Result}");
+        Line($"{(source.Format == "codex" ? "Spire Codex journal" : "Tape")} {Path.GetFileName(tapePath)}: seed {source.Seed}, recorded on {GameBuild.Describe(source.GameVersion, source.GitCommit, source.Platform)}, result {source.Result}");
         if (source.Format == "codex" && source.Multiplayer)
             Line("Co-op Spire Codex journal translated into a tape: the game's action stream and the teammates' messages drive every player. Players get net IDs 1 and 1000 on, as in a --fastmp test lobby.");
         else if (source.Format == "codex")
@@ -2027,7 +2027,7 @@ internal sealed class ReplayLog
 
     public void Header(RunPlan plan, List<DecodedAction> actions, List<DecodedChoice> choices)
     {
-        Line($"Replaying on {MegaCrit.Sts2.Core.Debug.ReleaseInfoManager.Instance?.ReleaseInfo?.Version ?? "this build"}: {plan.Character.Id}, A{plan.Ascension}, {plan.GameMode}{(plan.IsCustom ? " custom" : "")}, modifiers [{string.Join(", ", plan.Modifiers.Select(m => m.Id))}]");
+        Line($"Replaying on {(GameBuild.RunningVersion is { } running ? GameBuild.Describe(running, null, GameBuild.RunningPlatform) : "this build")}: {plan.Character.Id}, A{plan.Ascension}, {plan.GameMode}{(plan.IsCustom ? " custom" : "")}, modifiers [{string.Join(", ", plan.Modifiers.Select(m => m.Id))}]");
         foreach (string note in plan.Notes) Line("Note: " + note);
         int badActions = actions.Count(a => !a.Ok), badChoices = choices.Count(c => !c.Ok);
         Line($"Decoded {actions.Count - badActions}/{actions.Count} actions and {choices.Count - badChoices}/{choices.Count} choices with this build's serializers.");

@@ -162,7 +162,7 @@ as teammate ShopBuy records already were; a replayer that drives one player must
 
 ## Header
 
-Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.3.0"`. The 0.2.2 package still wrote `"0.2.1"` here.
+Keys 1–7, 9, 100–103 always; 104–106 when present; **extension: key 120** = each player's own unlocks, copied from preamble key 20 (below). **Extension: key 121** = the tape a branched tape was copied from, from preamble key 21 ("Replays and branched tapes", below). **Extension (0.5.8): key 122** = the platform and the build's `main_assembly_hash`, copied from preamble key 36 (below; spgn-spec E20). Key 6 (and preamble key 6) is `["cairn-recorder", <version>]`, for example `"0.3.0"`. The 0.2.2 package still wrote `"0.2.1"` here.
 Tapes written before the rename (up to commit c617d78, including the three co-op test tapes) say `["spgn-recorder", "0.1.0"]`;
 both names mean this recorder. Spirebird writes `["spirebird-recorder", <version>]`. The numbers this recorder adds
 (record kind 13, result 3, integrity 9.8, the owner keys, boundary key 12, action and aux keys, per-player unlocks) are its own
@@ -242,6 +242,14 @@ Before this a replayer had only the run-history file, which exists only for a fi
 v0.111.0 and v0.114.0 game code (`ActModel.GetRandomList`, `RunState.CreateForNewRun`, `ActModel.FromSave`). Cost:
 about 15 bytes per act, some 50 bytes each in the preamble, the header and each Session record. Tested (`ActsTests`);
 **not yet checked in a played run.**
+
+**Extension (0.5.8):** preamble key 36 = {1 = the platform, Godot's `OS.GetName()` (`"Windows"`, `"Linux"`, ...),
+2 = `main_assembly_hash` from the game's `release_info.json`} (spgn-spec E20); either is left out when it cannot be
+read, and the key when neither can. The header copies it to **key 122**. **Why:** the Windows and native Linux builds
+of one release have the same version (key 2) and commit (key 101) but a different `main_assembly_hash` (v0.114.0:
+-1918903744 on Windows, -18123171 on Linux), so the game version a tape is from stays key 2 alone, and this records
+which platform's build made the tape in case a platform difference is ever found. Nothing compares it. Cost: about
+20 bytes in the preamble and 20 in the header. Tested (`GameBuildTests`); **not yet checked in a played run.**
 
 ## Decision timing (extension, spgn-spec E12)
 

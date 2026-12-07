@@ -75,6 +75,9 @@ public static class TapeBuilder
         if (p.BranchedFrom != null) map.Add(121, p.BranchedFrom.ToCbor());
         // Key 132, an extension (E14): console use, written by recorders that write preamble key 32 or saw a command.
         if (f.Console != null) map.Add(132, f.Console.ToCbor());
+        // Key 122, an extension (E20): the platform and the build's main_assembly_hash (preamble key 36). For
+        // information only: the same game version (key 2) on another platform has another hash.
+        if (p.Build != null) map.Add(122, p.Build.ToCbor());
         // No copies of preamble keys 30 and 31 (spgn-spec E13): header key 3 already lists the mods, and 0.4.1 and
         // earlier wrote copies as keys 130 and 131 that no reader used.
         return map;

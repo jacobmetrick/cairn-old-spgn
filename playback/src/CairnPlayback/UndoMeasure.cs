@@ -230,6 +230,8 @@ internal sealed class Memento
     public long EstimatedBytes { get; private set; }
     public uint Checksum { get; private init; }
     public int Record { get; set; }
+    /// <summary>Taken on a fight's reward screen (<see cref="FightCopies"/>), not in the fight.</summary>
+    public bool OnRewards { get; set; }
 
     private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
     private static readonly Dictionary<Type, bool> SkipCache = new();

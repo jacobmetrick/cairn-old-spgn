@@ -1258,3 +1258,62 @@ Checked: `stepback` 19 of 19 clean (255 step backs; 143 from copies or in place,
 Answered: rejected potion claims (a full belt) are on the tape as separate claims because the player clicked them; the
 replay replays them as recorded, and a Back stops at each. Next: in-memory copies on the reward screen (and later events
 and shops), with the screen's buttons rebuilt from the restored reward set, so a Back there needs no load.
+
+### 8.18 In-memory copies on a fight's reward screen (2026-12-06, Playback 0.9.82)
+
+A Back on a won fight's reward screen loaded the fight's end save (§8.16) and fast-forwarded: 1.8–2.4 s, against
+about 40 ms for a Back inside the fight (§8.14). The reward screen now keeps copies too.
+
+**Copies.** Before each decision after a fight's end in the same room (a reward taken, a card reward's pick, a potion
+discarded, the decision that leaves the room), with the game idle at the replay's gate, the run is copied as in the
+fight (`Memento`). They go in the same per-room store as the fight's copies (`FightCopies`, cleared on room entry, at most
+80), so one room has copies from its first fight decision to its last reward. Idle there means: no game action running,
+the reward screen on top of the overlays, and no reward button disabled (a button is disabled while its reward is being
+taken). The screen comes up after the fight's victory animation, which the replay doesn't wait for, so a reward decision
+waits up to 5 s for it; the decision that leaves the room waits only when a reward screen exists (a fight without rewards
+has none).
+
+**What the copy must hold.** The rewards set is reachable from the copy's roots while it is open (the
+`RewardsSetSynchronizer` keeps it on its per-player stack), but once every reward is taken the synchronizer drops it and
+only the screen holds it; the copy adds the screen's set as a root. A set's completion source (`TaskCompletionSource`) is
+not copied (§8.2 skips them): after a write-back past the last reward, the set is back on the stack with a completed
+source, and taking that reward again would complete it twice, which throws. Such sources are replaced by new ones;
+nothing awaits the old one (`CombatRoom.OfferRoomEndRewards` starts each offer with `TaskHelper.RunSafely`).
+
+**The screen.** `NRewardsScreen` builds its buttons once, in `_Ready`, from its set, and removes a button when its reward
+is taken. After a write-back, on the same screen node (the room's flow and the replay hold it), the buttons are removed
+and made again from the set as `_Ready` does: one `NRewardButton` (or `NLinkedRewardSet`) per reward not yet taken
+(`SuccessfullySelected` false), connected to the screen's `RewardCollectedFrom` / `RewardSkippedFrom`. A screen that had
+completed (every reward taken: window faded, backstop hidden, the proceed button set to Proceed, `IsComplete`) is opened
+again. A card reward's pick screen open over it is answered with a skip and closed first (at the gate it isn't open: the
+replay opens it when it performs the pick). The top bar follows the player's events, which a write-back doesn't raise:
+gold, health, the deck's count, the potion belt (per slot) and the relic bar are set from the player.
+
+**Back from the rewards into the fight** stays a room load (the fight's end save or the room's entry save, then the
+engine's state for the target, §8.11): the fight is over, and a copy from before its last action can't make it run
+again. The fight's turn loop (`CombatManager.StartCombatInternal`, an async loop awaiting each turn's end signal) has
+returned; the combat end has run its hooks, the fight's history was cleared, the room marked pre-finished and saved, the
+combat UI animated out and the creatures' nodes removed. A write-back would put the model in the fight with nothing
+driving its turns; restarting the loop at a player turn would mean copying the game's private turn loop, and the combat
+UI, the hand and the creature nodes would all have to be made again. The room load for that one Back takes 1.8–6.6 s
+(below); every Back after it inside the fight is from copies or in place again (§8.17).
+
+**Checked** (Back chain started at the room's last decision on the reward screen, `--cairn-measure-stepback-from-rewards`,
+then playing on to the next room):
+- `stepback-g` rooms (4, 5 Backs each, windowed with `--cairn-measure-stepback-shot`): every reward-screen Back from a
+  copy, checksum-equal to the copy; the screens rebuilt as the game shows them (gold, potion, stolen-back gold and card
+  rewards, the belt and gold counter following); all 4 play on clean to the next room.
+- `stepback` (19 rooms, 8 Backs each from the rewards): 58 reward-screen Backs, all checksum-equal to their copies;
+  with the earlier reward-screen Backs (`stepback-g`) 68 in all, p50 23 ms, p90 67 ms, max 142 ms (a room load: p50
+  2.5 s). 17 of 19 play on clean. The 2 others (LHDBKP9JATAT floors 12 and 14) diverge later in the chain, inside the
+  fight after the room load: a Back to a choice made inside an action, then one to the action before it, written in
+  place from the engine's state (§8.17), which leaves out combat history entries; the game then doesn't ask for the
+  choice, or the turn never ends. The load cleared every copy (a new replay), so the reward copies play no part; a
+  follow-up for the in-place engine path.
+- `stepback` with the earlier flags (in-fight start, 15 Backs after 8 decisions): 19 of 19 clean, the same 255 Backs as
+  in §8.17, 186 now from copies (143 before; the 43 more are reward-screen copies), all checksum-equal.
+- The three full tapes with copies on in every room and two reward-screen Backs at the first: 3 of 3 clean; and plainly
+  (copies off): 3 of 3 clean.
+
+Not covered: a reward screen that isn't a combat room's (a rest site's or a shop's rewards, an event's), events and shops
+themselves; a Back there still loads the room.

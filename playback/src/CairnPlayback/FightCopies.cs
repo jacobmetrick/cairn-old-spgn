@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Reflection;
+using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace CairnPlayback;
@@ -52,6 +54,73 @@ internal static class FightCopies
     }
 
     public static bool Has(int record) => Copies.Any(c => c.Record == record);
+
+    /// <summary>A copy taken on the reward screen before <paramref name="record"/>.</summary>
+    public static bool HasOnRewards(int record) => Copies.Any(c => c.Record == record && c.OnRewards);
+
+    /// <summary>
+    /// Before a decision on a won fight's reward screen (a reward taken, a card reward's pick, a potion discarded, the
+    /// room left), with the game idle at the replay's gate: a copy of the run, its rewards set included (once every
+    /// reward is taken, the set is held only by the screen). Kept with the fight's copies until the room is left
+    /// (docs/UNDO-VIA-SIMULATOR.md §8.18).
+    /// </summary>
+    public static async Task CaptureOnRewardsAsync(ReplayController rc, int record, bool rewardDecision)
+    {
+        if (!On(rc) || Has(record) || CombatManager.Instance.IsInProgress
+            || RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is not MegaCrit.Sts2.Core.Rooms.CombatRoom) return;
+        NRewardsScreen? screen = null;
+        // The screen comes up after the fight's victory animation, which the replay doesn't wait for. A decision that
+        // isn't a reward's (leaving the room) waits only for a screen that is there: a fight without rewards has none.
+        bool there = rewardDecision || UiDriver.FindAll<NRewardsScreen>(MegaCrit.Sts2.Core.Nodes.NRun.Instance).Count > 0;
+        if (!there || !await rc.WaitUntilAsync(() => (screen = RewardScreen.Current()) != null && RewardScreen.Idle(screen), 5) || screen == null) return;
+        try
+        {
+            var roots = Memento.Roots().Append(RewardScreen.SetOf(screen)).ToArray();
+            var copy = Memento.Capture(roots, UndoMeasure.Checksum());
+            copy.Record = record;
+            copy.OnRewards = true;
+            Copies.Add(copy);
+            if (Copies.Count > Max) Copies.RemoveAt(0);
+        }
+        catch (Exception ex) { ModEntry.LogError($"In-room undo: could not copy the run on the reward screen at record #{record}: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// Writes back the reward-screen copy taken before <paramref name="record"/> and makes the reward screen and the top
+    /// bar follow it. Returns a line for the log, or null when there is no copy or no reward screen.
+    /// </summary>
+    public static async Task<string?> RestoreOnRewardsAsync(ReplayController rc, int record)
+    {
+        int at = Copies.FindIndex(c => c.Record == record && c.OnRewards);
+        if (at < 0 || RewardScreenOf() is not { } screen) return null;
+        var copy = Copies[at];
+        long t0 = Stopwatch.GetTimestamp();
+        if (!await RewardScreen.CloseOverAsync(rc, screen)) return null;
+        int errors = 0, writes = 0;
+        bool exact = false;
+        while (writes < 4 && !exact)
+        {
+            errors += copy.Restore();
+            writes++;
+            for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
+            exact = UndoMeasure.Checksum() == copy.Checksum;
+        }
+        int renewed = RewardScreen.RenewCompletions();
+        double restoreMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        Copies.RemoveRange(at + 1, Copies.Count - at - 1);
+        long t1 = Stopwatch.GetTimestamp();
+        var fails = RewardScreen.Rebuild(screen);
+        fails.AddRange(RewardScreen.RefreshTopBar());
+        double screenMs = (Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency;
+        return $"in-memory copy of record #{record} (reward screen) written back in {restoreMs:F1} ms ({writes} write(s), {errors} field errors, checksum {(exact ? "equal to the copy's" : "DIFFERS from the copy's")}"
+            + (renewed > 0 ? $", {renewed} rewards set(s) opened again" : "") + $"), screen in {screenMs:F0} ms"
+            + (fails.Count > 0 ? $" (screen: {string.Join(", ", fails)})" : "");
+    }
+
+    /// <summary>The current combat room's reward screen, also under a card reward's pick screen.</summary>
+    private static NRewardsScreen? RewardScreenOf() =>
+        RewardScreen.Current() ?? (CombatManager.Instance.IsInProgress ? null
+            : UiDriver.FindAll<NRewardsScreen>(MegaCrit.Sts2.Core.Nodes.NRun.Instance).FirstOrDefault(s => GodotObject.IsInstanceValid(s) && s.IsInsideTree()));
 
     /// <summary>The record of the fight's earliest copy, or null.</summary>
     public static int? Earliest => Copies.Count > 0 ? Copies[0].Record : null;

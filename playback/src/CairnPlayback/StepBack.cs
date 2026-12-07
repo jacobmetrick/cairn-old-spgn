@@ -99,6 +99,14 @@ internal static class StepBack
             int left = remaining ?? 0;
             if (rc.RequestRewind(target, () => FightCopies.RestoreAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
         }
+        // On the current fight's reward screen, from the copy taken there (§8.18). A target inside the fight from here is
+        // a room load: the fight's turn loop has ended, and a copy can't start it again.
+        if (FightCopies.HasOnRewards(target) && !CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning)
+        {
+            rc.Restarting = false;
+            int left = remaining ?? 0;
+            if (rc.RequestRewind(target, () => FightCopies.RestoreOnRewardsAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
+        }
         // Inside the current fight without a copy of the target (the replay arrived in this fight by a step back's
         // engine load): write back the earliest copy of the fight, then the engine's state for the target, in place.
         if (CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning
@@ -371,6 +379,28 @@ internal static class StepBack
         return rc.StartPointUsed is { } own && own.Record <= target ? own : null;
     }
 
+    /// <summary>True when <paramref name="record"/> comes after a fight's end in the same room: a decision on its reward
+    /// screen, or the one that leaves the room.</summary>
+    internal static bool OnRewardScreen(SpgnTape tape, int record)
+    {
+        var records = tape.Records;
+        // The last record before it (records are in index order).
+        int lo = 0, hi = records.Count - 1, last = -1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (records[mid].Index < record) { last = mid; lo = mid + 1; }
+            else hi = mid - 1;
+        }
+        for (int i = last; i >= 0; i--)
+        {
+            if (records[i] is not BoundaryRecord b) continue;
+            if (b.Type == BoundaryType.CombatEnd) return true;
+            if (b.Type is BoundaryType.RoomEnter or BoundaryType.RoomExit or BoundaryType.CombatStart) return false;
+        }
+        return false;
+    }
+
     /// <summary>The record right after the last fight's CombatEnd before <paramref name="target"/>, or null. Its save
     /// is a start for any target after it, in the fight's rooms or past them (an act's change after its boss: 0VSKKWZQY9D2
     /// #1251, which replayed the whole boss fight from the room's start before); the latest start wins.</summary>
@@ -544,10 +574,31 @@ internal static class StepBack
     /// <summary>Test harness: at the first combat decision after a fresh landing, start a run of step backs.</summary>
     public static bool MeasureStart(ReplayController rc, ReplayStep step)
     {
-        if (MeasureBacks <= 0 || _measureStarted || _pending != null || Target != null || !CombatManager.Instance.IsInProgress) return false;
+        if (MeasureBacks <= 0 || _measureStarted || _pending != null || Target != null || !CombatManager.Instance.IsInProgress
+            || UndoMeasure.HasArg("--cairn-measure-stepback-from-rewards")) return false;
         // --cairn-measure-stepback-after=K: play K fight decisions first (in-room copies to step back to).
         int after = int.TryParse(UndoMeasure.ArgValue("--cairn-measure-stepback-after="), out int k) ? k : 0;
         if (_decisionsSeen++ < after) return false;
+        _measureStarted = true;
+        int n = MeasureBacks - 1;
+        rc.Restarting = true;
+        Callable.From(() => { TaskHelper.RunSafely(RequestAsync(rc, n)); }).CallDeferred();
+        return true;
+    }
+
+    /// <summary>
+    /// Test harness, <c>--cairn-measure-stepback-from-rewards</c>: start the run of step backs at the room's last decision
+    /// on a won fight's reward screen (the one that leaves the room), instead of in the fight. True when started.
+    /// </summary>
+    public static bool MeasureStartOnRewards(ReplayController rc, ReplayStep step)
+    {
+        if (MeasureBacks <= 0 || !UndoMeasure.HasArg("--cairn-measure-stepback-from-rewards") || _measureStarted || _pending != null
+            || Target != null || rc.Script.Tape is not { } tape || !FightCopies.HasOnRewards(step.Record.Index)) return false;
+        // The decision that leaves the room: the next decision of the script is past a room exit.
+        var steps = rc.Script.Steps;
+        int i = rc.Cursor;
+        if (i >= steps.Count || steps[i] != step || tape.Records.FirstOrDefault(r => r.Index > step.Record.Index && r is BoundaryRecord { Type: BoundaryType.RoomExit }) is not { } exit
+            || steps.Skip(i + 1).FirstOrDefault(s => s.IsDecision) is { } next && next.Record.Index < exit.Index) return false;
         _measureStarted = true;
         int n = MeasureBacks - 1;
         rc.Restarting = true;

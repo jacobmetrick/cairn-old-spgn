@@ -1,0 +1,81 @@
+{
+ "error": "no PPO net loaded for Necrobinder",
+ "impl": "rust",
+ "options": [
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "0"
+   },
+   "is_best": false,
+   "label": "Select Strike",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "1"
+   },
+   "is_best": false,
+   "label": "Select Strike",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "2"
+   },
+   "is_best": false,
+   "label": "Select Strike",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "3"
+   },
+   "is_best": false,
+   "label": "Select Strike",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "4"
+   },
+   "is_best": false,
+   "label": "Select Defend",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "5"
+   },
+   "is_best": false,
+   "label": "Select Defend",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "6"
+   },
+   "is_best": false,
+   "label": "Select Defend",
+   "prob": null
+  },
+  {
+   "action": "select_cards",
+   "args": {
+    "indices": "7"
+   },
+   "is_best": false,
+   "label": "Select Defend",
+   "prob": null
+  }
+ ],
+ "ppo_available": false,
+ "surface": "card-pick",
+ "value": null
+}

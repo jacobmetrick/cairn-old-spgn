@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the AI plays</title>
+<meta name="description" content="How the spire-mentor AI decides: Instinct, one transformer that makes every decision of a Slay the Spire 2 run in a single forward pass, with no search, seeing only what a player sees.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 4 9v14l12 7 12-7V9z' fill='%23d9a441'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kreon:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css?v=6">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html" aria-label="spire-mentor home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 9v14l12 7 12-7V9z" fill="currentColor" opacity=".18"/><path d="M16 2 4 9v14l12 7 12-7V9zm0 4.6 8 4.7v9.4l-8 4.7-8-4.7v-9.4z" fill="oklch(0.78 0.13 76)"/></svg><span>spire-mentor</span></a>
+  <nav class="toplinks" aria-label="Site">
+    <a href="index.html">Docs</a>
+    <a href="ai.html" aria-current="page"><span class="l">How the AI plays</span><span class="s">AI</span></a>
+    <a href="training.html"><span class="l">How it's trained</span><span class="s">Training</span></a>
+    <a href="benchmarks.html"><span class="l">Benchmarks</span><span class="s">Speed</span></a>
+    <a class="gh" href="https://github.com/tfriedel/spire-mentor"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  </nav>
+  <button class="iconbtn theme" type="button" aria-label="Switch colour theme" title="Switch colour theme"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg></button>
+  <button class="menu" type="button" aria-controls="toc" aria-expanded="false" aria-label="Contents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg><span class="lbl">Contents</span></button>
+</header>
+
+<div class="layout">
+<nav id="toc" class="toc" aria-label="Contents">
+  <p class="toc-title">On this page</p>
+  <ol>
+    <li><a href="#one">One network</a></li>
+    <li><a href="#decides">What it decides</a></li>
+    <li><a href="#sees">What it sees</a></li>
+    <li><a href="#hidden">Hidden information</a></li>
+    <li><a href="#network">The network</a></li>
+    <li><a href="#choosing">Choosing</a></li>
+    <li><a href="#strength">Where it wins and loses</a></li>
+    <li><a href="#search">What the search still does</a></li>
+    <li><a href="#screen">Numbers on screen</a></li>
+    <li><a href="#serving">Where it runs</a></li>
+    <li><a href="v1/ai.html">V1: the search agent</a></li>
+  </ol>
+</nav>
+
+<main id="top">
+
+<section class="hero">
+  <h1>How the AI plays</h1>
+  <p class="lede">The AI is <strong>Instinct</strong>: one small
+  transformer, trained by reinforcement learning, that makes every decision
+  of a run. It plays the cards in a fight and picks the path, the card
+  rewards and the shop purchases between fights, each in a single forward
+  pass, with no search. It never sees information a human player could
+  not.</p>
+  <p class="note">How it was trained is on <a href="training.html">its own
+  page</a>. This page describes what runs at decision time, as deployed. The
+  agent it replaced, a tree search for the fights plus a learned run
+  policy, is documented in the <a href="v1/ai.html">V1 archive</a>.</p>
+</section>
+
+<section id="one">
+  <h2>One network</h2>
+  <figure class="fig">
+    <div class="canvas"><svg viewBox="0 0 820 186" role="img" aria-label="A run alternates between fights and choices between fights; the same network decides every step"><defs><marker id="ah-split" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker><marker id="aa-split" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead-acc"/></marker></defs><line x1="20" y1="70" x2="800" y2="70" class="line"/><circle cx="33" cy="70" r="9" class="hot"/><text x="33" y="104" class="s" text-anchor="middle">start</text><rect x="68" y="52" width="50" height="36" rx="8" class="box"/><text x="93.0" y="75" class="m" text-anchor="middle">fight</text><circle cx="135" cy="70" r="9" class="hot"/><text x="135" y="104" class="s" text-anchor="middle">reward</text><circle cx="179" cy="70" r="9" class="hot"/><text x="179" y="104" class="s" text-anchor="middle">path</text><rect x="214" y="52" width="50" height="36" rx="8" class="box"/><text x="239.0" y="75" class="m" text-anchor="middle">fight</text><circle cx="281" cy="70" r="9" class="hot"/><text x="281" y="104" class="s" text-anchor="middle">reward</text><circle cx="325" cy="70" r="9" class="hot"/><text x="325" y="104" class="s" text-anchor="middle">event</text><circle cx="369" cy="70" r="9" class="hot"/><text x="369" y="104" class="s" text-anchor="middle">path</text><rect x="404" y="52" width="50" height="36" rx="8" class="box"/><text x="429.0" y="75" class="m" text-anchor="middle">elite</text><circle cx="471" cy="70" r="9" class="hot"/><text x="471" y="104" class="s" text-anchor="middle">relic</text><circle cx="515" cy="70" r="9" class="hot"/><text x="515" y="104" class="s" text-anchor="middle">rest</text><circle cx="559" cy="70" r="9" class="hot"/><text x="559" y="104" class="s" text-anchor="middle">shop</text><circle cx="603" cy="70" r="9" class="hot"/><text x="603" y="104" class="s" text-anchor="middle">path</text><rect x="638" y="52" width="50" height="36" rx="8" class="box"/><text x="663.0" y="75" class="m" text-anchor="middle">fight</text><rect x="696" y="52" width="60" height="36" rx="8" class="box"/><text x="726.0" y="75" class="m" text-anchor="middle">boss</text><rect x="24" y="128" width="14" height="14" rx="3" class="box"/><text x="46" y="140" class="m" text-anchor="start">fight: one forward pass per action</text><circle cx="31" cy="164" r="7" class="hot"/><text x="46" y="169" class="m" text-anchor="start">everything else: one forward pass of the same network</text><text x="20" y="26" class="tb" text-anchor="start">Act 1, schematically: who decides at each stop</text></svg></div>
+    <figcaption>Every stop of a run goes to the same network. Prompts with a single option are taken automatically.</figcaption>
+  </figure>
+  <p>Earlier versions of this project split the work: a Monte-Carlo tree
+  search played each fight and a learned policy made the choices in
+  between. Instinct replaces both. An Ironclad run at Ascension 10 has
+  about 650 decisions, most of them card plays, and each one is the
+  network's single answer to the state in front of it.</p>
+  <p>The difference in strength is large. On 4,000 held-out Ironclad runs at
+  Ascension 10 the first Instinct net won 81.4%, and the search agent won
+  21.2% of the same seeds. Win rates for all six characters are in the
+  <a href="index.html#instinct">main docs</a>.</p>
+  <p>One reason is that a fight is no longer played for its own sake. A
+  search over one combat optimises that combat. The network that picks the
+  cards also carries the deck, the map and the boss ahead, and it was
+  trained on the outcome of whole runs, so it spends HP and potions where
+  the run can afford them. In an audit of potion use, Instinct drank potions
+  the way winning human players at Ascension 10 do: seldom in ordinary
+  fights, more in elites, most at bosses, and it rarely reached a boss with
+  an empty belt. The earlier agents it was compared with drank in ordinary
+  fights about three times as often and arrived at bosses empty in roughly
+  four runs out of ten.</p>
+</section>
+
+<section id="decides">
+  <h2>What it decides</h2>
+  <ul class="facts">
+    <li><strong>In a fight:</strong> every card play with its target, every
+    potion, choices a card asks for (which card to discard, exhaust or
+    upgrade) and when to end the turn. One action at a time; there are no
+    whole-turn plans.</li>
+    <li><strong>On the map:</strong> which node to walk to next.</li>
+    <li><strong>After a fight:</strong> the card reward, including skipping
+    it, relic choices and boss relics.</li>
+    <li><strong>In shops:</strong> what to buy and whether to remove a
+    card.</li>
+    <li><strong>At rest sites:</strong> rest, smith or the other options, and
+    which card to upgrade.</li>
+    <li><strong>In events and at the start of the run:</strong> every option,
+    and every deck change the game asks for (remove, upgrade, transform,
+    enchant).</li>
+    <li><strong>With a full potion belt:</strong> which potion to give
+    up.</li>
+  </ul>
+  <p class="note">A few rare screens are not modelled as decisions yet and
+  are handled by fixed rules in the simulator and the mod (drinking a potion
+  outside combat, for example, is trained but switched off in the shipped
+  hosts).</p>
+</section>
+
+<section id="sees">
+  <h2>What it sees</h2>
+  <p>The state is turned into a set of tokens, one per thing on the table.
+  A card in hand is a token; so is an enemy, a relic, a power, a potion,
+  each legal action and each option on a reward screen. A typical decision
+  has a few dozen tokens. There is no fixed layout and no position
+  encoding: a hand of ten cards is ten card tokens in no particular
+  order.</p>
+  <div class="table-wrap">
+  <table>
+    <caption>The observation</caption>
+    <thead><tr><th>Group</th><th>When</th><th>Content</th></tr></thead>
+    <tbody>
+      <tr><td>Combat</td><td>in a fight</td><td>the hand with each card's current cost and damage, the draw, discard and exhaust piles as unordered sets, player and enemy HP, block and powers, relics with their counters, potions</td></tr>
+      <tr><td>Intents</td><td>in a fight</td><td>each enemy's shown intent in full, plus a three-step forecast of its move pattern with how certain each step is</td></tr>
+      <tr><td>Tactical helpers</td><td>in a fight</td><td>per enemy, the most damage the current hand can deal this turn and whether that kills; the HP lost if the turn ended now</td></tr>
+      <tr><td>Run state</td><td>always</td><td>HP, gold, act and floor, floors to the boss, the kind of decision being asked</td></tr>
+      <tr><td>Boss</td><td>always</td><td>the current act's boss, and at Ascension 10 the second one</td></tr>
+      <tr><td>Deck summary</td><td>always</td><td>pooled views of the deck, the piles and the relics</td></tr>
+      <tr><td>Run body</td><td>between fights</td><td>the deck card by card, relics, potions, and what is on offer: reward cards, shop stock with prices, event options, rest-site options, boss relics</td></tr>
+      <tr><td>Map</td><td>on the map</td><td>the nodes reachable from here and a summary of the routes behind each next step</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Every card, relic, power, potion, monster and event id indexes one
+  shared embedding table. Each id also carries a fixed row of facts taken
+  from the game's own data: type, rarity, cost, base numbers, keywords,
+  targeting and what an upgrade changes. A card the network has rarely met
+  is therefore not a blank: it starts from what the card says.</p>
+  <p>Numbers (HP, block, damage, gold, counters) enter through a small
+  network after a symmetric log transform, so 7 and 700 are both readable
+  without hand-set scales.</p>
+</section>
+
+<section id="hidden">
+  <h2>Hidden information</h2>
+  <p>Instinct gets what the game shows a player and nothing else. It does
+  not see the order of the draw pile, the random rolls a monster will make,
+  the rooms it has not reached, or the bosses and maps of later acts. Cards
+  the game has openly placed on top of the draw pile are the exception,
+  because a player knows those too.</p>
+  <p>This is tested, not assumed. A check that ran before training and at
+  every change of the serving code shuffles everything hidden (the draw
+  order, the combat random-number state, the unvisited rooms, the future
+  maps and bosses) and requires the network's output to stay bit-identical.
+  The hidden state is not masked out of the policy's input; it is absent
+  from it.</p>
+  <p>During training a second module, the critic, is given the hidden
+  state to judge positions more accurately (see
+  <a href="training.html#critic">the training page</a>). It is not part of
+  the shipped file.</p>
+</section>
+
+<section id="network">
+  <h2>The network</h2>
+  <div class="table-wrap fit">
+  <table>
+    <thead><tr><th>Part</th><th>Specification</th></tr></thead>
+    <tbody>
+      <tr><td>Id embedding</td><td>one table of 4,096 rows × 256, shared by every kind of game object</td></tr>
+      <tr><td>Input stems</td><td>embeddings for the token's group, type and slot; a small network for its numbers</td></tr>
+      <tr><td>Trunk</td><td>4 transformer blocks, width 256, 4 attention heads, pre-norm with RMSNorm, SwiGLU feed-forward of width 704, no positional encoding</td></tr>
+      <tr><td>Policy heads</td><td>one for fights and one for everything else: each scores a legal option from that option's token, the state token and the kind of decision; a softmax over the options gives the probabilities</td></tr>
+      <tr><td>Size</td><td>6.1 million parameters in training, including the critic; the shipped file holds the policy path only, about 21 MB in 32-bit floats</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>The same trunk serves every decision type. A card play and a map choice
+  differ only in which tokens are present and which head reads the result.
+  One net plays Ironclad, Silent, Defect, Regent and Necrobinder on game
+  build v0.111.0. The Fool, new in v0.113.0, has its own net of the same
+  shape, because that build has a different content vocabulary.</p>
+</section>
+
+<section id="choosing">
+  <h2>Choosing</h2>
+  <ul class="facts">
+    <li><strong>Greedy.</strong> When it plays for real (in the published
+    win rates, the mod and the workbench) the network takes its
+    highest-probability option every time. Sampling exists only in
+    training.</li>
+    <li><strong>Identical options are one choice.</strong> Two plain Strikes
+    aimed at the same enemy are merged into a single option. An enchanted
+    Strike, or a card whose damage has grown during the fight, stays
+    separate.</li>
+    <li><strong>Forced moves are free.</strong> A step with one legal option
+    gets no forward pass. That is about one combat step in six.</li>
+    <li><strong>Deterministic.</strong> The same state always produces the
+    same move, so a run replays exactly from its seed.</li>
+  </ul>
+</section>
+
+<section id="strength">
+  <h2>Where it wins and loses</h2>
+  <p>The first Instinct net (Ironclad only, 9 billion training decisions)
+  on 2,000 development seeds at Ascension 10: 1,628 wins and 372 losses.</p>
+  <div class="table-wrap fit">
+  <table>
+    <caption>Boss fights of those 2,000 runs</caption>
+    <thead><tr><th>Boss slot</th><th class="num">Fights won</th><th class="num">HP at entry</th><th class="num">Potions at entry</th></tr></thead>
+    <tbody>
+      <tr><td>Act 1</td><td class="num">96.8–99.0%</td><td class="num">72–84%</td><td class="num">1.6–1.8</td></tr>
+      <tr><td>Act 2</td><td class="num">97.1–98.4%</td><td class="num">77–85%</td><td class="num">2.2–2.3</td></tr>
+      <tr><td>Act 3, first boss</td><td class="num">97.3–97.7%</td><td class="num">96%</td><td class="num">2.8</td></tr>
+      <tr><td>Act 3, second boss (Ascension 10)</td><td class="num">89.7–92.2%</td><td class="num">74–76%</td><td class="num">2.2–2.4</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Of the 372 losses, 80 came in Act 1, 77 in Act 2 and 215 in Act 3, and
+  157 of those 215 were at the second of the two final bosses. That fight
+  starts with whatever HP and potions the first one left, and it ends the
+  run. Only 80 losses in all happened outside a boss fight.</p>
+  <p class="note">Ranges are over the bosses that can appear in the slot.
+  Source: <code>docs/experiments/2026-11-17-ironclad-e2e-campaign-report.md</code>.
+  The shipped five-character net has not been broken down this way.</p>
+</section>
+
+<section id="search">
+  <h2>What the search still does</h2>
+  <p>Instinct outputs a ranking of the options. It does not produce a line
+  of play, a count of futures examined or, in the shipped nets, an estimate
+  of the chance to win. The chance-node Monte-Carlo tree search from version
+  1 remains in the workbench and the mod for the jobs that need those:</p>
+  <ul class="facts">
+    <li><strong>The search tree and the principal line</strong> for a combat
+    position, with visit counts and values.</li>
+    <li><strong>Win estimates</strong> for a fight, and the percentages on
+    cards when the search is the chosen advisor.</li>
+    <li><strong>Reviews:</strong> the live regret coach, the post-combat
+    review and the run review re-search your decisions and list the
+    costliest ones.</li>
+    <li><strong>SimLab:</strong> build any fight by hand and study it by
+    search or by repeated playouts.</li>
+    <li><strong>Fallback:</strong> where Instinct cannot answer (a character
+    and game build without a net, or a position it cannot encode) the
+    advisor answers with the search and says so.</li>
+  </ul>
+  <p>The search keeps the draw order hidden as well: draws and monster
+  rolls are chance nodes. How it works, with its budgets and its learned
+  playout nets, is in the <a href="v1/ai.html">V1 archive</a>.</p>
+  <figure class="video">
+    <div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/DcZs8ZGSDyo" title="Slay the Spire 2: AI beats Ironclad Ascension 9" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+    <figcaption>The version-1 search agent beating Ironclad at Ascension 9 in the real game, through the Spire Mentor mod (recorded before Instinct). The advisor panel at the top left shows the search's ranking of each move.</figcaption>
+  </figure>
+</section>
+
+<section id="screen">
+  <h2>The numbers on screen</h2>
+  <ul class="facts">
+    <li><strong>Percentages next to Instinct's advice</strong> are the
+    network's probabilities for each option: how strongly it prefers one
+    move over the others. They are not chances of winning.</li>
+    <li><strong>"est. win" in the mod and win badges on cards in the
+    workbench</strong> come from the search: of the simulations that started
+    with this move, the fraction that reached a won fight. It is a
+    fight-level number and not calibrated.</li>
+    <li><strong>The mod's evaluation bar</strong> shows the search's mean
+    value for its recommended move.</li>
+  </ul>
+</section>
+
+<section id="serving">
+  <h2>Where it runs</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Host</th><th>How Instinct runs there</th></tr></thead>
+    <tbody>
+      <tr><td>Simulator and evaluation</td><td>its own inference code in pure Rust (<code>sts2-rs/crates/sts2-e2e</code>) on the CPU, or the PyTorch model during training</td></tr>
+      <tr><td>Browser workbench</td><td>the same Rust crate compiled to WebAssembly with SIMD, in a Web Worker; the ~21 MB net is fetched when the brain is first chosen and cached</td></tr>
+      <tr><td>Spire Mentor mod</td><td>the mod reads the game and draws the HUD; a separate advisor process bundles the Rust engine and the nets, mirrors the live state into the engine and answers over a local socket</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>The Rust tokenizer and network are checked against the Python training
+  code on recorded runs: the tokens must match bit for bit, and on 23,132
+  recorded decisions of the shipped net the largest difference in any
+  output was 1.3e-4, with no change of the chosen move. Inference speed is on
+  the <a href="benchmarks.html#instinct">benchmarks page</a>.</p>
+</section>
+
+</main>
+</div>
+
+<footer class="foot"><span>spire-mentor · MIT licence</span><span>Not affiliated with Mega Crit</span><a href="v1/index.html">Version 1 archive</a><a href="https://github.com/tfriedel/spire-mentor">Source on GitHub</a></footer>
+<script src="site.js?v=4"></script>
+</body>
+</html>

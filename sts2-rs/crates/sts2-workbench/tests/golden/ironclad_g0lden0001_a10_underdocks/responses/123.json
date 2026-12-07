@@ -1,0 +1,84 @@
+{
+ "assumptions": {
+  "energy": 3,
+  "hand": 5,
+  "samples": 200
+ },
+ "block": {
+  "per_turn": 9.2,
+  "scaling_cards": []
+ },
+ "composition": {
+  "by_rarity": {
+   "Basic": 10,
+   "Common": 3,
+   "Curse": 1,
+   "Uncommon": 1
+  },
+  "by_type": {
+   "Attack": 7,
+   "Curse": 1,
+   "Skill": 7
+  },
+  "dead_cards": 1,
+  "energy_curve": {
+   "0": 1,
+   "1": 12,
+   "2": 1
+  },
+  "unupgraded_basics": 10
+ },
+ "damage": {
+  "aoe_attacks": [],
+  "attack_count": 7,
+  "per_turn": 16.1,
+  "scaling_cards": [
+   "Bash"
+  ],
+  "single_target": 16.1,
+  "vs_group": 16.1
+ },
+ "deck_size": 15,
+ "lenses": {
+  "boss": 32.7,
+  "hallway": 32.9,
+  "scaling": 32.6
+ },
+ "scores": {
+  "block": 37.0,
+  "damage": 33.2,
+  "velocity": 27.8,
+  "volume": 32.4
+ },
+ "velocity": {
+  "bottleneck": "energy",
+  "cards_per_turn": 3.4,
+  "dilution": 1.0,
+  "draw_limited_turns": 1.9,
+  "energy_limited_turns": 4.6,
+  "engine_cards": 2,
+  "extra_per_turn": 0.3,
+  "tags": {
+   "energy": 1,
+   "exhaust_synergy": 1
+  }
+ },
+ "warnings": [
+  {
+   "severity": "warn",
+   "text": "Thin on block and no block engine — big hits will land in Act 2+."
+  },
+  {
+   "severity": "info",
+   "text": "No AOE — multi-enemy fights (Gremlins, hallways) will be slow."
+  },
+  {
+   "severity": "info",
+   "text": "Energy-limited — cards stranded in hand; more energy helps, more draw won't."
+  },
+  {
+   "severity": "warn",
+   "text": "Deck clogged with basics/curses — prioritise removals."
+  }
+ ]
+}

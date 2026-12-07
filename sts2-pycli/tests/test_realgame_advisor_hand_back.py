@@ -1,0 +1,250 @@
+"""The advisor's "hand back" verdict for decisions it cannot actually make (GH #874).
+
+F7 used to play every such screen anyway -- the first option of an unranked
+surface, a borrowed head's ranking -- and the player had no way to tell it was
+happening. The advisor now says so on ``advice.hand_back``, and the mod's
+``pause_on: "unsupported"`` stops autoplay there. The verdict lives here rather
+than in a mod-side list so that a surface gaining a trained head stops pausing
+on its own; these tests pin which answers carry it and which must not.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import realgame_advisor as ra
+
+_RUN_STATE: dict[str, Any] = {"character": "Ironclad", "hp": 60, "max_hp": 75, "gold": 120}
+
+
+class _StubPolicy:
+    def __init__(self, probs: list[float], *, raises: Exception | None = None) -> None:
+        self.probs = probs
+        self.raises = raises
+
+    def distribution(self, obs: Any, actions: Any, metrics: Any) -> tuple[list[float], float]:
+        if self.raises is not None:
+            raise self.raises
+        return list(self.probs), 0.1
+
+
+class _StubPolicies:
+    def __init__(self, policy: Any, error: str | None = None) -> None:
+        self.policy = policy
+        self.error = error
+
+    def get(self, character: str | None) -> tuple[Any, str | None]:
+        return self.policy, self.error
+
+
+def _rest_site() -> dict[str, Any]:
+    return {
+        "type": "rest_site",
+        "options": [{"label": "heal", "index": 0}, {"label": "smith", "index": 1}],
+        "run_state": _RUN_STATE,
+    }
+
+
+def _relics(advice_for: str) -> dict[str, Any]:
+    return {
+        "type": advice_for,
+        "options": [
+            {"index": 0, "relic": {"id": "ANCHOR", "name": "Anchor"}},
+            {"index": 1, "relic": {"id": "LANTERN", "name": "Lantern"}},
+        ],
+        "run_state": _RUN_STATE,
+    }
+
+
+def _bundles() -> dict[str, Any]:
+    return {
+        "type": "card_bundle",
+        "options": [
+            {"index": 0, "cards": [{"id": "STRIKE_IRONCLAD", "name": "Strike"}]},
+            {"index": 1, "cards": [{"id": "BASH", "name": "Bash"}]},
+        ],
+        "run_state": _RUN_STATE,
+    }
+
+
+class TestTrainedSurfacesPlayOn:
+    def test_a_ranked_screen_carries_no_hand_back(self) -> None:
+        advice = ra.compute_screen_advice(
+            _rest_site(), "rest_site", _StubPolicies(_StubPolicy([0.3, 0.7]))
+        )
+        assert advice["best"]["label"] == "smith"
+        assert "hand_back" not in advice
+
+    def test_the_boss_relic_head_on_its_own_surface_carries_none(self) -> None:
+        advice = ra.compute_screen_advice(
+            _relics("boss_relic"), "boss_relic", _StubPolicies(_StubPolicy([0.6, 0.4]))
+        )
+        assert "hand_back" not in advice
+
+
+class TestCrystalSphere:
+    """The sphere is played by `crystal_sphere_policy` (the digger), not a
+    net, so it needs no run-policy head and does not hand back."""
+
+    def test_the_capability_is_advertised(self) -> None:
+        assert ra.ADVISOR_CAPABILITIES["crystal_sphere"] == 1
+        assert "crystal_sphere" in ra.SCREEN_ADVICE_FOR
+
+    def test_crystal_sphere_screen_advice_names_a_cell(self) -> None:
+        cells = [(x, y) for x in range(2, 9) for y in range(2, 9)]
+        options: list[dict[str, Any]] = [
+            {"index": i, "action": "divine_cell", "x": x, "y": y, "enabled": True}
+            for i, (x, y) in enumerate(cells)
+        ]
+        state = {
+            "type": "crystal_sphere",
+            "options": options,
+            "divinations_left": 3,
+            "divinations_total": 3,
+            "revealed": [],
+            "run_state": _RUN_STATE,
+        }
+        advice = ra.compute_screen_advice(state, "crystal_sphere", _StubPolicies(None, "none"))
+        assert "hand_back" not in advice
+        best = advice["best"]
+        assert best["action"] == "choose"
+        assert options[best["index"]]["action"] == "divine_cell"
+        x, y = options[best["index"]]["x"], options[best["index"]]["y"]
+        assert best["label"] == f"reveal cell ({x},{y})"
+        assert advice["policy"] == "crystal_sphere_digger"
+
+    def test_nothing_to_choose_hands_back(self) -> None:
+        state = {"type": "crystal_sphere", "options": [{"label": "Cell (0,0)"}]}
+        advice = ra.compute_screen_advice(state, "crystal_sphere", _StubPolicies(None, "none"))
+        assert advice["hand_back"] == "the crystal sphere has nothing to choose"
+        assert "best" not in advice
+
+
+class TestUncoveredSurfacesHandBack:
+    def test_a_surface_with_no_head_hands_back(self) -> None:
+        # A surface with no builder: the unranked answer still names a pick
+        # for unattended runs, and says it is not one.
+        state = {"type": "widget", "options": [{"label": "Knob"}]}
+        advice = ra.compute_screen_advice(state, "widget", _StubPolicies(_StubPolicy([1.0])))
+        assert advice["hand_back"]
+        assert advice["best"]["index"] == 0, "unattended runs still need something to play"
+
+    def test_the_unranked_fallback_always_hands_back(self) -> None:
+        with_options = ra._unranked({"options": [{"label": "A"}]}, "no trained head for widget")
+        without = ra._unranked({}, "no trained head for widget")
+        assert with_options["hand_back"] == "no trained head for widget"
+        assert without["hand_back"] == "no trained head for widget"
+
+    @pytest.mark.parametrize(
+        ("advice_for", "state"),
+        [("treasure", _relics("treasure")), ("card_bundle", _bundles())],
+    )
+    def test_a_borrowed_head_hands_back_despite_ranking(
+        self, advice_for: str, state: dict[str, Any]
+    ) -> None:
+        # GH #379: ranked by a different question's head. The ranking still
+        # renders (the player may want it), but it is not the AI deciding.
+        advice = ra.compute_screen_advice(state, advice_for, _StubPolicies(_StubPolicy([0.2, 0.8])))
+        assert advice["best"]["index"] == 1
+        assert advice["hand_back"] == ra._HAND_BACK_SURFACES[advice_for]
+
+    def test_a_single_chest_relic_is_taken_not_handed_back(self) -> None:
+        # Single player's chest offers one relic: nothing to decide, so no
+        # head is borrowed and autoplay must not stop there (it did: AI plays
+        # switched itself off at every chest).
+        state = _relics("treasure")
+        state["options"] = state["options"][:1]
+        advice = ra.compute_screen_advice(state, "treasure", _StubPolicies(_StubPolicy([1.0])))
+        assert advice["best"]["index"] == 0
+        assert "hand_back" not in advice
+
+    def test_no_net_hands_back(self) -> None:
+        advice = ra.compute_screen_advice(
+            _rest_site(), "rest_site", _StubPolicies(None, "checkpoint missing")
+        )
+        assert "best" not in advice
+        assert advice["hand_back"]
+
+    def test_an_inference_failure_hands_back(self) -> None:
+        policy = _StubPolicy([], raises=RuntimeError("budget exceeded"))
+        advice = ra.compute_screen_advice(_rest_site(), "rest_site", _StubPolicies(policy))
+        assert advice["hand_back"]
+        assert "inference failed" in advice["hand_back"]
+
+
+def _climb_counter() -> Any:
+    """`ascension_climb.count_unranked`, the per-run counter (GH #980)."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "spire-mentor-mod" / "tools" / "ascension_climb.py"
+    spec = importlib.util.spec_from_file_location("ascension_climb_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # @dataclass resolves its own module by name
+    spec.loader.exec_module(module)
+    return module.count_unranked
+
+
+class TestUnrankedIsCountedPerRun:
+    """Every `_unranked` answer logs one structured line naming its trigger,
+    and the climb's per-run counter reads exactly that line (GH #980)."""
+
+    def test_each_trigger_is_logged_and_counted(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level("WARNING", logger=ra.logger.name)
+        ra.compute_screen_advice(
+            {"type": "widget", "options": [{"label": "Knob"}]},
+            "widget",
+            _StubPolicies(_StubPolicy([1.0])),
+        )
+        failing = _StubPolicy([], raises=RuntimeError("budget exceeded"))
+        ra.compute_screen_advice(_rest_site(), "rest_site", _StubPolicies(failing))
+        ra.compute_screen_advice(_rest_site(), "rest_site", _StubPolicies(failing))
+
+        assert _climb_counter()(caplog.text) == {
+            "no_head:widget": 1,
+            "inference_failed": 2,
+        }
+
+    def test_the_line_names_the_prompt_and_source(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level("WARNING", logger=ra.logger.name)
+        state = {"options": [{"label": "A"}], "prompt_key": "TO_EXHAUST", "source_model": "X"}
+        ra._unranked(state, "card_select: the net does not cover this surface", "card_select")
+        assert "trigger=card_select prompt_key=TO_EXHAUST source_model=X" in caplog.text
+
+    def test_a_ranked_run_counts_nothing(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level("WARNING", logger=ra.logger.name)
+        ra.compute_screen_advice(_rest_site(), "rest_site", _StubPolicies(_StubPolicy([0.7, 0.3])))
+        assert _climb_counter()(caplog.text) == {}
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    def send_action(self, action: dict[str, Any]) -> None:
+        self.sent.append(action)
+
+
+def test_an_advisor_error_hands_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _boom(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("bad snapshot")
+
+    monkeypatch.setattr(ra, "compute_screen_advice", _boom)
+    client = _Client()
+    ra._handle_advice_request(
+        client,
+        ra.RecommendConfig(),
+        SimpleNamespace(sims=10, boss_sims=20, log_search_tree=0),
+        SimpleNamespace(write=lambda kind, data: None),
+        SimpleNamespace(log_decision=lambda msg, advice_for: None, log_advice=lambda *a, **k: None),
+        {**_rest_site(), "type": "advice_request", "advice_for": "rest_site", "request_id": "r1"},
+        None,
+        session={},
+    )
+    (reply,) = client.sent
+    assert "advisor error" in reply["advice"]["note"]
+    assert reply["advice"]["hand_back"]

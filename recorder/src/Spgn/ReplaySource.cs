@@ -1,0 +1,63 @@
+namespace Spgn;
+
+/// <summary>
+/// What a replay needs to know about the recorded run, independent of the file format it came from:
+/// a Spirebird .spgn tape or a Spire Codex replay journal.
+/// </summary>
+public sealed class ReplaySource
+{
+    /// <summary>"spgn" or "codex".</summary>
+    public required string Format { get; init; }
+    public required string Seed { get; init; }
+    /// <summary>Game version as recorded, such as <c>v0.113.1</c>.</summary>
+    public required string GameVersion { get; init; }
+    public string? GitCommit { get; init; }
+    /// <summary>Character model IDs such as <c>CHARACTER.FOOL</c>.</summary>
+    public required IReadOnlyList<string> Characters { get; init; }
+    public required int Ascension { get; init; }
+    /// <summary>The game's <c>GameMode</c> enum value, when the format records it as a number.</summary>
+    public int? GameModeValue { get; init; }
+    /// <summary>The game mode name, when the format records it as text (Spire Codex: <c>standard</c>).</summary>
+    public string? GameModeName { get; init; }
+    /// <summary>Modifier model IDs such as <c>MODIFIER.SEALED_DECK</c>.</summary>
+    public required IReadOnlyList<string> Modifiers { get; init; }
+    /// <summary>
+    /// Each modifier's saved settings, same order as <see cref="Modifiers"/>; null where the modifier has none or the
+    /// recording does not say (Cairn E10, run params key 8; Spire Codex <c>modifier_props</c>). Empty when not recorded.
+    /// </summary>
+    public IReadOnlyList<TapeModifierProps?> ModifierProps { get; init; } = Array.Empty<TapeModifierProps?>();
+    /// <summary>
+    /// Each player's own unlocks by player slot, from a Spire Codex journal's <c>unlock_state</c> (null where missing).
+    /// Empty for tapes, whose unlocks are keyed by net ID in <see cref="TapeHeader.PlayerUnlocks"/>.
+    /// </summary>
+    public IReadOnlyList<TapePlayerUnlocks?> SlotUnlocks { get; init; } = Array.Empty<TapePlayerUnlocks?>();
+    public required IReadOnlyList<TapeMod> Mods { get; init; }
+    /// <summary>Recorded outcome as text (victory, defeat, abandoned), when known.</summary>
+    public string? Result { get; init; }
+    public bool Multiplayer { get; init; }
+    public int PlayerCount { get; init; } = 1;
+
+    /// <summary>Short label for logs and the overlay.</summary>
+    public string Label => Format == "codex" ? $"Spire Codex journal {Seed}" : $"tape {Seed}";
+
+    public static ReplaySource FromTape(SpgnTape tape)
+    {
+        var h = tape.Header;
+        return new ReplaySource
+        {
+            Format = "spgn",
+            Seed = h.Seed,
+            GameVersion = h.GameVersion,
+            GitCommit = h.GitCommit,
+            Characters = h.RunParams.Characters,
+            Ascension = h.RunParams.Ascension,
+            GameModeValue = h.RunParams.GameMode,
+            Modifiers = h.RunParams.Modifiers,
+            ModifierProps = h.RunParams.ModifierProps,
+            Mods = h.Mods,
+            Result = h.Result?.ToString(),
+            Multiplayer = h.Multiplayer,
+            PlayerCount = h.RunParams.PlayerCount,
+        };
+    }
+}

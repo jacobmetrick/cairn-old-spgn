@@ -199,8 +199,52 @@ public static class TapeComparer
 {
     public const int LookAhead = 64;
 
-    public static DiffResult Compare(SpgnTape left, SpgnTape right)
+    /// <summary>Strings longer than this are cut in the output (<c>--width</c>).</summary>
+    public static int Width { get; set; } = 60;
+
+    /// <summary>Which rules apply: a rule file's, the built-in ones (Spirebird against Cairn), or both.</summary>
+    private sealed record Policy(RuleFile? File, bool Builtin, bool LeftOlder, bool RightInProgress, int FirstLeftSession)
     {
+        private RuleFile.Context Ctx(TapeRecord? left = null) =>
+            new(LeftOlder, RightInProgress, left != null && left.Index > FirstLeftSession);
+
+        public string? Header(string path, object? l, object? r, object? leftMods, object? rightMods) =>
+            File?.ForHeader(path.Length > 7 ? path[7..] : "", l, r, Ctx())
+            ?? (Builtin ? ExpectedRules.ForHeader(path) ?? ExpectedRules.ForMods(path, leftMods, rightMods) : null);
+
+        public string? Record(TapeRecord a, string keyPath, object? l, object? r) =>
+            File?.ForRecord(a, keyPath, l, r, Ctx(a))
+            ?? (Builtin ? ExpectedRules.ForRecord(a.KindValue, keyPath, l, r) ?? ExpectedRules.ForAux(a, keyPath, l) : null);
+
+        public string? OneSided(TapeRecord record, bool onRight) =>
+            File?.ForOneSided(record, onRight, Ctx(onRight ? null : record))
+            ?? (Builtin ? ExpectedRules.ForOneSided(record, onRight) : null)
+            ?? (File?.NewerRecorderKeys != null && LeftOlder && onRight && IsNewKind(record) ? File.NewerRecorderKeys : null);
+
+        // A record kind the older left recorder may not have written at all: an aux type or kind it never used.
+        private bool IsNewKind(TapeRecord record) => NewKinds?.Contains(TapeComparer.Signature(record)) == true;
+        public HashSet<string>? NewKinds { get; init; }
+
+        /// <summary>
+        /// Under a rule file checksums align by position, not by their counter (key 2): a resume restarts the game's
+        /// counter, a replay that never reloads keeps counting. The counter is still compared, by the rules.
+        /// </summary>
+        public string Sig(TapeRecord r) => File != null && r.KindValue == (int)RecordKind.Checksum ? "7" : Signature(r);
+    }
+
+    /// <param name="rules">A rule file (<c>--rules</c>); null: the built-in rules alone, as before.</param>
+    public static DiffResult Compare(SpgnTape left, SpgnTape right, RuleFile? rules = null)
+    {
+        bool builtin = rules == null || (rules.BuiltinWhenRecordersDiffer && !rules.SameRecorderFamily(left, right));
+        bool leftOlder = rules?.LeftIsOlder(left, right) ?? false;
+        // Record types (kind and key 2) the older left tape never has: the right tape's newer recorder added them.
+        var leftSignatures = left.Records.Select(Signature).ToHashSet();
+        int firstSession = left.Records.FirstOrDefault(r => r is SessionRecord)?.Index ?? int.MaxValue;
+        var policy = new Policy(rules, builtin, leftOlder, right.Header.Result == TapeResult.InProgress, firstSession)
+        {
+            NewKinds = leftOlder ? right.Records.Select(Signature).Where(s => !leftSignatures.Contains(s)).ToHashSet() : null,
+        };
+
         var result = new DiffResult { LeftRecords = left.Records.Count, RightRecords = right.Records.Count };
         if (!left.CrcValid) result.Differences.Add(new(DiffKind.Unexpected, "container.crc", "invalid", "-", "left tape fails its CRC"));
         if (!right.CrcValid) result.Differences.Add(new(DiffKind.Unexpected, "container.crc", "-", "invalid", "right tape fails its CRC"));
@@ -208,36 +252,54 @@ public static class TapeComparer
         var leftMods = left.Header.Raw.Raw.GetValueOrDefault(3L);
         var rightMods = right.Header.Raw.Raw.GetValueOrDefault(3L);
         CompareValues("header", left.Header.Raw.Raw, right.Header.Raw.Raw, result,
-            (path, _, _) => ExpectedRules.ForHeader(path) ?? ExpectedRules.ForMods(path, leftMods, rightMods));
+            (path, lv, rv) => policy.Header(path, lv, rv, leftMods, rightMods));
 
         foreach (var r in left.Records) Count(result, r, isLeft: true);
         foreach (var r in right.Records) Count(result, r, isLeft: false);
 
         // Records only Cairn writes in co-op (teammates' reward claims, network messages, action resumes) are set aside
-        // before aligning, so they don't pull the shared records out of step.
+        // before aligning, so they don't pull the shared records out of step (built-in rules only).
         ulong? local = LocalPlayer(right) ?? LocalPlayer(left);
-        var l = WithoutCoopOnly(left.Records, onRight: false, local, result);
-        var r2 = WithoutCoopOnly(right.Records, onRight: true, local, result);
+        var l = builtin ? WithoutCoopOnly(left.Records, onRight: false, local, result) : left.Records.ToList();
+        var r2 = builtin ? WithoutCoopOnly(right.Records, onRight: true, local, result) : right.Records.ToList();
+        if (rules?.SetAsideReplaySkipped is { } skippedReason) l = WithoutReplaySkipped(left, l, skippedReason, result);
         int i = 0, j = 0;
         while (i < l.Count || j < r2.Count)
         {
-            if (i < l.Count && j < r2.Count && Signature(l[i]) == Signature(r2[j]))
+            if (i < l.Count && j < r2.Count && policy.Sig(l[i]) == policy.Sig(r2[j]))
             {
-                CompareRecords(l[i], r2[j], result);
+                var straight = new DiffResult();
+                CompareRecords(l[i], r2[j], straight, policy);
+                // Two inputs of the same type from two players can also be in the other order.
+                int block = straight.Unexpected > 0 && rules?.SwappedNeighbours is { } reason ? Swapped(l, i, r2, j, policy, reason, result) : 0;
+                if (block > 0)
+                {
+                    i += block; j += block;
+                    continue;
+                }
+                result.MatchedRecords += straight.MatchedRecords;
+                result.IdenticalRecords += straight.IdenticalRecords;
+                result.Differences.AddRange(straight.Differences);
                 i++; j++;
                 continue;
             }
+            int moved = rules?.SwappedNeighbours is { } swapReason ? Swapped(l, i, r2, j, policy, swapReason, result) : 0;
+            if (moved > 0)
+            {
+                i += moved; j += moved;
+                continue;
+            }
             // Find the nearest realignment: skip k records on one side.
-            int skipLeft = FindAhead(l, i, j < r2.Count ? Signature(r2[j]) : null);
-            int skipRight = FindAhead(r2, j, i < l.Count ? Signature(l[i]) : null);
+            int skipLeft = FindAhead(l, i, j < r2.Count ? policy.Sig(r2[j]) : null, policy);
+            int skipRight = FindAhead(r2, j, i < l.Count ? policy.Sig(l[i]) : null, policy);
             if (i < l.Count && (j >= r2.Count || (skipLeft >= 0 && (skipRight < 0 || skipLeft <= skipRight)) || (skipLeft < 0 && skipRight < 0)))
             {
-                OneSided(l[i], onRight: false, result);
+                OneSided(l[i], onRight: false, result, policy);
                 i++;
             }
             else
             {
-                OneSided(r2[j], onRight: true, result);
+                OneSided(r2[j], onRight: true, result, policy);
                 j++;
             }
         }
@@ -269,6 +331,34 @@ public static class TapeComparer
         _ => null,
     };
 
+    /// <summary>
+    /// Takes out, as expected one-sided records, the records of <paramref name="tape"/> a replay does not perform:
+    /// those a save and quit undid, the boundaries a resume re-emits, and the session records (the replay's reader
+    /// logic, <see cref="ReplayScript"/>). A tape the reader cannot script keeps every record.
+    /// </summary>
+    private static List<TapeRecord> WithoutReplaySkipped(SpgnTape tape, List<TapeRecord> records, string reason, DiffResult result)
+    {
+        HashSet<TapeRecord> skipped;
+        try
+        {
+            skipped = ReplayScript.Build(tape).Steps
+                .Where(s => s.Role is StepRole.Discarded or StepRole.ResumeEcho || s.Record is SessionRecord)
+                .Select(s => s.Record).ToHashSet(ReferenceEqualityComparer.Instance as IEqualityComparer<TapeRecord>);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException)
+        {
+            result.Differences.Add(new(DiffKind.Unexpected, "left.script", ex.Message, "-", "the left tape cannot be scripted for replay"));
+            return records;
+        }
+        var kept = new List<TapeRecord>(records.Count);
+        foreach (var r in records)
+        {
+            if (skipped.Contains(r)) result.Differences.Add(new(DiffKind.Expected, $"left #{r.Index}", r.Describe(), "(missing)", reason));
+            else kept.Add(r);
+        }
+        return kept;
+    }
+
     /// <summary>Takes out, as expected one-sided records, those only Cairn Recorder writes in co-op.</summary>
     private static List<TapeRecord> WithoutCoopOnly(IReadOnlyList<TapeRecord> records, bool onRight, ulong? local, DiffResult result)
     {
@@ -298,12 +388,59 @@ public static class TapeComparer
     }
 
     /// <summary>How far ahead in <paramref name="records"/> the signature appears, or -1.</summary>
-    private static int FindAhead(IReadOnlyList<TapeRecord> records, int from, string? signature)
+    private static int FindAhead(IReadOnlyList<TapeRecord> records, int from, string? signature, Policy policy)
     {
         if (signature == null) return -1;
         for (int k = 1; k <= LookAhead && from + k < records.Count; k++)
-            if (Signature(records[from + k]) == signature) return k;
+            if (policy.Sig(records[from + k]) == signature) return k;
         return -1;
+    }
+
+    /// <summary>The most places a block may move for <see cref="RuleFile.SwappedNeighbours"/>.</summary>
+    public const int MoveWindow = 6;
+
+    /// <summary>The most records a moved block may have.</summary>
+    public const int MoveBlock = 2;
+
+    /// <summary>
+    /// A block of up to <see cref="MoveBlock"/> records that moved up to <see cref="MoveWindow"/> places, the records
+    /// between unchanged: left records i.. are right records j+k.. (or right records j.. are left records i+k..). Inputs
+    /// can reach the game in another order (two co-op players; a Blitz purchase written when it completes). Counted
+    /// as expected only when every record compares with no unexpected difference, except action numbers (key 6), which
+    /// the game hands out in order of arrival: the block's numbers must be the same set on both sides. Then the
+    /// records' expected differences are kept. Returns how many records each side consumed, or 0.
+    /// </summary>
+    private static int Swapped(List<TapeRecord> l, int i, List<TapeRecord> r, int j, Policy policy, string reason, DiffResult result)
+    {
+        for (int k = 1; k <= MoveWindow; k++)
+            for (int b = 1; b <= MoveBlock; b++)
+                foreach (bool leftMoved in new[] { true, false })
+                {
+                    int n = b + k;
+                    if (i + n > l.Count || j + n > r.Count) continue;
+                    // (left, right) pairs once the moved block is put back: the moving side's first b records go to
+                    // the other side's records k.., its next k records to the other side's first k.
+                    var pairs = new List<(TapeRecord L, TapeRecord R)>();
+                    for (int m = 0; m < b; m++) pairs.Add(leftMoved ? (l[i + m], r[j + k + m]) : (l[i + k + m], r[j + m]));
+                    for (int m = 0; m < k; m++) pairs.Add(leftMoved ? (l[i + b + m], r[j + m]) : (l[i + m], r[j + b + m]));
+                    if (pairs.Any(p => policy.Sig(p.L) != policy.Sig(p.R))) continue;
+                    var trial = new DiffResult();
+                    foreach (var (x, y) in pairs) CompareRecords(x, y, trial, policy);
+                    var leftIds = l.Skip(i).Take(n).Where(x => x.KindValue == (int)RecordKind.Action).Select(x => Format(x.Raw.Get(6))).OrderBy(x => x);
+                    var rightIds = r.Skip(j).Take(n).Where(x => x.KindValue == (int)RecordKind.Action).Select(x => Format(x.Raw.Get(6))).OrderBy(x => x);
+                    if (leftIds.SequenceEqual(rightIds))
+                        trial.Differences.RemoveAll(d => d.Kind == DiffKind.Unexpected && d.Path.EndsWith(" Action.6", StringComparison.Ordinal));
+                    if (trial.Unexpected > 0) continue;
+                    result.MatchedRecords += trial.MatchedRecords;
+                    result.IdenticalRecords += trial.IdenticalRecords;
+                    result.Differences.AddRange(trial.Differences);
+                    var moved = leftMoved ? l.Skip(i).Take(b) : r.Skip(j).Take(b);
+                    result.Differences.Add(new(DiffKind.Expected,
+                        leftMoved ? $"left #{l[i].Index} / right #{r[j + k].Index}" : $"left #{l[i + k].Index} / right #{r[j].Index}",
+                        string.Join(", ", moved.Select(x => x.Describe())), $"{k} place(s) {(leftMoved ? "later" : "earlier")}", reason));
+                    return n;
+                }
+        return 0;
     }
 
     public static string Signature(TapeRecord r) => r.KindValue switch
@@ -312,16 +449,16 @@ public static class TapeComparer
         _ => $"{r.KindValue}:{Format(r.Raw.Get(2))}",
     };
 
-    private static void OneSided(TapeRecord record, bool onRight, DiffResult result)
+    private static void OneSided(TapeRecord record, bool onRight, DiffResult result, Policy policy)
     {
-        string? reason = ExpectedRules.ForOneSided(record, onRight);
+        string? reason = policy.OneSided(record, onRight);
         string where = onRight ? $"right #{record.Index}" : $"left #{record.Index}";
         result.Differences.Add(new(reason != null ? DiffKind.Expected : DiffKind.Unexpected, where,
             onRight ? "(missing)" : record.Describe(), onRight ? record.Describe() : "(missing)",
             reason ?? $"only in the {(onRight ? "right" : "left")} tape"));
     }
 
-    private static void CompareRecords(TapeRecord a, TapeRecord b, DiffResult result)
+    private static void CompareRecords(TapeRecord a, TapeRecord b, DiffResult result, Policy policy)
     {
         result.MatchedRecords++;
         int before = result.Differences.Count;
@@ -330,7 +467,7 @@ public static class TapeComparer
         var right = b.Raw.Raw.Where(kv => !IsAnchor(b, kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         // Boundary key 9: Spirebird snapshots players[0] (the host), Cairn the local player. On a joiner's tape they
         // differ, so compare Spirebird's key 9 with the matching entry of Cairn's per-player key 12.
-        if (a.KindValue == (int)RecordKind.Boundary && left.GetValueOrDefault(9L) is { } spire9 && right.GetValueOrDefault(9L) is { } cairn9
+        if (policy.Builtin && a.KindValue == (int)RecordKind.Boundary && left.GetValueOrDefault(9L) is { } spire9 && right.GetValueOrDefault(9L) is { } cairn9
             && !Equal(spire9, cairn9) && right.GetValueOrDefault(12L) is Dictionary<object, object?> perPlayer)
         {
             var match = perPlayer.FirstOrDefault(kv => Equal(kv.Value, spire9));
@@ -341,8 +478,7 @@ public static class TapeComparer
                     $"Spirebird's key 9 is player {match.Key} (players[0]); Cairn's key 9 is the local player; matched Cairn's key 12 entry instead"));
             }
         }
-        CompareValues(prefix, left, right, result, (path, lv, rv) =>
-            ExpectedRules.ForRecord(a.KindValue, path[(prefix.Length + 1)..], lv, rv) ?? ExpectedRules.ForAux(a, path[(prefix.Length + 1)..], lv));
+        CompareValues(prefix, left, right, result, (path, lv, rv) => policy.Record(a, path[(prefix.Length + 1)..], lv, rv));
         if (result.Differences.Count == before) result.IdenticalRecords++;
     }
 
@@ -388,7 +524,7 @@ public static class TapeComparer
     public static string Format(object? o) => o switch
     {
         null => "null",
-        string s => "\"" + (s.Length > 60 ? s[..60] + $"…({s.Length} chars)" : s).Replace("\n", "\\n") + "\"",
+        string s => "\"" + (s.Length > Width ? s[..Width] + $"…({s.Length} chars)" : s).Replace("\n", "\\n") + "\"",
         byte[] bytes => $"h'{Convert.ToHexString(bytes.Take(16).ToArray())}{(bytes.Length > 16 ? "…" : "")}'({bytes.Length} bytes)",
         List<object?> l => "[" + string.Join(",", l.Take(8).Select(Format)) + (l.Count > 8 ? $",…{l.Count} items" : "") + "]",
         Dictionary<object, object?> d => "{" + string.Join(", ", d.Take(6).Select(kv => $"{kv.Key}:{Format(kv.Value)}")) + (d.Count > 6 ? ",…" : "") + "}",

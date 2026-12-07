@@ -78,6 +78,13 @@ rollback and discarded-decision counts, the custom-run flag, combat-state dumps)
 Everything else is unexpected. Records are aligned by kind and type, so one missing record shows up as one difference
 instead of shifting the rest. Exit code 0 means no unexpected differences. Copy tapes out first; the tool only reads them.
 
+`--rules FILE` takes the expected differences from a JSON rule file instead (the built-in Spirebird rules then apply
+only when the two tapes come from different recorders, if the file says so); `RuleFile.cs` documents the format.
+`--pairs ORIGINALS_DIR RERECORDS_DIR --rules FILE --out DIR` is the round-trip check: each tape in RERECORDS_DIR, a
+replay recorded again with the test option `record_replays`, is paired with the tape it replayed (same seed and
+recording player), compared, and written up in `DIR\summary.md` with one `.diff.txt` per pair. sts2-envs runs it as
+`sts2env.ps1 rerecord ENV` with its `tools\rerecord-rules.json`. `--width N` shows longer strings (default 60).
+
 ## Layout
 - `src/Spgn`: tape reader, copied from `spgn-replay` (container, CBOR, typed records, ID table, deck CRC, replay script).
 - `src/SpgnWriter`: game-independent writer: CBOR encoder, record builders, journal, tape assembly.

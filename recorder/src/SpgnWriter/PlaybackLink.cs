@@ -88,15 +88,19 @@ public enum RecordDecision
     Replay,
     /// <summary>The run does not save and <c>record_unsaved_runs</c> is off.</summary>
     Unsaved,
+    /// <summary>A replay drives the run and the test option <c>record_replays</c> is on: recorded in a journal of its own.</summary>
+    ReRecord,
 }
 
 public static class RecordingPolicy
 {
     /// <param name="replaying">Cairn Playback's <c>IsReplaying</c>; null when the mod is absent or could not be read.</param>
-    public static RecordDecision OnRunStarted(bool enabled, bool? replaying, bool shouldSave, bool recordUnsavedRuns)
+    /// <param name="recordReplays"><c>record_replays</c>, a test option (off by default) that records replays too.</param>
+    public static RecordDecision OnRunStarted(bool enabled, bool? replaying, bool shouldSave, bool recordUnsavedRuns,
+        bool recordReplays = false)
     {
         if (!enabled) return RecordDecision.Disabled;
-        if (replaying == true) return RecordDecision.Replay;
+        if (replaying == true) return recordReplays ? RecordDecision.ReRecord : RecordDecision.Replay;
         if (!shouldSave && !recordUnsavedRuns) return RecordDecision.Unsaved;
         return RecordDecision.Record;
     }

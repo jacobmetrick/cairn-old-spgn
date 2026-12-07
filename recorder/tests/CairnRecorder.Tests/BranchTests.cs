@@ -228,6 +228,16 @@ public class ReplayAwarenessTests
         Assert.Equal(expected, RecordingPolicy.OnRunStarted(enabled, replaying, shouldSave, recordUnsaved));
 
     [Theory]
+    // record_replays (a test option, off by default) records a replay into a journal of its own; nothing else changes.
+    [InlineData(true, true, false, false, RecordDecision.ReRecord)]
+    [InlineData(true, true, true, true, RecordDecision.ReRecord)]
+    [InlineData(false, true, false, true, RecordDecision.Disabled)]
+    [InlineData(true, null, false, false, RecordDecision.Unsaved)]
+    [InlineData(true, false, true, false, RecordDecision.Record)]
+    public void RecordReplaysReRecordsOnlyReplays(bool enabled, bool? replaying, bool shouldSave, bool recordUnsaved, RecordDecision expected) =>
+        Assert.Equal(expected, RecordingPolicy.OnRunStarted(enabled, replaying, shouldSave, recordUnsaved, recordReplays: true));
+
+    [Theory]
     [InlineData(true, true, false, true)]
     [InlineData(false, true, false, false)]
     [InlineData(true, false, false, false)]

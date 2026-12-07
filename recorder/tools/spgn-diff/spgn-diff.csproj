@@ -10,5 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Spgn/Spgn.csproj" />
+    <ProjectReference Include="../../src/SpgnWriter/SpgnWriter.csproj" />
   </ItemGroup>
 </Project>

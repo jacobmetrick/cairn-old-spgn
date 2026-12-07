@@ -14,7 +14,7 @@ and surveys may name mods.
 Before merging or pushing to main, commit everything, then run
 `powershell -ExecutionPolicy Bypass -File tools\check-all-targets.ps1` and merge only if every target (v0.111, v0.113,
 v0.114, ...) says OK with zero failed tests. It builds and tests each one against the game copies in `sts2-envs\builds`
-(T0_TIME). A change can compile for the newest game and still break an older one. A known failure gets
+(all targets at once: about 30 s when nothing changed, about 1 min after a change). A change can compile for the newest game and still break an older one. A known failure gets
 `[Fact(Skip = "<reason, where it is tracked>")]`, never a by-eye pass. The tests also read the user's tapes from the
 main checkout's `tapes\` and the spec's vectors from `..\spgn-spec\vectors` when they are there (skipped otherwise).
 The pre-push hook in `.githooks` runs it on any push to main (`git config core.hooksPath .githooks` turns it on);

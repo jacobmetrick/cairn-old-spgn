@@ -1,0 +1,234 @@
+# cairn-sim as a native library for Cairn Playback's seek by simulation, on Windows, Linux and macOS.
+#
+# Fork-only (jacobmetrick/spire-mentor), runs on pushes to cairn/* branches that touch the engine. Per commit:
+#   cairn-sim-<sha>-win-x64         cairn_sim.dll      x86_64, static C runtime: imports only system DLLs, so it
+#                                                       loads without the Visual C++ redistributable (Nano Server)
+#   cairn-sim-<sha>-linux-x64       libcairn_sim.so    x86_64, glibc >= 2.28 (zig linker), so it loads on
+#                                                       Ubuntu 20.04, SteamOS 3 and the Steam Linux Runtime
+#   cairn-sim-<sha>-osx-universal   libcairn_sim.dylib arm64 + x86_64 (lipo), macOS >= 11
+# each with commit.txt. Playback's tools/fetch-cairn-sim.ps1 downloads them for the commit native/cairn-sim.lock pins.
+# Every library is checked as the game would use it: dlopen() from C, and NativeLibrary.TryLoad on its full path
+# from .NET (as SimSeek.cs does; the DLL from .NET only), with `version` and a `seek` on tests/fixtures/first-floors.jsonl.
+# The Windows one also runs in Nano Server, the Linux one
+# in Debian 10 (glibc 2.28), the macOS one on Apple Silicon and on Intel.
+name: cairn-sim-native
+
+on:
+  push:
+    branches: ['cairn/**']
+    paths:
+      - 'sts2-rs/**'
+      - '.github/workflows/cairn-sim-native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: cairn-sim-native-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # The commit the library reports as engine_commit (seek.rs); without it the library would run git at run time.
+  CAIRN_SIM_COMMIT: ${{ github.sha }}
+  FIXTURE: sts2-rs/crates/cairn-sim/tests/fixtures/first-floors.jsonl
+
+jobs:
+  linux:
+    name: linux-x64 (build, nextest, checks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sts2-rs
+          key: cairn-sim-native
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-zigbuild
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - name: nextest
+        working-directory: sts2-rs
+        run: cargo nextest run -p cairn-sim
+      - name: build (glibc 2.28)
+        working-directory: sts2-rs
+        run: cargo zigbuild -p cairn-sim --lib --profile pyext --target x86_64-unknown-linux-gnu.2.28
+      - name: exports and glibc
+        run: |
+          lib=sts2-rs/target/x86_64-unknown-linux-gnu/pyext/libcairn_sim.so
+          mkdir -p out && cp "$lib" out/ && echo "$GITHUB_SHA" > out/commit.txt
+          file out/libcairn_sim.so
+          nm -D --defined-only out/libcairn_sim.so | grep -E ' T cairn_sim_(call|free)$'
+          echo "needed:"; readelf -d out/libcairn_sim.so | grep NEEDED
+          max=$(objdump -T out/libcairn_sim.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "newest glibc symbol: $max"
+          test "$(printf '%s\nGLIBC_2.28\n' "$max" | sort -V | tail -1)" = GLIBC_2.28
+      - name: dlopen check
+        run: |
+          zig cc -target x86_64-linux-gnu.2.28 -O1 -o out-check sts2-rs/crates/cairn-sim/ffi-check/dlopen_check.c -ldl
+          ./out-check "$PWD/out/libcairn_sim.so" "$FIXTURE" 6 v0.114.0
+          docker run --rm -v "$PWD:/w" -w /w debian:buster-slim sh -c \
+            'ldd --version | head -1 && ./out-check /w/out/libcairn_sim.so "$0" 6 v0.114.0' "$FIXTURE"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: .NET NativeLibrary.TryLoad check
+        run: dotnet run --project sts2-rs/crates/cairn-sim/ffi-check/dotnet -- "$PWD/out/libcairn_sim.so" "$FIXTURE" 6 v0.114.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cairn-sim-${{ github.sha }}-linux-x64
+          path: out/
+          if-no-files-found: error
+          retention-days: 90
+
+  windows:
+    name: win-x64 (build, nextest, imports, checks)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sts2-rs
+          key: cairn-sim-native
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: nextest
+        working-directory: sts2-rs
+        run: cargo nextest run -p cairn-sim
+      # The static C runtime: the game ships no Visual C++ redistributable, so VCRUNTIME140.dll may be missing.
+      # Scoped to this build (and, with an explicit --target, to the library's own crates, not build scripts or
+      # proc macros), as Cairn Playback's tools/build-cairn-sim.ps1 does; the rest of the workspace keeps /MD.
+      - name: build (static CRT)
+        working-directory: sts2-rs
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build -p cairn-sim --lib --profile pyext --target x86_64-pc-windows-msvc
+          New-Item -ItemType Directory -Force ../out | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/pyext/cairn_sim.dll ../out/
+          Set-Content ../out/commit.txt $env:GITHUB_SHA -Encoding ascii
+      - name: imports and exports
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          $deps = & $dumpbin /nologo /dependents out/cairn_sim.dll
+          $deps
+          & $dumpbin /nologo /exports out/cairn_sim.dll | Select-String 'cairn_sim_(call|free)$'
+          $dlls = $deps | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          $bad = $dlls | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase|concrt)' }
+          if ($bad) { throw "C runtime imports: $($bad -join ', ')" }
+          if (-not $dlls) { throw 'no imports read' }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: .NET NativeLibrary.TryLoad check
+        run: dotnet run --project sts2-rs/crates/cairn-sim/ffi-check/dotnet -- "$PWD/out/cairn_sim.dll" "$env:FIXTURE" 6 v0.114.0
+      # A clean Windows without the Visual C++ redistributable: Nano Server (the runner's build), process isolation,
+      # the harness published self-contained.
+      - name: load check in Nano Server (no VC++ redistributable)
+        run: |
+          dotnet publish sts2-rs/crates/cairn-sim/ffi-check/dotnet -c Release -r win-x64 --self-contained -o pub
+          $build = [Environment]::OSVersion.Version.Build
+          $tag = if ($build -ge 26100) { 'ltsc2025' } else { 'ltsc2022' }
+          docker run --rm --isolation process -v "${PWD}:C:\w" mcr.microsoft.com/windows/nanoserver:$tag `
+            cmd /c "dir C:\Windows\System32\vcruntime140.dll & C:\w\pub\FfiCheck.exe C:\w\out\cairn_sim.dll C:\w\$($env:FIXTURE -replace '/','\') 6 v0.114.0"
+          if ($LASTEXITCODE -ne 0) { throw "check in nanoserver:$tag failed ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cairn-sim-${{ github.sha }}-win-x64
+          path: out/
+          if-no-files-found: error
+          retention-days: 90
+
+  macos-build:
+    name: osx-universal (build, nextest)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sts2-rs
+          key: cairn-sim-native
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: nextest (arm64)
+        working-directory: sts2-rs
+        run: cargo nextest run -p cairn-sim
+      - name: build arm64 + x86_64, lipo
+        working-directory: sts2-rs
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build -p cairn-sim --lib --profile pyext --target aarch64-apple-darwin
+          cargo build -p cairn-sim --lib --profile pyext --target x86_64-apple-darwin
+          mkdir -p ../out
+          lipo -create -output ../out/libcairn_sim.dylib \
+            target/aarch64-apple-darwin/pyext/libcairn_sim.dylib target/x86_64-apple-darwin/pyext/libcairn_sim.dylib
+          # An ad-hoc signature on both slices (arm64 code must carry one to run); not a Developer ID.
+          codesign --force --sign - ../out/libcairn_sim.dylib
+          echo "$GITHUB_SHA" > ../out/commit.txt
+      - name: exports, architectures, install name, minimum macOS
+        run: |
+          lib=out/libcairn_sim.dylib
+          file "$lib"; lipo -info "$lib"
+          for a in arm64 x86_64; do nm -gU -arch $a "$lib" | grep -E ' T _cairn_sim_(call|free)$'; done
+          otool -L "$lib"
+          otool -l -arch arm64 "$lib" | grep -A4 LC_BUILD_VERSION
+          codesign -dv "$lib" 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cairn-sim-${{ github.sha }}-osx-universal
+          path: out/
+          if-no-files-found: error
+          retention-days: 90
+
+  macos-check:
+    name: osx check on ${{ matrix.runner }}
+    needs: macos-build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            sts2-rs/crates/cairn-sim/ffi-check
+            sts2-rs/crates/cairn-sim/tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: cairn-sim-${{ github.sha }}-osx-universal
+          path: out
+      - name: dlopen check
+        run: |
+          uname -m
+          cc -O1 -o out-check sts2-rs/crates/cairn-sim/ffi-check/dlopen_check.c
+          ./out-check "$PWD/out/libcairn_sim.dylib" "$FIXTURE" 6 v0.114.0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: .NET NativeLibrary.TryLoad check
+        run: dotnet run --project sts2-rs/crates/cairn-sim/ffi-check/dotnet -- "$PWD/out/libcairn_sim.dylib" "$FIXTURE" 6 v0.114.0

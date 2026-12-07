@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spire-mentor documentation</title>
+<meta name="description" content="A bit-exact Rust re-implementation of Slay the Spire 2, an AI trained on it by reinforcement learning that wins 80% of Ironclad Ascension 10 runs with no search, a browser workbench and an in-game mod.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 4 9v14l12 7 12-7V9z' fill='%23d9a441'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kreon:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css?v=6">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html" aria-label="spire-mentor home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 9v14l12 7 12-7V9z" fill="currentColor" opacity=".18"/><path d="M16 2 4 9v14l12 7 12-7V9zm0 4.6 8 4.7v9.4l-8 4.7-8-4.7v-9.4z" fill="oklch(0.78 0.13 76)"/></svg><span>spire-mentor</span></a>
+  <nav class="toplinks" aria-label="Site">
+    <a href="index.html" aria-current="page">Docs</a>
+    <a href="ai.html"><span class="l">How the AI plays</span><span class="s">AI</span></a>
+    <a href="training.html"><span class="l">How it's trained</span><span class="s">Training</span></a>
+    <a href="benchmarks.html"><span class="l">Benchmarks</span><span class="s">Speed</span></a>
+    <a class="gh" href="https://github.com/tfriedel/spire-mentor"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  </nav>
+  <button class="iconbtn theme" type="button" aria-label="Switch colour theme" title="Switch colour theme"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg></button>
+  <button class="menu" type="button" aria-controls="toc" aria-expanded="false" aria-label="Contents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg><span class="lbl">Contents</span></button>
+</header>
+
+<div class="layout">
+<nav id="toc" class="toc" aria-label="Contents">
+  <p class="toc-title">On this page</p>
+  <ol>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#engine">The engine</a></li>
+    <li><a href="#parity">Parity with the game</a></li>
+    <li><a href="#ai">The AI</a></li>
+    <li><a href="#workbench">Browser workbench</a></li>
+    <li><a href="#mod">Spire Mentor mod</a></li>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#repo">Repository map</a></li>
+    <li><a href="#provenance">Game content &amp; legal</a></li>
+    <li><a href="v1/index.html">V1 archive</a></li>
+  </ol>
+</nav>
+
+<main id="top">
+
+<section class="hero">
+  <h1>A fast, bit-exact Slay the Spire 2 engine in Rust, and an AI that plays it</h1>
+  <p class="lede">spire-mentor reimplements <em>Slay the Spire 2</em> in Rust,
+  checks itself against the game's own code after every action, and runs
+  fast enough to train an AI on billions of its own decisions. That AI,
+  <a href="#instinct">Instinct</a>, is one neural network that plays whole
+  runs with no search and wins 80% of Ironclad runs at Ascension 10 in the
+  simulator. Two front ends show it thinking: a browser workbench and a mod
+  for the real game.</p>
+  <figure class="shot wide">
+    <img src="img/wb-combat.webp" width="1440" height="900" alt="The browser workbench in the act-3 boss fight (Ironclad vs the Queen): the best card, Dominate+, carries a 95% win badge, and the machine-reasoning panel ranks every legal move by value and visits.">
+    <figcaption>The browser workbench in the act-3 boss fight, here with the
+    combat search as the advisor: it marks the best card with its win chance,
+    and the machine-reasoning panel ranks every legal move.</figcaption>
+  </figure>
+</section>
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>Six pieces, each usable on its own:</p>
+  <div class="cards">
+    <article><h3>Engine</h3><p>Rust, deterministic, the whole game: five characters, ~580 cards, ~300 relics, three acts. Built for speed (1.3 M actions a second on one core, 31 M on a 24-core server; about 1,500× the shipped game's throughput per core), checked against the game's own code after every action, and usable from Python.</p></article>
+    <article><h3>Parity harness</h3><p>Runs the game's own assembly headless and checks the engine against it after every single action, plus a fuzzer that hunts for divergences.</p></article>
+    <article><h3>The AI</h3><p><a href="#instinct">Instinct</a>: one transformer that makes every decision of a run, fights included, in a single forward pass with no search. Trained end to end by self-play in the simulator, it wins 80% of Ironclad runs at A10 and 53 to 72% with the other five characters. The earlier agent, a chance-node MCTS for fights plus a PPO run policy per character, won 21% of Ironclad A10 test runs where Instinct won 81%; it remains as an analysis tool and a fallback.</p></article>
+    <article><h3>Workbench</h3><p>The game in your browser, on any platform: rewind and branch, Instinct as advisor or player, autobattle, post-run blunder review, the combat search tree, state import from the real game, and SimLab.</p></article>
+    <article><h3>Spire Mentor</h3><p>A mod that puts the AI inside the real game as a coach, an autopilot and a rewind button.</p></article>
+    <article><h3>Extraction &amp; wiki</h3><p><code>just import-game</code> decompiles your copy and extracts data, art and sound; a generator builds a static wiki.</p></article>
+  </div>
+</section>
+
+<section id="engine">
+  <h2>The engine</h2>
+  <p><code>sts2-rs</code> re-implements the game's rules in Rust, for game
+  build <strong>v0.111.0</strong> by default (the stable v0.111.1 plays
+  identically; the v0.113.0 beta with its sixth character, The Fool, and the
+  older v0.107.1 are also modelled), with the game's decompiled C# as the
+  specification for every mechanic. It is not an approximation: the random
+  number generator is a hand port of the game's <code>MegaRandom</code> (a
+  Xoshiro256** generator with Splitmix64 seeding, which replaced .NET's
+  <code>System.Random</code> after v0.103.x), and every RNG stream is consumed
+  in the game's order. A seed yields the same map, the same card rewards, the same
+  shuffles and the same monster rolls as the real game.</p>
+
+  <div class="table-wrap">
+  <table>
+    <caption>Content implemented in the engine</caption>
+    <thead><tr><th>Kind</th><th class="num">Count</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Characters</td><td class="num">5</td><td>Ironclad, Silent, Defect, Regent, Necrobinder</td></tr>
+      <tr><td>Cards</td><td class="num">580</td><td>card ids incl. colorless, status and curse cards</td></tr>
+      <tr><td>Relics</td><td class="num">297</td><td></td></tr>
+      <tr><td>Potions</td><td class="num">63</td><td></td></tr>
+      <tr><td>Powers</td><td class="num">272</td><td></td></tr>
+      <tr><td>Monsters</td><td class="num">121</td><td>with their intent state machines</td></tr>
+      <tr><td>Events</td><td class="num">69</td><td>incl. the Ancients</td></tr>
+      <tr><td>Acts</td><td class="num">3</td><td>4 act models (act 1 rolls Overgrowth or Underdocks)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Performance</h3>
+  <p><strong><a href="benchmarks.html">Full benchmarks →</a></strong> one
+  core against the whole machine, the shipped game compared five ways,
+  Instinct's training and inference speed, the search, the hardware, and two
+  other Slay the Spire 2 simulators.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Measurement</th><th class="num">Result</th></tr></thead>
+    <tbody>
+      <tr><td>Random-play fights per second, one core</td><td class="num">59,400</td></tr>
+      <tr><td>Engine actions per second, same fights, one core</td><td class="num">1.30 M (766 ns each)</td></tr>
+      <tr><td>The same on the whole machine (24 cores, 48 threads)</td><td class="num">1.41 M fights/s<br>31.0 M actions/s</td></tr>
+      <tr><td>Against the shipped game run headless, best measured throughput</td><td class="num">1,500× per core<br>2,430× whole machine</td></tr>
+      <tr><td>Against the shipped game, CPU time per action</td><td class="num">2,970× (2,250× its game thread)</td></tr>
+      <tr><td>Against the previous engine (12 Oct 2026), same fights</td><td class="num">2.25×</td></tr>
+      <tr><td>Against two other simulators, same random-play fights, one core</td><td class="num">3.13× faster than sansb<br>sts2core 1.56× faster</td></tr>
+      <tr><td>Instinct's training, one machine with four RTX 3090</td><td class="num">8,000 decisions/s on average<br>9.0 B decisions in 313 h</td></tr>
+      <tr><td>Instinct in the browser (WASM with SIMD), a whole run</td><td class="num">8.6 ms per decision</td></tr>
+      <tr><td>The combat search behind the browser hint, 1,000 simulations</td><td class="num">13.7 ms native<br>18.4 ms WASM in Chromium</td></tr>
+      <tr><td>The same search at the hint's default 2,000 simulations, WASM in Chromium</td><td class="num">39.9 ms</td></tr>
+      <tr><td>Search on an Act-1 boss, 8,000 simulations (the advisor's setting then; heuristic playouts)</td><td class="num">275 ms on 1 thread<br>39.6 ms on 8</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">The engine and search rows were measured on 14 October
+  2026 on one AMD EPYC 7443P server (24 cores, 48 threads, Linux) on a quiet
+  host, with plain release builds; medians of interleaved runs. The Instinct
+  rows are from November 2026 and are described on the benchmarks page. The fights are random play: Ironclad's
+  starter deck and Burning Blood against each of the 22 Act-1 Overgrowth
+  encounters in turn, 22.0 actions per fight on average (an action is a card
+  play or an end of turn). One core means one process on one physical core
+  with its second hardware thread idle. The shipped game is its own assembly
+  run headless by the project's harness on the same fights. One game process
+  spends most of its time asleep in the harness's 1 ms polling, so the fair
+  comparison runs many game processes at once, the best counts measured:
+  16 on one core, 192 on the machine. Earlier versions of this page said 23,000×: that
+  was the wall time of one cold game process per fight, a different
+  measurement, explained on the <a href="benchmarks.html#game">benchmarks
+  page</a>. Both other simulators are combat only.
+  <a href="https://github.com/sansb/sts2-sim">sansb/sts2-sim</a> (game build
+  v0.111.0) is certified against checksums the real game writes, and its
+  review solver searches the true state by design; the 3.13× has our relic
+  switched off, as Burning Blood is inert there.
+  <a href="https://github.com/lain-wood/sts2core">lain-wood/sts2core</a> is
+  effectively Ironclad only, with partial content and its own RNG, and its
+  live solver is given the true draw-pile order. The comparison is random
+  play, with no search involved (<a href="benchmarks.html#others">details</a>).
+  Method:
+  <a href="https://github.com/tfriedel/spire-mentor/blob/main/sts2-rs/docs/perf/2026-10-14-benchmarks.md">2026-10-14-benchmarks.md</a>.</p>
+
+  <h3>Workspace</h3>
+  <p>A cargo workspace of fifteen crates: <code>sts2-core</code> (state, hooks,
+  damage, powers, RNG), <code>sts2-content</code> (every card, relic, potion,
+  monster and event), <code>sts2-e2e</code> (Instinct: its tokenizer, its
+  network and the training rollout loop), <code>sts2-mcts</code>,
+  <code>sts2-runai</code> (run arena, seed panels, the version 1 nets with
+  ONNX inference), <code>sts2-advisor</code> (the mod's advisor process),
+  <code>sts2-cli</code> (REPL, replays, sweeps), <code>sts2-wire</code>,
+  <code>sts2-py</code> (PyO3 bindings), <code>sts2-bench</code>,
+  <code>sts2-workbench</code> + <code>sts2-workbench-wasm</code>, and helpers.
+  7,000+ Rust tests, plus a <code>cargo-fuzz</code> target on the combat step.</p>
+</section>
+
+<section id="parity">
+  <h2>Parity with the game</h2>
+  <p>Claims of accuracy are cheap, so the project checks them mechanically.
+  The game's own C# assembly, taken from <em>your</em> copy, is IL-patched and run
+  headless with Godot stubbed out. The engine and that oracle then play the
+  same seed with the same actions, in lockstep:</p>
+
+  <figure class="diagram" aria-label="Lockstep parity: one seed and action list feeds the game's C# oracle and the Rust engine; their states are compared after every action">
+    <div class="lane"><span class="box">seed + actions</span></div>
+    <div class="lane split">
+      <span class="box game">game's C# assembly<br><small>headless oracle</small></span>
+      <span class="box rust">Rust engine<br><small>sts2-rs</small></span>
+    </div>
+    <div class="lane"><span class="box cmp">compare after <em>every</em> action:<br><small>HP, block, energy, powers · ordered draw/discard/exhaust piles · hand costs · relics · monster state</small></span></div>
+    <div class="lane"><span class="box">first divergence → bucketed (draw order, hand cost, …)</span></div>
+  </figure>
+
+  <ul class="facts">
+    <li><strong>Fuzzed combat parity</strong> on seeds covering every card
+    (base and upgraded), every card against every arena, pairwise hook
+    interactions and 30-turn fights; the full tier runs 5,000 seeds. In the
+    last full sweeps Ironclad was clean on all 6,104 fights (June 2026) and
+    the other four characters on 99.4–99.8% of about 5,750 each (July 2026),
+    with a known tail still open.</li>
+    <li><strong>Whole-run parity 1,232 of 1,250</strong> runs clean (July
+    2026; five characters at Ascensions 0, 2, 5, 8 and 10): map generation,
+    event pools, rewards, shops and the run state carried between acts. The
+    runs use a random policy, so most end in Act 1.</li>
+    <li>No full sweep has run since July 2026, and the engine has changed
+    since. Checks against fights recorded from the real game, with the
+    game's own checksums, are planned but not done.</li>
+    <li>Freshness gates refuse to compare against a stale engine build or a
+    stale oracle: a source hash is compiled into the Python extension and
+    checked at load.</li>
+    <li>The browser build is held to the same standard: 46 recorded
+    scenarios, 8,454 requests, zero divergences between the WASM workbench
+    and the Python one.</li>
+  </ul>
+  <p>Details: <a href="https://github.com/tfriedel/spire-mentor/blob/main/sts2-pycli/docs/parity-suite.md">parity-suite.md</a>.</p>
+</section>
+
+<section id="ai">
+  <h2>The AI</h2>
+  <p>The project's AI is <strong>Instinct</strong>, a single network that
+  plays whole runs without search. Read more:
+  <a href="ai.html">How the AI plays</a> (what it sees and decides, hidden
+  information, the network) and <a href="training.html">How it's
+  trained</a> (PPO over whole runs, compute, the campaign, evaluation).</p>
+
+  <h3 id="instinct">Instinct: one network, no search</h3>
+  <p>Instinct is a transformer (4 blocks, width 256, about 6 million
+  parameters) that makes every decision of a run: card plays, potions and
+  targets in a fight, and paths, card rewards, shops, events and rest sites
+  between fights. Each decision is one forward pass. It sees only what the
+  game shows a player, never the draw order or a monster's next roll. It was
+  trained end to end with PPO by self-play over full runs in the simulator;
+  after a short warm start from the earlier nets there is no teacher, no
+  human data and no search in the loop. One net plays Ironclad, Silent,
+  Defect, Regent and Necrobinder on game build v0.111.0; The Fool, new in
+  v0.113.0, has its own net trained on that build. Instinct is the mod's
+  brain; where its nets don't cover a run, the search answers instead. In
+  the workbench you can pick either brain.</p>
+  <div class="table-wrap fit">
+  <table>
+    <caption>Instinct: simulator win rate at Ascension 10, greedy play, no search</caption>
+    <thead><tr><th>Character</th><th class="num">Win rate</th></tr></thead>
+    <tbody>
+      <tr><td>Ironclad</td><td class="num">79.9%<br><small>799 / 1,000</small></td></tr>
+      <tr><td>Defect</td><td class="num">71.8%<br><small>359 / 500</small></td></tr>
+      <tr><td>Regent</td><td class="num">65.8%<br><small>329 / 500</small></td></tr>
+      <tr><td>Silent</td><td class="num">60.8%<br><small>304 / 500</small></td></tr>
+      <tr><td>Necrobinder</td><td class="num">52.8%<br><small>264 / 500</small></td></tr>
+      <tr><td>The Fool <small>(v0.113.0, own net, 850 M)</small></td><td class="num">59.4%<br><small>297 / 500</small></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">The shipped five-character net is its training lane's
+  4.5-billion-decision milestone (shipped 23 November 2026); the lane is
+  still training. The Fool's net is its own lane's 850-million milestone,
+  trained mostly on Fool runs. Greedy
+  play means the net always takes its top choice. Each lane measured its net
+  with its own evaluation on its DEV seed panel (seeds from 160,000,000,
+  Act 1 rolled between Overgrowth and Underdocks) in the engine it trained
+  on; a cell's 95% interval is about ±4.4 pp (±2.5 pp for Ironclad). The
+  nets are trained with an
+  out-of-combat potion menu that the shipped hosts leave off. Records:
+  <code>sts2-pycli/data/e2e/*.provenance.md</code>.</p>
+
+  <div class="table-wrap fit">
+  <table>
+    <caption>Instinct against the search agent: Ironclad, Ascension 10, the same 4,000 sealed test seeds</caption>
+    <thead><tr><th>Agent</th><th class="num">Wins</th><th class="num">Win rate</th></tr></thead>
+    <tbody>
+      <tr><td>Instinct, Ironclad-only net (9.0 B decisions), no search</td><td class="num">3,255 / 4,000</td><td class="num">81.4%</td></tr>
+      <tr><td>Search agent: run policy <code>cont300_it1150</code> + MCTS, 1,000 simulations (4,000 at bosses)</td><td class="num">846 / 4,000</td><td class="num">21.2%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">The pre-registered, single read of the first Instinct
+  training campaign (4–17 November 2026, 313 hours on one machine with four
+  RTX 3090s, 9.0 billion decisions, game build v0.111.0): 81.38% against
+  21.15%, +60.2 pp paired (95% interval +58.5 to +61.8). The search played
+  at the promotion gates' budget, not the advisor's larger one. An
+  earlier checkpoint of that campaign was the starting point of the
+  five-character lane above.
+  Write-up:
+  <code>docs/experiments/2026-11-17-ironclad-e2e-campaign-report.md</code>.</p>
+  <p class="note"><strong>On the game's own code.</strong> An earlier
+  milestone of the five-character net (2.5 B) also played 300 Ironclad A10 seeds twice: in the Rust engine and through
+  the game's real assembly run headless, with the game's own RNG. It won
+  79.7% in the engine and 78.7% on the real game code (31 seeds differed, 17
+  against 14, p = 0.72), so the simulator's numbers carry over. Write-up:
+  <code>docs/experiments/2026-11-21-spire-bench-paired.md</code>.</p>
+
+  <h3 id="search-agent">Version 1: search plus a run policy</h3>
+  <p>Until November 2026 the project's AI was a different design: a
+  chance-node Monte-Carlo tree search played every fight, and a transformer
+  trained with PPO, one per character, made the choices in between. It won
+  21% of Ironclad runs at Ascension 10 on the seeds where Instinct's first
+  net won 81%. The search is still part of the workbench and the mod: it
+  draws the search tree and the principal line, gives win estimates, powers
+  the reviews and SimLab, and answers where Instinct cannot.</p>
+  <p>Its documentation is kept as it stood: <a href="v1/index.html#ai">the
+  version 1 site</a>, with the win rates of its champions by ascension
+  level, the real-game runs through the mod,
+  <a href="v1/ai.html">how the search works</a> and
+  <a href="v1/training.html">how the run policies were trained and
+  promoted</a>.</p>
+</section>
+
+<section id="workbench">
+  <h2>Browser workbench</h2>
+  <p>The engine compiled to WebAssembly, running in a Web Worker behind a
+  React UI styled after the game. No server: saves live in IndexedDB and the
+  site installs as an offline app. Without the game it runs with the real
+  card text and placeholder art; <code>just import-game</code> fills in the
+  real art and sound from your copy.</p>
+
+  <div class="gallery" id="wb-gallery">
+    <figure class="shot wide">
+      <a href="img/wb-combat.webp"><img src="img/wb-combat.webp" width="1440" height="900" loading="lazy" alt="A hint in the act-3 boss fight (Ironclad vs the Queen): the best card, Dominate+, carries a 95% win badge, and the machine-reasoning panel ranks every legal move by value and visits."></a>
+      <figcaption>A hint in the act-3 boss fight (Ironclad vs the Queen): the best card, Dominate+, carries a 95% win badge, and the machine-reasoning panel ranks every legal move by value and visits.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-search-tree.webp"><img src="img/wb-search-tree.webp" width="1440" height="900" loading="lazy" alt="The MCTS search tree for that position, as an outline: the most-visited line expanded through chance nodes (the possible draws), with visits, Q values and predicted outcomes."></a>
+      <figcaption>The search tree for that position (a version 1 tool that is still included), as an outline: the most-visited line expanded through chance nodes (the possible draws), with visits, Q values and predicted outcomes.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-regret-coach.webp"><img src="img/wb-regret-coach.webp" width="1440" height="900" loading="lazy" alt="The live regret coach flags a move as you make it: Shrug It Off (87%) instead of drinking Beetle Juice (98%)."></a>
+      <figcaption>The live regret coach flags a move as you make it: Shrug It Off (87%) instead of drinking Beetle Juice (98%).</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-map.webp"><img src="img/wb-map.webp" width="1440" height="900" loading="lazy" alt="The act-1 map with the planned route to the boss and the run policy ranking the next room."></a>
+      <figcaption>The act-1 map with the planned route to the boss and the run policy ranking the next room.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-card-reward.webp"><img src="img/wb-card-reward.webp" width="1440" height="900" loading="lazy" alt="A card reward: each pick with its effect on the deck and a rollout act-win rate; the run policy&#x27;s own pick probabilities below."></a>
+      <figcaption>A card reward: each pick with its effect on the deck and a rollout act-win rate; the run policy's own pick probabilities below.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-event.webp"><img src="img/wb-event.webp" width="1440" height="900" loading="lazy" alt="The opening Neow event: act-win rate over rollouts for every option."></a>
+      <figcaption>The opening Neow event: act-win rate over rollouts for every option.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-shop.webp"><img src="img/wb-shop.webp" width="1440" height="900" loading="lazy" alt="The shop with an act-win estimate under every card, potion and relic."></a>
+      <figcaption>The shop with an act-win estimate under every card, potion and relic.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-branch-tree.webp"><img src="img/wb-branch-tree.webp" width="1440" height="900" loading="lazy" alt="After a rewind: the run tree forks at a card reward, and both branches stay playable."></a>
+      <figcaption>After a rewind: the run tree forks at a card reward, and both branches stay playable.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-deck-analysis.webp"><img src="img/wb-deck-analysis.webp" width="1440" height="900" loading="lazy" alt="Deck analysis: damage, block and velocity profile with warnings (“energy-limited”, “deck clogged with basics”)."></a>
+      <figcaption>Deck analysis: damage, block and velocity profile with warnings (“energy-limited”, “deck clogged with basics”).</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-watch-ai.webp"><img src="img/wb-watch-ai.webp" width="1440" height="900" loading="lazy" alt="Watch the AI play: the PPO champion and MCTS playing a Silent run live, here at the act-1 boss."></a>
+      <figcaption>Watch the AI play a Silent run live, here at the act-1 boss (recorded with the version 1 agent).</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-ai-victory.webp"><img src="img/wb-ai-victory.webp" width="1440" height="900" loading="lazy" alt="…and winning it: 48 floors (the screenshot shows 45: it predates the workbench adopting the game's count, which includes the Ancient that opens each act), 29 cards, 15 relics, with the replay one click away."></a>
+      <figcaption>…and winning it: 48 floors (the screenshot shows 45: it predates the workbench adopting the game's count, which includes the Ancient that opens each act), 29 cards, 15 relics, with the replay one click away.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-replay.webp"><img src="img/wb-replay.webp" width="1440" height="900" loading="lazy" alt="The replay viewer: scrub any recorded run step by step and “play from here”."></a>
+      <figcaption>The replay viewer: scrub any recorded run step by step and “play from here”.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-regret-review.webp"><img src="img/wb-regret-review.webp" width="1440" height="900" loading="lazy" alt="Post-combat regret review: every decision re-searched, the costliest plays listed first."></a>
+      <figcaption>Post-combat regret review: every decision re-searched, the costliest plays listed first.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-run-review.webp"><img src="img/wb-run-review.webp" width="1440" height="900" loading="lazy" alt="Run review: the outlook-score curve over a whole run, with the turning points and a re-check for each."></a>
+      <figcaption>Run review: the outlook-score curve over a whole run, with the turning points and a re-check for each.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-simlab.webp"><img src="img/wb-simlab.webp" width="1440" height="900" loading="lazy" alt="SimLab: build any combat position by hand, then search it in the browser."></a>
+      <figcaption>SimLab: build any combat position by hand, then search it in the browser.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-simlab-study.webp"><img src="img/wb-simlab-study.webp" width="1440" height="900" loading="lazy" alt="A SimLab study: damage-taken distributions of four strategies over 30 seeds each."></a>
+      <figcaption>A SimLab study: damage-taken distributions of four strategies over 30 seeds each.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="img/wb-new-run.webp"><img src="img/wb-new-run.webp" width="1440" height="900" loading="lazy" alt="Start a run: any character, seed and ascension, played yourself or by the AI."></a>
+      <figcaption>Start a run: any character, seed and ascension, played yourself or by the AI.</figcaption>
+    </figure>
+  </div>
+
+  <h3>What you can do</h3>
+  <ul class="facts">
+    <li><strong>Play</strong> any character, seed and ascension yourself, or
+    let the AI play a whole run while you watch, then take over at any
+    point. You pick the brain: Instinct, or the version 1 search agent.</li>
+    <li><strong>Rewind and branch</strong> any decision; the run tree keeps every
+    fork, with named saves.</li>
+    <li><strong>Ask the AI</strong>: a hint for the current move, rankings
+    for card rewards, shops, events and rest sites, "play best", from
+    Instinct or from the search. With the search you also get the full
+    search tree, and the live coach flags a weak move the moment you make
+    it.</li>
+    <li><strong>Autobattle</strong>: play Slay the Spire 2 as an autobattler.
+    You make the run-level decisions (paths, cards, shops, events) and the
+    AI fights every combat; each stop shows what changed since the last one.</li>
+    <li><strong>Review</strong> a finished run to find its biggest blunders:
+    regret per decision and win-probability-added over the whole run.</li>
+    <li><strong>SimLab</strong>: a "what if" lab for a single fight. Set up
+    any combat (character, deck, HP, relics, potions, enemies, ascension) and
+    see the legal moves and what the search thinks of each. Replay the fight
+    many times to see the spread of outcomes, so you can test a card, a relic
+    or a line of play without reaching that spot in a real run.</li>
+    <li><strong>Lab tools</strong>: replay viewer, MCTS-runs browser, deck
+    analysis, and state import: paste a position copied from the live game
+    and analyse it in the browser.</li>
+  </ul>
+  <p>Run it: <code>just workbench-local</code> builds the site into
+  <code>sts2-pycli/web/dist</code> and serves it on <code>http://127.0.0.1:4173</code>.
+  With real art the build contains the game's images and sound, extracted
+  from your copy for your own use, so please run it locally and don't host it
+  publicly. Architecture: <a href="https://github.com/tfriedel/spire-mentor/blob/main/docs/browser-workbench.md">browser-workbench.md</a>.</p>
+</section>
+
+<section id="mod">
+  <h2>Spire Mentor: the AI inside the real game</h2>
+  <p>A C# mod for Slay the Spire 2 that connects the running game to the AI
+  stack over a local TCP socket. Installed but idle, it leaves the game
+  vanilla. The advisor backend is launched by the mod and ships as a
+  self-contained executable.</p>
+  <p><strong>Play with it: subscribe on the <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3821016481">Steam Workshop</a></strong>
+  (Windows; Steam installs BaseLib with it). The workbench comes bundled and
+  follows your run in the browser.</p>
+
+  <figure class="shot">
+    <img src="img/mod-hud-combat.webp" width="1600" height="900" loading="lazy" alt="The real game with the Spire Mentor advisor panel: Taunt on Haunted Ship ranked first at +0.85 with 87% of 1,000 simulations, estimated win 92%">
+    <figcaption>Combat advice in the real game, here from the search: MCTS ranks every legal move,
+    shows the principal line and estimates the chance to win the fight.</figcaption>
+  </figure>
+  <figure class="shot">
+    <img src="img/mod-hud-map.webp" width="1283" height="711" alt="The real game's map with the advisor panel recommending the right-hand unknown room at 73% over a monster room at 27%">
+    <figcaption>Route advice on the map: the run policy prefers the unknown
+    room (73%) and the route is drawn over the map.</figcaption>
+  </figure>
+  <figure class="video">
+    <div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/DcZs8ZGSDyo" title="Slay the Spire 2: AI beats Ironclad Ascension 9" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+    <figcaption>The AI beating Ironclad at Ascension 9 in the real game, through the Spire Mentor mod. The advisor panel at the top left shows the search's ranking of each move.</figcaption>
+  </figure>
+  <!-- More mod screenshots go here: <figure class="shot"> blocks with img/mod-*.webp (toolbar, rewind, card reward, autopilot). -->
+
+  <div class="cards">
+    <article><h3>Advisor</h3><p>You play. Instinct ranks the moves, card rewards, shop items and map routes. Pick the search in the workbench for MCTS statistics, the principal line and a win estimate.</p></article>
+    <article><h3>AI turns &amp; autopilot</h3><p>Let the AI take one decision or play until you stop it; autopilot plays whole runs unattended and never falls back to random play.</p></article>
+    <article><h3>Rewind</h3><p>Every room is snapshotted with its RNG state. Undo a turn, restart a room, or go back to any earlier room, bit-exact.</p></article>
+    <article><h3>Workbench link</h3><p>Open the current state in the workbench, browse the live game's tree, and rewind the real game from the page.</p></article>
+  </div>
+
+  <div class="table-wrap">
+  <table>
+    <caption>Controls</caption>
+    <thead><tr><th>Key</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><kbd>F1</kbd></td><td>Help panel: mode, keys, file locations</td></tr>
+      <tr><td><kbd>F3</kbd></td><td>Action log</td></tr>
+      <tr><td><kbd>F4</kbd></td><td>Advisor overlay on/off</td></tr>
+      <tr><td><kbd>F6</kbd></td><td>AI takes this one decision</td></tr>
+      <tr><td><kbd>F7</kbd></td><td>AI plays until you stop it</td></tr>
+      <tr><td><kbd>F8</kbd></td><td>Advisor mode on/off</td></tr>
+      <tr><td><kbd>F9</kbd> / <kbd>F10</kbd></td><td>Game speed − / +</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo to the start of the combat turn</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Restart the room</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Every key is also on the in-game toolbar, and the settings live on a
+  mod-configuration page in the main menu.</p>
+
+  <h3>Install</h3>
+  <p>Players: subscribe on the <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3821016481">Steam Workshop</a>.
+  To build it yourself: Windows, the game at v0.111.1 (stable) or the v0.113.0 beta, the .NET 9 SDK and
+  <a href="https://github.com/Alchyr/BaseLib-StS2">BaseLib</a> in the game's
+  <code>mods/</code> folder. Then <code>cd spire-mentor-mod &amp;&amp; dotnet build</code>
+  builds the mod and installs it into <code>mods/SpireMentor/</code>. Configuration,
+  the console commands and the wire protocol are in
+  <a href="https://github.com/tfriedel/spire-mentor/blob/main/spire-mentor-mod/README.md">spire-mentor-mod/README.md</a>
+  and <a href="https://github.com/tfriedel/spire-mentor/blob/main/spire-mentor-mod/PROTOCOL.md">PROTOCOL.md</a>.</p>
+</section>
+
+<section id="start">
+  <h2>Getting started</h2>
+  <p>Three tiers; each needs a little more than the last.</p>
+  <div class="tiers">
+    <article>
+      <h3>1 · Engine only</h3>
+      <p>No game needed. Rust 1.96, <code>cargo-nextest</code>, <code>just</code> 1.38+.</p>
+<pre><code>just rs-check
+just rs-test        # cargo nextest run --workspace
+just rs-doc-test</code></pre>
+    </article>
+    <article>
+      <h3>2 · Parity oracle</h3>
+      <p>Adds your game install, the .NET 9 SDK and <code>uv</code>.</p>
+<pre><code>just import-game "/path/to/Slay the Spire 2" --tier oracle
+cd sts2-pycli &amp;&amp; uv sync --dev
+just build-cs &amp;&amp; uv run pytest tests</code></pre>
+    </article>
+    <article>
+      <h3>3 · Workbench with real art</h3>
+      <p>Adds <code>ilspycmd</code>, Node 20+, the <code>wasm32-unknown-unknown</code> target and <code>wasm-bindgen-cli</code> 0.2.120.</p>
+<pre><code>just import-game "/path/to/Slay the Spire 2"
+just workbench-local   # → http://127.0.0.1:4173</code></pre>
+    </article>
+  </div>
+  <p>Use <code>cargo nextest</code>, never bare <code>cargo test</code>: tests
+  rely on per-process isolation. Full prerequisites:
+  <a href="https://github.com/tfriedel/spire-mentor/blob/main/docs/bring-your-own-game.md">bring-your-own-game.md</a>;
+  Windows: the engine tier runs from PowerShell, the rest under WSL2
+  (<a href="https://github.com/tfriedel/spire-mentor/blob/main/BUILDING-WINDOWS.md">BUILDING-WINDOWS.md</a>).</p>
+</section>
+
+<section id="repo">
+  <h2>Repository map</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Path</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td><code>sts2-rs/</code></td><td>Rust: engine, content, Instinct inference (<code>sts2-e2e</code>), MCTS, run-AI, CLI, PyO3 bindings, workbench engine (WASM)</td></tr>
+      <tr><td><code>sts2-pycli/</code></td><td>Python, C# and TypeScript: the headless C# oracle, parity suite, PPO training, the workbench web app, the real-game advisor, an MCP server so an LLM can play</td></tr>
+      <tr><td><code>spire-mentor-mod/</code></td><td>C#: the Spire Mentor mod</td></tr>
+      <tr><td><code>sts2-wiki/</code></td><td>Python / Astro: decompile, extract, generate a static wiki</td></tr>
+      <tr><td><code>scripts/import_game.py</code></td><td><code>just import-game</code>: every game-derived input from your install</td></tr>
+      <tr><td><code>docs/</code></td><td>Reference docs, ADRs, this site (<code>docs/site/</code>)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Start with <a href="https://github.com/tfriedel/spire-mentor/blob/main/ARCHITECTURE.md">ARCHITECTURE.md</a>,
+  then <a href="https://github.com/tfriedel/spire-mentor/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.
+  Training a run policy? Read the
+  <a href="https://github.com/tfriedel/spire-mentor/blob/main/docs/ppo-champion-training-playbook.md">champion training playbook</a> first.</p>
+</section>
+
+<section id="provenance">
+  <h2>Game content &amp; legal</h2>
+  <p><em>Slay the Spire 2</em> is © Mega Crit. This project is not affiliated
+  with or endorsed by Mega Crit. The repository carries the game's text and
+  extracted data so the engine, the AI and the workbench work out of the box,
+  but no art, audio, game assemblies or decompiled code. The tooling
+  extracts those from a copy of the game you own, into git-ignored paths.
+  The screenshots on this page show the game's art.</p>
+  <p>The original work is MIT-licensed. <code>sts2-pycli</code> began as a
+  fork of <a href="https://github.com/wuhao21/sts2-cli">wuhao21/sts2-cli</a>.
+  Spire Mentor started as a port of zhiyue's STS2BridgeMod from
+  <a href="https://github.com/zhiyue/sts2-rl-agent">zhiyue/sts2-rl-agent</a>.
+  The engine's early combat-loop scaffolding followed the Python simulator in
+  the same repository; it has since been rewritten against the decompiled C#.
+  See <a href="https://github.com/tfriedel/spire-mentor/blob/main/NOTICE">NOTICE</a> and
+  <a href="https://github.com/tfriedel/spire-mentor/blob/main/PROVENANCE.md">PROVENANCE.md</a>.</p>
+</section>
+
+</main>
+</div>
+
+<footer class="foot"><span>spire-mentor · MIT licence</span><span>Not affiliated with Mega Crit</span><a href="v1/index.html">Version 1 archive</a><a href="https://github.com/tfriedel/spire-mentor">Source on GitHub</a></footer>
+
+<script src="site.js?v=4"></script>
+</body>
+</html>

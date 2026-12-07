@@ -1,0 +1,79 @@
+{
+ "assumptions": {
+  "energy": 3,
+  "hand": 5,
+  "samples": 200
+ },
+ "block": {
+  "per_turn": 11.5,
+  "scaling_cards": []
+ },
+ "composition": {
+  "by_rarity": {
+   "Basic": 9,
+   "Common": 6,
+   "Uncommon": 1
+  },
+  "by_type": {
+   "Attack": 7,
+   "Skill": 9
+  },
+  "dead_cards": 0,
+  "energy_curve": {
+   "0": 4,
+   "1": 12
+  },
+  "unupgraded_basics": 8
+ },
+ "damage": {
+  "aoe_attacks": [
+   "Sweeping Beam"
+  ],
+  "attack_count": 7,
+  "per_turn": 17.3,
+  "scaling_cards": [
+   "Zap"
+  ],
+  "single_target": 15.5,
+  "vs_group": 19.2
+ },
+ "deck_size": 16,
+ "lenses": {
+  "boss": 34.4,
+  "hallway": 34.7,
+  "scaling": 34.3
+ },
+ "scores": {
+  "block": 43.6,
+  "damage": 35.1,
+  "velocity": 24.6,
+  "volume": 33.5
+ },
+ "velocity": {
+  "bottleneck": "energy",
+  "cards_per_turn": 4.5,
+  "dilution": 0.94,
+  "draw_limited_turns": 2.2,
+  "energy_limited_turns": 3.7,
+  "engine_cards": 2,
+  "extra_per_turn": 0.3,
+  "tags": {
+   "draw": 1,
+   "energy": 1
+  }
+ },
+ "warnings": [
+  {
+   "severity": "info",
+   "text": "Low velocity — few draw/energy cards; you'll often draw the wrong hand."
+  },
+  {
+   "severity": "info",
+   "text": "Energy-limited — cards stranded in hand; more energy helps, more draw won't."
+  },
+  {
+   "severity": "warn",
+   "text": "Deck clogged with basics/curses — prioritise removals."
+  }
+ ]
+}

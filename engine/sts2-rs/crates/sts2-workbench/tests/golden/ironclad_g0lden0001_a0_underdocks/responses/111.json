@@ -1,0 +1,40 @@
+{
+ "base": {
+  "block": 39.1,
+  "damage": 34.9,
+  "velocity": 37.3,
+  "volume": 37.1
+ },
+ "candidates": [
+  {
+   "delta": {
+    "block": -1.0,
+    "damage": 5.2,
+    "velocity": -1.6,
+    "volume": 0.8
+   },
+   "index": 0,
+   "scores": {
+    "block": 38.1,
+    "damage": 40.1,
+    "velocity": 35.7,
+    "volume": 37.9
+   }
+  },
+  {
+   "delta": {
+    "block": -1.9,
+    "damage": -1.7,
+    "velocity": -7.2,
+    "volume": -3.7
+   },
+   "index": 1,
+   "scores": {
+    "block": 37.2,
+    "damage": 33.2,
+    "velocity": 30.1,
+    "volume": 33.4
+   }
+  }
+ ]
+}

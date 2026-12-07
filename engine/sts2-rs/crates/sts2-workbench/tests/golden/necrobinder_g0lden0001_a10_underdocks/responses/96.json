@@ -1,0 +1,8 @@
+{
+ "action": "select_cards",
+ "args": {
+  "indices": "6"
+ },
+ "fallback": true,
+ "policy": "ppo"
+}

@@ -1,0 +1,83 @@
+{
+ "assumptions": {
+  "energy": 3,
+  "hand": 5,
+  "samples": 200
+ },
+ "block": {
+  "per_turn": 8.7,
+  "scaling_cards": [
+   "Lightning Rod"
+  ]
+ },
+ "composition": {
+  "by_rarity": {
+   "Basic": 10,
+   "Common": 4,
+   "Curse": 1,
+   "Uncommon": 1
+  },
+  "by_type": {
+   "Attack": 6,
+   "Curse": 1,
+   "Skill": 9
+  },
+  "dead_cards": 1,
+  "energy_curve": {
+   "0": 2,
+   "1": 13
+  },
+  "unupgraded_basics": 9
+ },
+ "damage": {
+  "aoe_attacks": [],
+  "attack_count": 6,
+  "per_turn": 10.5,
+  "scaling_cards": [
+   "Zap",
+   "Hotfix"
+  ],
+  "single_target": 10.5,
+  "vs_group": 10.6
+ },
+ "deck_size": 16,
+ "lenses": {
+  "boss": 19.5,
+  "hallway": 20.9,
+  "scaling": 18.7
+ },
+ "scores": {
+  "block": 35.3,
+  "damage": 23.1,
+  "velocity": 0.0,
+  "volume": 0.0
+ },
+ "velocity": {
+  "bottleneck": "energy",
+  "cards_per_turn": 3.5,
+  "dilution": 0.94,
+  "draw_limited_turns": 0.1,
+  "energy_limited_turns": 5.9,
+  "engine_cards": 0,
+  "extra_per_turn": 0.0,
+  "tags": {}
+ },
+ "warnings": [
+  {
+   "severity": "info",
+   "text": "No AOE — multi-enemy fights (Gremlins, hallways) will be slow."
+  },
+  {
+   "severity": "info",
+   "text": "Low velocity — few draw/energy cards; you'll often draw the wrong hand."
+  },
+  {
+   "severity": "info",
+   "text": "Energy-limited — cards stranded in hand; more energy helps, more draw won't."
+  },
+  {
+   "severity": "warn",
+   "text": "Deck clogged with basics/curses — prioritise removals."
+  }
+ ]
+}

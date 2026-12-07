@@ -57,6 +57,9 @@ public static class TapeRows
                 .Select(s => s.Builds.Count(b => b.AffectsGameplay)).DefaultIfEmpty(0).Max() ?? 0,
             ["mod_records"] = t.Records.Count(r => r.KindValue is ModStateKind or (int)RecordKind.ModChoice),
             ["first_run"] = IsFirstRun(h),
+            // Header key 104, the run's merged locked epochs (core 4.5): in single player the player's own, so a
+            // simulator can take the same epochs' cards, relics and potions out of its pools.
+            ["locked_epochs"] = h.LockedEpochs,
         };
     }
 

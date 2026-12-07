@@ -11,8 +11,8 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.5.5` added E19; `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E19 from 0.9.85; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
+| Producer version | `0.5.8` added E20; `0.5.5` added E19; `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E20 from 0.9.95; E19 from 0.9.85; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -54,6 +54,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E17 | keys **33**, **34** | every record | attention (screens, hovers, emotes, pings) and offers (card rewards, shops, relics, rewards screens, event options) in the gap before the record | ignores them; reads every record as before |
 | E18 | aux **`action_cancelled`** | Aux | an action the game gave an ID and cancelled before it ran | ignores it; a replayer's action IDs run low after the cancellation |
 | E19 | run params key **10**, session key **10** | header, preamble, Session | the run's act IDs in order | takes the acts from the run-history file or draws them again; a replay can get other acts |
+| E20 | preamble key **36**, header key **122** | preamble, header | the platform the game ran on and its `main_assembly_hash`, which differs between platforms of one release | ignores it; compares game versions by header key 2, as it must anyway |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -1171,6 +1172,44 @@ and mod settings draw the same acts.
 
 ---
 
+## E20. Preamble key 36, header key 122: the game's build (platform and main assembly hash)
+
+**What.** A map: key 1 = the platform the game ran on, Godot's `OS.GetName()` (`"Windows"`, `"Linux"`, `"macOS"`, ...);
+key 2 = `main_assembly_hash` from the game's `release_info.json` (`ReleaseInfo.MainAssemblyHash`, a signed 32-bit
+integer). Either key is absent when the recorder could not read it; the map is absent when neither could be read.
+Written in the preamble (key 36) when recording starts, and copied into the header (key 122), so a tape finalized from
+its journal after a crash has the same header. Preamble key 35 is not used: Cairn Recorder 0.5.0, never released,
+wrote a draft of E17 there. Cairn Recorder 0.5.8. **[source]**, **[tests]**; **not yet seen in a played run.**
+
+**Which build a tape is from.** The game version a tape was recorded on is header key 2, with the build's commit in
+key 101. Both are the same on every platform's build of one release: the Windows and native Linux builds of v0.114.0
+both say `v0.114.0` and commit `a7b9a9c0` in `release_info.json` (checked 2026-12-07). `main_assembly_hash` is not: it
+is a build-time hash of the game's main assembly, and the platforms' assemblies differ (v0.114.0: −1918903744 on
+Windows, −18123171 on Linux). The game itself uses it only to tag crash reports (`SentryService`). Key 100, the
+content-ID fingerprint, is what the game's co-op handshake compares (`PeerVersionInfo`), so it is the same on every
+platform of a release **[decompile]** of v0.114.0; **[inferred]** for a Linux tape, not yet seen on one.
+
+**Reading.** Tapes with the same key 2 are from the same game version, whatever key 122 says. A reader MUST NOT refuse
+a tape, warn about it, or fall back to another way of replaying it (for example from seek by simulation to
+fast-forwarding) because its platform or main assembly hash differs from the replaying game's. A reader MAY show the
+platform. A replay that diverges on another platform is reported like any other divergence; the platform in the report
+is what would show a platform difference in the game.
+
+**Why.** The native Linux build replays a Windows-recorded tape cleanly (v0.114.0, headless, 200 of 200 steps, on
+2026-12-07), so a platform check would only refuse good replays. Recording the platform and hash costs a few bytes and
+says which build made a tape if a platform difference is ever found.
+
+**Cost.** About 20 bytes per tape.
+
+**Without it.** Ignored (unknown key, core 9.2). The tape says nothing about the platform; a reader compares game
+versions by key 2, as before.
+
+**Test vector.** `vectors/cairn-linux-build.spgn`: single player, Cairn 0.5.8, v0.114.0, preamble key 36 and header key 122 =
+{1: `"Linux"`, 2: −18123171}. A conforming reader MUST read 5 records with a valid CRC and treat the tape as from game
+v0.114.0, the same version as a Windows tape of v0.114.0.
+
+---
+
 ## Differences in values (no new numbers)
 
 These use core numbers with values that differ from Spirebird's on the same run. Readers comparing producers should
@@ -1213,6 +1252,12 @@ use.
 
 E16 is written by Cairn Recorder 0.4.6 and read by Cairn Playback 0.9.37 (`RunHistoryLookupTests`): seek by
 simulation takes the history file whose `start_time` equals key 9, and falls back to the seed match when there is none.
+
+E20 is written by Cairn Recorder 0.5.8 and read by Cairn Playback 0.9.95 (`GameBuildTests`, and `SpecVectorTests` on
+`vectors/cairn-linux-build.spgn`): the platform is shown in the replay's opening line ("recorded on v0.114.0
+(a7b9a9c0, Linux)") and nowhere compared. Playback's only game-version check, seek by simulation's, compares key 2
+alone, so a Linux tape seeks on Windows and a Windows tape on Linux. No Cairn tool compared `main_assembly_hash` before
+E20 either.
 
 E13 part B is read by Cairn Playback 0.9.21 (`ModStateTests`): kind 14 only on Cairn tapes.
 - **Refusal:** a tape whose ModState names a mod the game has not loaded is refused.

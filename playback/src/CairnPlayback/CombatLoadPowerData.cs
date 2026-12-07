@@ -79,6 +79,9 @@ internal static class CombatLoadPowerData
     /// </summary>
     private static readonly HashSet<string> SkipLatchOnly = ["MonologuePower", "SkittishPower"];
 
+    /// <summary>Powers whose AfterApplied does nothing but give cards a keyword, run again after a load.</summary>
+    private static readonly HashSet<string> KeywordOnApply = ["PhantomBladesPower"];
+
     /// <summary>Writes the engine power <paramref name="po"/>'s internal data (power uid <paramref name="uid"/>) into
     /// the game power <paramref name="p"/>.</summary>
     internal static void Write(PowerModel p, JsonObject po, int uid, List<string> gaps)
@@ -91,6 +94,14 @@ internal static class CombatLoadPowerData
             // Ritual keeps it as "just applied by an enemy" (RitualPower._wasJustAppliedByEnemy).
             if (cls == "RitualPower") { if (!Set(p, "field:_wasJustAppliedByEnemy", skip ? 1 : 0)) gaps.Add("power-data:RitualPower"); }
             else if (p.SkipNextDurationTick != skip) p.SkipNextDurationTick = skip;
+        }
+        // A power whose AfterApplied only gives cards a keyword (PhantomBladesPower: Retain on every Shiv, the exhausted
+        // ones too). The engine keeps no such keyword on its cards, so the game's own hook writes it; the cards are
+        // already loaded.
+        if (KeywordOnApply.Contains(cls))
+        {
+            try { p.AfterApplied(null, null); }
+            catch (Exception ex) { gaps.Add($"power-keywords:{cls}:{ex.GetType().Name}"); }
         }
         if (!Rules.TryGetValue(cls, out var rules)) return;
         int counter = po["counter"] is JsonValue cv && cv.TryGetValue<long>(out long c) ? (int)c : 0;

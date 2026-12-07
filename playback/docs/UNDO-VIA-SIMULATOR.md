@@ -1592,3 +1592,25 @@ checksum-equal at the target; §8.20's six v0.114.0 rooms 6/6; its thirteen v0.1
 before the jump, at the engine's v0.111 room save, and five never jump, so Metronome, Demon Tongue, Kunai, Letter
 Opener and Whispering Earring are not tested by the loader there); step back 19/19 in both passes; the nine Back
 cases 9/9. Not covered: v0.113.1 (its tapes with these cases diverge in a fresh profile, §8.20).
+
+### 8.26 The v0.111.0 trials: Phantom Blades' Retain and a copied card's floor (2026-12-07, Playback 0.9.92)
+
+The two open trial cases of §8.22. The loader sweep now has `-Trials` (`tools/sweeps/README.md`): a load at each of the
+fight's decisions, compared with the reference checksum, with its own baseline (`baselines/loader-v0111-trials.tsv`,
+first recorded on 0.9.91 as it stood: 130 of 206 trials equal).
+
+- **The Hunt's room (NMNC7U0MFERB f24), 10 of 18 → 18 of 18.** `PhantomBladesPower.AfterApplied` gives every Shiv the
+  player has the Retain keyword (`AfterCardEnteredCombat` gives it to the new ones), so Shivs in the exhaust pile still
+  have it. The engine keeps no keyword on its cards for it. The loader now runs the power's own `AfterApplied` after the
+  cards are loaded, for powers whose `AfterApplied` only gives cards a keyword (`CombatLoadPowerData.KeywordOnApply`:
+  Phantom Blades; Call of the Void and Master Planner give keywords at other times).
+- **Armaments' room (P8XD0G5B7FMD f31), 21 of 36 → 36 of 36.** Not Armaments: Anger's copy of itself.
+  `CardModel.CreateClone` keeps the source's floor added to deck, and the loader made the copy again without one. The
+  engine doesn't say which card a copy came from, so a card made in the fight that the loader creates again takes the
+  floor of the deck's cards with its id when they all agree (`CombatLoader.CloneFloor`; a gap when they disagree). The
+  game's copies keep their id (Anger, Dual Wield, Heirloom Hammer, Adaptive Strike, Undeath). A card generated with a
+  deck card's id that is not a copy would get the floor wrongly.
+
+The sweep with both, on v0.111.0: 153 of 206 trials equal, 0 rooms worse. The 53 left are the two rooms whose start
+differs before any load (LB8XDS1UKDKM f20, ST60VAQ1W5RV f45: 0 of 10 and 0 of 43, as every load there is compared with
+a replay that already differs).

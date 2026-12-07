@@ -24,6 +24,11 @@ test:
 .\sts2env.ps1 sweep sweep-v0111 -Kind loader -Set loader-v0111   # a v0.111.0 env with Playback built for v0111
 ```
 
+`-Trials` (Invoke-Sweep.ps1 itself: `.\tools\sweeps\Invoke-Sweep.ps1 -Env NAME -Kind loader -Set SET -Trials`) also
+loads the engine state at each of a fight's decisions from its first and compares each with the reference checksum:
+the `trials` and `trials_equal` columns, against `baselines\SET-trials.tsv`. A room with fewer equal trials than its
+baseline row counts as worse. `loader-v0111-trials` is the one baseline with them (The Hunt's and Armaments' rooms).
+
 `-Playback DIR` runs the sweep scripts of another checkout (a worktree). Results go to
 `envs\NAME\results\sweep\SET-TIME\` (`rows.tsv`, `summary.txt`, the check's own files). After a change that is meant
 to move the numbers, copy the new `rows.tsv` over the baseline (keep the `#` line saying where it came from).

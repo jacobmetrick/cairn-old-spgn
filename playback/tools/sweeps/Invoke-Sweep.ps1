@@ -41,8 +41,12 @@ param(
     [string]$Set,
     # The baseline to compare with (default: baselines\SET.tsv beside this script; back-cases.tsv for back).
     [string]$Baseline,
-    [int]$StallSeconds = 180
+    [int]$StallSeconds = 180,
+    # loader: also load at each of the fight's decisions from its first (trials) and compare each with the reference
+    # checksum: the trials and trials_equal columns. Its baseline is baselines\SET-trials.tsv.
+    [switch]$Trials
 )
+$suffix = if ($Trials) { '-trials' } else { '' }
 $ErrorActionPreference = 'Stop'
 
 if (-not $Sts2Envs) {
@@ -55,7 +59,7 @@ if (-not $Inputs) { $Inputs = Join-Path $Sts2Envs 'regression\tapes\sweeps' }
 if (-not $Set) { $Set = @{ loader = 'loader-rooms'; stepback = 'stepback-rooms'; back = 'loader-rooms' }[$Kind] }
 $setDir = Join-Path $Inputs $Set
 if (-not (Test-Path $setDir)) { throw "No input set $setDir." }
-if (-not $Baseline) { $Baseline = Join-Path $PSScriptRoot ('baselines\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + '.tsv') }
+if (-not $Baseline) { $Baseline = Join-Path $PSScriptRoot ('baselines\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + $suffix + '.tsv') }
 $envDir = Join-Path $Sts2Envs "envs\$Env"
 if (-not (Test-Path (Join-Path $envDir 'env.json'))) { throw "No environment $Env in $Sts2Envs\envs (make one with sts2env.ps1 new)." }
 $work = Join-Path $envDir 'host\AppData\Roaming\SlayTheSpire2\cairn-playback'
@@ -99,7 +103,7 @@ function Copy-Ref {
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$out = Join-Path $envDir ('results\sweep\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + "-$stamp")
+$out = Join-Path $envDir ('results\sweep\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + "$suffix-$stamp")
 New-Item -ItemType Directory -Force $out | Out-Null
 $sum = @()
 $measure = @('--cairn-measure-undo', '--cairn-measure-undo-room')
@@ -110,7 +114,7 @@ switch ($Kind) {
         Set-Tapes @(Get-ChildItem $set -Filter '*.cairnstart.json' | Where-Object Name -like $Only | ForEach-Object FullName) (Join-Path $set 'full')
         Copy-Ref
         $r = Invoke-Check ($measure + @('--cairn-measure-undo-load', '--cairn-measure-undo-load-jump=mid',
-            '--cairn-measure-undo-load-notrials', '--cairn-measure-undo-load-guard'))
+            '--cairn-measure-undo-load-guard') + $(if ($Trials) { @() } else { @('--cairn-measure-undo-load-notrials') }))
         if (-not $r.Checks) { throw 'The check wrote no results.' }
         foreach ($f in $r.Checks) { $sum += @('--check', $f) }
         foreach ($f in $r.Measures) { $sum += @('--measure', $f) }

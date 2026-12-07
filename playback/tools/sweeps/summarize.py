@@ -66,12 +66,18 @@ def short(text, n=160):
 # ------------------------------------------------------------------ kinds
 
 LOADER_COLS = ['room', 'tape', 'start', 'fight_first', 'jump_to', 'jump_equal', 'outcome', 'result', 'steps',
-               'diverged_at', 'writes', 'load_ms', 'detail']
+               'diverged_at', 'writes', 'load_ms', 'trials', 'trials_equal', 'detail']
 
 
 def loader_rows(checks, measures):
     m = read_measure(measures)
     jumps = {c[1]: c for c in m['jump']}
+    # Trials (the loader sweep's -Trials): a load at each of the fight's decisions from its first, compared with the
+    # reference checksum there ('1' equal, '0' differs, 'err' threw).
+    trials, trials_equal = collections.Counter(), collections.Counter()
+    for c in m['trial']:
+        trials[c[1]] += 1
+        trials_equal[c[1]] += len(c) > 5 and c[5] == '1'
     writes = collections.Counter()
     for c in m['guard-end']:
         if len(c) > 4 and c[4].isdigit():
@@ -95,7 +101,9 @@ def loader_rows(checks, measures):
                 'room': r['room'], 'tape': r['tape'][:12], 'start': r['start'],
                 'fight_first': j[2] if j else '', 'jump_to': j[3] if j else '', 'jump_equal': j[4] if j else '',
                 'outcome': outcome, 'result': r['result'], 'steps': r['steps'], 'diverged_at': div or '',
-                'writes': writes.get(label_of(r), 0), 'load_ms': j[5] if j else '', 'detail': short(r['detail']),
+                'writes': writes.get(label_of(r), 0), 'load_ms': j[5] if j else '',
+                'trials': trials.get(label_of(r), ''), 'trials_equal': trials_equal.get(label_of(r), '') if label_of(r) in trials else '',
+                'detail': short(r['detail']),
             })
     return rows
 
@@ -109,6 +117,11 @@ def loader_summary(rows):
              f'at the target; {sum(int(r["writes"]) for r in rows)} guard writes']
     for k, v in collections.Counter(r['outcome'] for r in rows).most_common():
         lines.append(f'  {v:4d} {k}')
+    tried = [r for r in rows if r['trials'] != '']
+    if tried:
+        lines.append(f'trials: {sum(int(r["trials_equal"]) for r in tried)}/{sum(int(r["trials"]) for r in tried)} loads '
+                     f'checksum-equal in {len(tried)} rooms; ' + ', '.join(f'{r["room"]} {r["trials_equal"]}/{r["trials"]}'
+                                                                     for r in tried if r['trials_equal'] != r['trials']))
     ms = [float(r['load_ms']) for r in jumped if r['load_ms']]
     if ms:
         lines.append(f'jump load ms: p50 {statistics.median(ms):.1f}, max {max(ms):.1f}')
@@ -212,6 +225,12 @@ def score(kind, r):
     return s
 
 
+def trials_of(r):
+    """(equal, of) for a loader row with trials, else None."""
+    t, e = str(r.get('trials', '')), str(r.get('trials_equal', ''))
+    return (int(e), int(t)) if t.isdigit() and e.isdigit() else None
+
+
 def compare(kind, rows, baseline):
     key = lambda r: tuple(str(r.get(k, '')) for k in KEYS[kind])
     base = {key(r): r for r in read_tsv(baseline)}
@@ -225,6 +244,8 @@ def compare(kind, rows, baseline):
             worse.append((k, b, r))
         elif score(kind, r) > score(kind, b):
             better.append((k, b, r))
+        elif kind == 'loader' and trials_of(b) and trials_of(r) and trials_of(r)[0] != trials_of(b)[0]:
+            (worse if trials_of(r)[0] < trials_of(b)[0] else better).append((k, b, r))
     new = [k for k in now if k not in base]
     lines = [f'against {os.path.basename(baseline)}: {len(worse)} worse, {len(better)} better, {len(gone)} not run, '
              f'{len(new)} not in the baseline']
@@ -232,6 +253,8 @@ def compare(kind, rows, baseline):
         for k, b, r in items:
             lines.append(f'  {title}: {"/".join(k)}: {b.get("result")} -> {r.get("result")}'
                          + (f' (jump equal {b.get("jump_equal")} -> {r.get("jump_equal")})' if kind == 'loader' else '')
+                         + (f' (trials {"/".join(map(str, trials_of(b)))} -> {"/".join(map(str, trials_of(r)))})'
+                            if kind == 'loader' and trials_of(b) and trials_of(r) else '')
                          + f' {r.get("detail", "")}')
     for k in gone:
         lines.append(f'  not run: {"/".join(k)}')

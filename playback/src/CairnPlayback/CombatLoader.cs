@@ -305,6 +305,7 @@ internal static class CombatLoader
                         cardToId[card] = (uint)k2;
                     }
                     else gaps.Add("card-no-number:" + id);
+                    if (c["combat_vars"]?["generated_in_combat"] is JsonNode g && I(g) != 0) CloneFloor(card, player, gaps);
                 }
                 int level = c["upgrade_level"] is JsonNode ul ? I(ul) : (B(c["upgraded"]) ? 1 : 0);
                 if (level > card.CurrentUpgradeLevel)
@@ -337,7 +338,21 @@ internal static class CombatLoader
         if (load["next_card_id"] is JsonNode next) DbNextId?.SetValue(db, (uint)I(next));
     }
 
-    private static readonly FieldInfo? LocalCostMods = typeof(CardEnergyCost).GetField("_localModifiers", Any);
+    /// <summary>
+    /// A card made in the fight that the loader creates again. The game's copies (CardModel.CreateClone: Anger, Dual
+    /// Wield, Heirloom Hammer, Adaptive Strike, Undeath) keep their source's floor added to deck, and the engine doesn't
+    /// say which card a copy came from. So the floor is taken from the deck's cards with that id when they all agree
+    /// (none: a generated card with no floor, as the game's). A card generated with the id of a deck card but not
+    /// copied from it gets the floor wrongly.
+    /// </summary>
+    private static void CloneFloor(CardModel card, Player player, List<string> gaps)
+    {
+        var floors = player.Deck.Cards.Where(d => d.Id == card.Id).Select(d => d.FloorAddedToDeck).Distinct().ToList();
+        if (floors.Count == 1) { if (card.FloorAddedToDeck != floors[0]) card.FloorAddedToDeck = floors[0]; }
+        else if (floors.Count > 1) gaps.Add("card-clone-floor-ambiguous:" + card.Id.Entry);
+    }
+
+    private static readonly FieldInfo? LocalCostMods =typeof(CardEnergyCost).GetField("_localModifiers", Any);
 
     /// <summary>
     /// The card's own cost modifiers (engine <c>cost_mods</c>: [amount, flags], flags 1 absolute, 2 reduce-only,

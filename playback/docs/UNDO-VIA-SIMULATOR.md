@@ -1225,3 +1225,36 @@ session has no later save of its own, and starts there (`SimSeek.TryFightEndAsyn
 - `stepback` (19 rooms, 8 played, 15 step backs) on the final build (engine 86ffc553 from the fork's CI, with 0.9.78's
   gold fix): 19 of 19 clean; 255 step backs, 56 from the engine's fight-end saves; every target with a reference checksum
   equal (copies 93/93, engine loads 59/59). The three full tapes replay clean.
+
+### 8.17 Back from a user's first hand test (2026-12-06, Playback 0.9.80)
+
+Found by hand in a windowed replay (all eight tests of the plan passed with no divergence) and changed:
+- **No main menu.** A step back across rooms loads the save in place, as the game's own debug load of a dropped save
+  does (`FileDropHandler`: `RunManager.CleanUp`, then `NGame.LoadRun`), instead of returning to the main menu (its fades,
+  its music, its asset preload). The main menu stays as the fallback when the load in place fails. Headless: a step back
+  across rooms p50 2.0 s (from 2.5–2.8 s), the act change after a boss 3.5 s (13 s before, below).
+- **A still of the screen** covers a step back until the new state is up (`ScreenCover`), so a load's half-built screen
+  isn't seen.
+- **The turn banner** ("Player Turn N") shows when a step back lands in another round, as the game shows it at a turn's
+  start (`NPlayerTurnBanner`).
+- **A rest site's Smith looped**: the replay starts the Smith (#1327) early because the card choice before it (#1326)
+  belongs to it, so a Back "to the Smith" landed with the forge done, and the next Back went there again. An input started
+  early and its choice are one Back now, at the choice.
+- **The act change after a boss replayed the whole boss fight** (0VSKKWZQY9D2 #1251, the next act's map vote): the search
+  for a fight's end save stopped at the act change's room boundary. The last fight's end before the target is a start now,
+  whatever room lies between; the latest start wins.
+- **Back during autoplay** started the room again (the game was inside an action); it now pauses first and lets the
+  replay reach its next decision, where the in-memory copy can be used.
+- **Backs inside a fight the replay arrived in by a step back** started the room again each time (no copy of the earlier
+  decisions); a copy is taken at the fight's first action before the engine's state is written, and a Back to an earlier
+  decision writes that copy back and the engine's state on top, in place.
+- **The main menu's music kept playing** after a seek from the tape browser: a start from a save now stops it, as the
+  game's Continue does.
+- The panel's buttons are in two rows (Take over and Quit had gone off screen).
+
+Checked: `stepback` 19 of 19 clean (255 step backs; 143 from copies or in place, all checksum-equal; engine loads 19/19),
+`stepback-g` 4 of 4, the three full tapes clean.
+
+Answered: rejected potion claims (a full belt) are on the tape as separate claims because the player clicked them; the
+replay replays them as recorded, and a Back stops at each. Next: in-memory copies on the reward screen (and later events
+and shops), with the screen's buttons rebuilt from the restored reward set, so a Back there needs no load.

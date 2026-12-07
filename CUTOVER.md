@@ -218,3 +218,25 @@ from a worktree (`.claude\worktrees\t0-check`, since removed), with identical re
 | `cargo nextest run -p cairn-sim` + `cargo test --doc -p cairn-sim` | 62 passed; no doc tests |
 | `playback\build.ps1 -GamePath <builds\v0.114.0>` (no install) | packaged with `cairn_sim.dll (8ea2672…)`, no engine mismatch warning; Linux and macOS libraries absent, as before |
 | `tools\check-touched.ps1 -List` | picks recorder, playback, spec and `cairn-sim` with no `origin/main`; a push to a branch other than main passes the hook untouched |
+
+## Phase B log
+
+**B1 re-sync, 2026-12-07 ~17:25 (local only).** Before it: all three local mains equal GitHub's (Recorder `abb992a`,
+Playback `15eaebe`, spec `0b861ba`); no worktree had uncommitted or untracked files; the sessions with unmerged work
+pushed it (Playback `busy-bhabha-559319`, `loader-swipe` `845ab84`, `unseen-encounters`; fork `cairn/first-run`,
+`locked-epochs`, `epoch-content`, `first-run-rules`, `unseen-encounters`, `modifiers` `5b8f109b`). Not on GitHub, by
+choice: Playback `sweep-trials` (superseded; its session was not allowed to push) and `e13-restore-prototype`
+(throwaway); both are imported here.
+
+- Re-filtered each repository; each imported main is an ancestor of its re-filtered main (same hashes).
+- Merged: "Sync recorder/ …" (1 commit, E20), "Sync playback/ …" (6, including GitHub's former `5187a89`), "Sync spec/ …" (1).
+  No conflicts.
+- Commit counts match: Recorder 82, Playback 336 (main + the 6 kept branches), spec 105. Monorepo main: 528 commits.
+- The only differences between each folder and its source main are this repository's own edits (rewire and licences).
+- Imported branches now: `playback/claude/` `busy-bhabha-559319`, `e13-restore-prototype`, `loader-swipe`,
+  `replay-mode-spike`, `sweep-trials`, `unseen-encounters`; each tree equals the source branch. `charming-agnesi-958998`
+  and `hunt-daily-note` were merged in the source meanwhile and dropped.
+- Engine unchanged: Playback main still pins `8ea2672`, so `engine/` needs no pull. `loader-swipe` pins `5b8f109b`
+  (fork `cairn/modifiers`, a descendant of `8ea2672`): merging it here needs a `git subtree pull` from the fork with it.
+- T0 after the re-sync: Recorder OK (190/191 passed, 1/0 skipped), Playback OK (302–307 passed, 19–20 skipped),
+  spec OK (10 vectors, Playback's reader 2 passed).

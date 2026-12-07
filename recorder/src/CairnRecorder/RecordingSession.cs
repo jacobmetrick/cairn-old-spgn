@@ -326,7 +326,7 @@ internal sealed partial class RecordingSession
             var recorded = PreambleInventory(path);
             var changed = recorded != null && ModBuildInfo.SameInventory(recorded, session._inventoryAtStart) ? null : session._inventoryAtStart;
             session.Emit(TapeRecords.Session(session.NextAnchor(), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state), GameFacts.ConsoleState(state), changed));
+                GameFacts.RunRng(state), GameFacts.PlayerRng(state), GameFacts.PlayerUnlocks(state), GameFacts.ConsoleState(state), changed, GameFacts.Acts(state)));
             if (droppedTail > 0)
                 session.Emit(TapeRecords.Fault(session.NextAnchor(), $"{TruncatedPrefix} dropped {droppedTail} half-written bytes at the end of the journal"));
         }

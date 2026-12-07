@@ -234,6 +234,15 @@ to the save's `start_time` for a continued one, so a resume keeps the original r
 names the file from `RunHistory.StartTime`, copied from the save. Cost: 6 bytes (key byte, then a 5-byte uint) in the
 preamble and 6 in the header, 12 per tape. Tested (`StartTimeTests`); **not yet checked in a played run.**
 
+**Extension (0.5.5):** run params key 10 = the run's act model IDs in act order (spgn-spec E19), from `RunState.Acts`;
+session key 10 = the same, read from the resumed run. Left out when they cannot be read. **Why:** the game draws the
+acts at embark from the `act_selection` RNG, every player's unlocks and (single player) the profile's discovered acts,
+and mods can change the draw with settings from their own config files; a continued save restores them from the save.
+Before this a replayer had only the run-history file, which exists only for a finished run. **Confirmed** from the
+v0.111.0 and v0.114.0 game code (`ActModel.GetRandomList`, `RunState.CreateForNewRun`, `ActModel.FromSave`). Cost:
+about 15 bytes per act, some 50 bytes each in the preamble, the header and each Session record. Tested (`ActsTests`);
+**not yet checked in a played run.**
+
 ## Decision timing (extension, spgn-spec E12)
 
 From 0.3.0 every record says when it was written, and the local player's decisions say how long the game had waited

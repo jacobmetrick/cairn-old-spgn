@@ -124,7 +124,7 @@ internal static class SimSeek
         // The profile's first run (STS2's tutorial run) has fixed rooms, card rewards and a forced first relic, all keyed
         // on the player's number of runs being 0 (spgn-spec design/ftue.md). The engine models no unlock state, so it
         // would simulate a different run.
-        if (h.FirstRunProfile || System.Linq.Enumerable.Any(h.PlayerUnlocks.Values, u => u.NumberOfRuns == 0))
+        if (TapeRows.IsFirstRun(h))
             return (null, "the tape is the profile's first run (the tutorial run), which the engine does not model");
         // A tape that starts mid-run needs the run's history, from this computer's save folder (read-only).
         RunHistoryLookup.Match? history = null;

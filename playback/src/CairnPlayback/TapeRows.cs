@@ -56,8 +56,16 @@ public static class TapeRows
             ["later_mods_affecting_gameplay"] = TapeModInventory.From(t)?.SessionChanges
                 .Select(s => s.Builds.Count(b => b.AffectsGameplay)).DefaultIfEmpty(0).Max() ?? 0,
             ["mod_records"] = t.Records.Count(r => r.KindValue is ModStateKind or (int)RecordKind.ModChoice),
+            ["first_run"] = IsFirstRun(h),
         };
     }
+
+    /// <summary>
+    /// The profile's first run (STS2's tutorial run): header key 106, or an E9 entry (key 120) with number of runs 0.
+    /// The game then runs fixed Act 1 rooms, fixed rewards and a forced first chest relic (spgn-spec design/ftue.md),
+    /// which the engine does not model, so cairn-sim refuses the tape and seek by simulation is not offered.
+    /// </summary>
+    public static bool IsFirstRun(TapeHeader h) => h.FirstRunProfile || h.PlayerUnlocks.Values.Any(u => u.NumberOfRuns == 0);
 
     /// <summary>Record kind 14, ModState (E13 part B); the Spgn reader keeps it as a plain record.</summary>
     const int ModStateKind = 14;

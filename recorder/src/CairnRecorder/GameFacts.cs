@@ -23,6 +23,21 @@ internal static class GameFacts
 
     public static string GitCommit => ReleaseInfoManager.Instance?.ReleaseInfo?.Commit ?? "UNKNOWN";
 
+    /// <summary>
+    /// E20: the platform (Godot's <c>OS.GetName()</c>) and the build's <c>main_assembly_hash</c>, which differs between
+    /// the platforms' builds of one release. Null when neither can be read.
+    /// </summary>
+    public static GameBuildInfo? Build()
+    {
+        string? platform = null;
+        int? hash = null;
+        try { platform = Godot.OS.GetName(); }
+        catch (Exception ex) { ModEntry.LogError($"Could not read the platform (left out): {ex.Message}"); }
+        try { hash = ReleaseInfoManager.Instance?.ReleaseInfo?.MainAssemblyHash; }
+        catch (Exception ex) { ModEntry.LogError($"Could not read the main assembly hash (left out): {ex.Message}"); }
+        return string.IsNullOrEmpty(platform) && hash == null ? null : new GameBuildInfo { Platform = string.IsNullOrEmpty(platform) ? null : platform, MainAssemblyHash = hash };
+    }
+
     public static List<ModEntryInfo> LoadedMods() => ModManager.GetLoadedMods()
         .Select(m => new ModEntryInfo(m.manifest?.id ?? "unknown", m.manifest?.version ?? "unknown"))
         .ToList();
@@ -91,6 +106,7 @@ internal static class GameFacts
             FirstRunProfile = firstRun,
             PlayerUnlocks = PlayerUnlocks(state),
             Console = ConsoleState(state),
+            Build = Build(),
             ModInventory = inventory,
             UnattributedPatches = unattributed,
         };

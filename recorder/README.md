@@ -45,6 +45,9 @@ Settings are in `%APPDATA%\SlayTheSpire2\cairn-recorder\config.json`.
 dotnet test tests/CairnRecorder.Tests -c Release
 ```
 Tests that compare against real tapes read `tapes/` at the repository root (git-ignored); copy tapes there.
+On Linux the projects build against the native Linux game (`data_sts2_linuxbsd_x86_64`), by default in Steam's
+folder `~/.local/share/Steam/steamapps/common/Slay the Spire 2`; pass `-p:Sts2Path=...` for another copy, and
+`-p:Sts2DataFolder=data_sts2_windows_x86_64` to build against a Windows copy of the game instead.
 
 ### Game versions
 `GameVersions.props` lists the game builds the mod compiles for, oldest first, as major.minor

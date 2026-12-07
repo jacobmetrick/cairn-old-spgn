@@ -197,6 +197,11 @@ public sealed class PreambleInfo
     /// Null when they could not be read.
     /// </summary>
     public ConsoleStateInfo? Console { get; init; }
+    /// <summary>
+    /// The platform the game ran on and its build's main_assembly_hash (preamble key 36, header key 122; an extension,
+    /// E20). Null when neither could be read. For information only: never compared when replaying.
+    /// </summary>
+    public GameBuildInfo? Build { get; init; }
 }
 
 /// <summary>
@@ -212,6 +217,23 @@ public sealed class ConsoleStateInfo
 
     public static ConsoleStateInfo? FromCbor(CborMap? raw) =>
         raw == null ? null : new ConsoleStateInfo { FullConsole = raw.Bool(1), UsedDebugCommand = raw.Bool(2) };
+}
+
+/// <summary>
+/// E20 (preamble key 36, header key 122): the platform the game ran on (Godot's <c>OS.GetName()</c>) and the build's
+/// <c>main_assembly_hash</c> from <c>release_info.json</c>. The hash differs between the platforms' builds of one release
+/// (v0.114.0: -1918903744 on Windows, -18123171 on Linux), so which game version a tape is from is the game version
+/// (header key 2) alone, and neither value is ever compared.
+/// </summary>
+public sealed class GameBuildInfo
+{
+    public string? Platform { get; init; }
+    public int? MainAssemblyHash { get; init; }
+
+    public CMap ToCbor() => new CMap().AddIf(1, Platform).AddIf(2, MainAssemblyHash);
+
+    public static GameBuildInfo? FromCbor(CborMap? raw) =>
+        raw == null ? null : new GameBuildInfo { Platform = raw.String(1), MainAssemblyHash = raw.Int(2) };
 }
 
 /// <summary>
@@ -276,7 +298,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.5.5";
+    public const string Version = "0.5.8";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -323,6 +345,8 @@ public static class TapeRecords
         if (p.BranchedFrom != null) map.Add(21, p.BranchedFrom.ToCbor());
         // Key 32, an extension (E14): the console setting and the game's debug flag.
         if (p.Console != null) map.Add(32, p.Console.ToCbor());
+        // Key 36, an extension (E20): the platform and the build's main_assembly_hash.
+        if (p.Build != null) map.Add(36, p.Build.ToCbor());
         // Keys 30 and 31, an extension (spgn-spec E13): each mod's build, and patches no loaded mod owns.
         if (p.ModInventory.Count > 0) map.Add(30, ModBuildInfo.ListToCbor(p.ModInventory));
         if (p.UnattributedPatches.Count > 0) map.Add(31, p.UnattributedPatches.Select(u => (object?)u.ToCbor()).ToList());
@@ -351,6 +375,7 @@ public static class TapeRecords
         PlayerUnlocks = PlayerUnlockInfo.MapFromCbor(raw.Map(20)),
         BranchedFrom = BranchInfo.FromCbor(raw.Map(21)),
         Console = ConsoleStateInfo.FromCbor(raw.Map(32)),
+        Build = GameBuildInfo.FromCbor(raw.Map(36)),
         ModInventory = ModBuildInfo.ListFromCbor(raw.List(30)) ?? new List<ModBuildInfo>(),
         UnattributedPatches = SpgnWriter.UnattributedPatches.ListFromCbor(raw.List(31)),
     };

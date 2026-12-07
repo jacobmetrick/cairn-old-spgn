@@ -240,3 +240,8 @@ choice: Playback `sweep-trials` (superseded; its session was not allowed to push
   (fork `cairn/modifiers`, a descendant of `8ea2672`): merging it here needs a `git subtree pull` from the fork with it.
 - T0 after the re-sync: Recorder OK (190/191 passed, 1/0 skipped), Playback OK (302–307 passed, 19–20 skipped),
   spec OK (10 vectors, Playback's reader 2 passed).
+
+**B2 create and push, 2026-12-07 (approved by the user: public; main and all 6 branches).**
+`gh repo create jacobmetrick/cairn --public --disable-wiki`; pushed `main` (`c96123b`; the pre-push hook ran every
+T0 and `cairn-sim`'s nextest, all OK, 62 s) and the 6 `playback/claude/*` branches. Default branch `main`. No tags exist.
+No workflow ran on the first push.

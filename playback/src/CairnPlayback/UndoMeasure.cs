@@ -74,6 +74,8 @@ internal static class UndoMeasure
     public static readonly bool LoadNoRelicData = LoadOn && Args.Contains("--cairn-measure-undo-load-no-relic-data");
     /// <summary>Move choice IDs by the tape's count instead of setting the engine's (<c>load.next_choice_id</c>).</summary>
     public static readonly bool LoadNoEngineChoiceIds = LoadOn && Args.Contains("--cairn-measure-undo-load-no-engine-choice-ids");
+    /// <summary>Leave the room's reward state unwritten (<see cref="CombatLoadRoomState"/>), to measure without it.</summary>
+    public static readonly bool LoadNoRoomState = LoadOn && Args.Contains("--cairn-measure-undo-load-no-room-state");
 
     public static Task<int?> AtCombatDecisionAsync(ReplayController rc, ReplayStep step) => CombatLoadTrial.AtDecisionAsync(rc, step);
 

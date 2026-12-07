@@ -149,6 +149,7 @@ internal static class CombatLoader
         LoadPlayer(state, player, pcs, cs, res.Gaps);
         PlayerCreature = player.Creature;
         LoadMonsters(state, cs, moves, res);
+        CombatLoadRoomState.Write(load, state, player, cs, MonstersByUid, Canonical, res.Gaps);
         LoadImpaled(load, state, pcs, res);
         LoadRngs(load, run, player);
         if (logged != null) SetLogged(logged, res.Gaps);

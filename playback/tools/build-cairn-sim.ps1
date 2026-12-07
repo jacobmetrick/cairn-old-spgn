@@ -21,9 +21,14 @@
   still works from PowerShell 7 on Linux (libcairn_sim.so, linked against that machine's glibc) and on macOS
   (libcairn_sim.dylib, arm64 + x86_64 joined with lipo; not run here); nothing in the crate is Windows-only.
 
+  In the Cairn monorepo (default): builds the engine in ..\engine, this checkout's own copy (docs\ENGINE-SUBTREE.md),
+  and names it as tools\engine-id.ps1 says: the fork commit in native\cairn-sim.lock while engine\ is unchanged since
+  the last sync (so the fork's CI library is the same engine), else engine-tree-<hash>. The lock is not changed.
+
 .PARAMETER EngineDir
   An existing checkout of the fork (its root, holding sts2-rs). Its HEAD is used as it is, and the lock file is
-  updated to it, unless -KeepLock. Without it, the pinned commit is cloned into .scratch\spire-mentor.
+  updated to it, unless -KeepLock. Without it: the monorepo's engine\, or outside the monorepo the pinned commit
+  cloned into .scratch\spire-mentor.
 
 .PARAMETER KeepLock
   With -EngineDir: build that checkout but leave native\cairn-sim.lock alone.
@@ -35,9 +40,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $lockFile = Join-Path $root 'native\cairn-sim.lock'
-$lock = @{}
-foreach ($line in Get-Content -LiteralPath $lockFile) {
-    if ($line -match '^\s*([a-z]+)\s*=\s*(.+?)\s*$') { $lock[$Matches[1]] = $Matches[2] }
+. (Join-Path $PSScriptRoot 'engine-id.ps1')
+$engine = Get-EngineId $root
+$lock = $engine.Lock
+$monorepoCommit = $null
+if (-not $EngineDir -and $engine.InMonorepo) {
+    $EngineDir = $engine.EngineDir
+    $monorepoCommit = $engine.Id
+    $KeepLock = $true
 }
 
 if (-not $EngineDir) {
@@ -52,9 +62,16 @@ if (-not $EngineDir) {
     if ($LASTEXITCODE -ne 0) { throw "commit $($lock.commit) not found in $($lock.repository)" }
 }
 $EngineDir = (Resolve-Path $EngineDir).Path
-$commit = (git -C $EngineDir rev-parse HEAD).Trim()
-$dirty = git -C $EngineDir status --porcelain -- sts2-rs
-if ($dirty) { Write-Warning "$EngineDir has uncommitted changes in sts2-rs; the library will not match commit $commit." }
+if ($monorepoCommit) {
+    $commit = $monorepoCommit
+    if ($commit -ne $lock.commit) {
+        Write-Warning "engine\ differs from fork commit $($lock.commit) (native\cairn-sim.lock); this library is $commit."
+    }
+} else {
+    $commit = (git -C $EngineDir rev-parse HEAD).Trim()
+    $dirty = git -C $EngineDir status --porcelain -- sts2-rs
+    if ($dirty) { Write-Warning "$EngineDir has uncommitted changes in sts2-rs; the library will not match commit $commit." }
+}
 
 $ws = Join-Path $EngineDir 'sts2-rs'
 $env:CAIRN_SIM_COMMIT = $commit

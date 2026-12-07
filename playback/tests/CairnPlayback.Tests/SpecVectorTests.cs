@@ -3,10 +3,10 @@ using Spgn;
 using Xunit;
 
 /// <summary>
-/// Reads every golden vector of the spgn-spec checkout beside this repository (<c>..\spgn-spec\vectors</c>) and checks
+/// Reads every golden vector of the spec (the monorepo's <c>spec\vectors</c>, beside <c>playback\</c>) and checks
 /// it against its <c>.json</c>, spgn-dump's independent reading: CRC validity, record count, and each record's kind and
-/// anchor. <c>bad-crc</c> must fail its CRC. Skipped when there is no spgn-spec checkout beside this one; set
-/// <c>SPGN_SPEC_VECTORS</c> to read another folder.
+/// anchor. <c>bad-crc</c> must fail its CRC. Skipped when there is no <c>spec\vectors</c> (nor an old
+/// <c>spgn-spec\vectors</c>) up from the build output; set <c>SPGN_SPEC_VECTORS</c> to read another folder.
 /// </summary>
 public class SpecVectorTests
 {
@@ -15,11 +15,15 @@ public class SpecVectorTests
     private static string? Find()
     {
         if (Environment.GetEnvironmentVariable("SPGN_SPEC_VECTORS") is { Length: > 0 } env) return Directory.Exists(env) ? env : null;
-        // A worktree under .claude\worktrees still finds the spgn-spec beside the main checkout.
+        // The first spec\vectors up from the build output: this checkout's or worktree's own. A pre-monorepo
+        // spgn-spec checkout beside it still counts.
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
-            string candidate = Path.Combine(dir.FullName, "spgn-spec", "vectors");
-            if (Directory.Exists(candidate)) return candidate;
+            foreach (string name in new[] { "spec", "spgn-spec" })
+            {
+                string candidate = Path.Combine(dir.FullName, name, "vectors");
+                if (Directory.Exists(candidate)) return candidate;
+            }
         }
         return null;
     }
@@ -66,6 +70,6 @@ public sealed class SpecVectorsFactAttribute : FactAttribute
 {
     public SpecVectorsFactAttribute()
     {
-        if (SpecVectorTests.Folder == null) Skip = "No ..\\spgn-spec\\vectors beside this repository (set SPGN_SPEC_VECTORS to read another folder).";
+        if (SpecVectorTests.Folder == null) Skip = "No spec\\vectors beside playback\\ (set SPGN_SPEC_VECTORS to read another folder).";
     }
 }

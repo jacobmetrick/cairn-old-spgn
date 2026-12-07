@@ -1,3 +1,7 @@
-# The Spire Mentor engine commit that build-cairn-sim.ps1 builds the native library from.
+# The Spire Mentor fork commit that engine/ (the monorepo's squashed subtree) was last synced to, and its tree.
+# While engine/ is unchanged since that sync (git rev-parse HEAD:engine equals tree), the fork's CI libraries
+# (tools\fetch-cairn-sim.ps1) are this engine; tools\build-cairn-sim.ps1 builds engine/ itself (tools\engine-id.ps1).
+# Update both lines with every `git subtree pull` (docs\ENGINE-SUBTREE.md).
 repository=https://github.com/jacobmetrick/spire-mentor.git
 commit=8ea26722865881da02ee63c2d949999896599165
+tree=4f5a8853dfd981ebefccf83fa2f928f410172a8e

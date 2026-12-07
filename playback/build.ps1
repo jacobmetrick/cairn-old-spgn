@@ -49,7 +49,10 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot "src\CairnPlayback\bin\$binDir\n
 # Seek by simulation: Spire Mentor's engine as a native library, one per OS, with its MIT license text. SimSeek.cs
 # loads the one for the running OS from the mod folder; the game itself loads only CairnPlayback.dll.
 $files = @('CairnPlayback.dll', 'CairnPlayback.json')
-$lockCommit = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'native\cairn-sim.lock')) -match '^commit=')[0] -replace '^commit=', ''
+# The engine the libraries must come from: the lock's fork commit, or in the monorepo engine\ as it is now
+# (tools\engine-id.ps1).
+. (Join-Path $PSScriptRoot 'tools\engine-id.ps1')
+$lockCommit = (Get-EngineId $PSScriptRoot).Id
 $simLibs = [ordered]@{ 'win-x64' = 'cairn_sim.dll'; 'linux-x64' = 'libcairn_sim.so'; 'osx-universal' = 'libcairn_sim.dylib' }
 $shipped = @()
 foreach ($rid in $simLibs.Keys) {
@@ -58,7 +61,7 @@ foreach ($rid in $simLibs.Keys) {
     if (Test-Path -LiteralPath $lib) {
         $libCommit = "$(Get-Content -LiteralPath (Join-Path $PSScriptRoot "native\$rid\commit.txt") -ErrorAction SilentlyContinue | Select-Object -First 1)".Trim()
         if ($libCommit -ne $lockCommit) {
-            $msg = "native\$rid\$name is from engine '$libCommit'; native\cairn-sim.lock pins $lockCommit."
+            $msg = "native\$rid\$name is from engine '$libCommit'; this checkout's engine is $lockCommit (tools\engine-id.ps1)."
             if ($RequireSim) { throw $msg } else { Write-Warning $msg }
         }
         Copy-Item -LiteralPath $lib -Destination $package

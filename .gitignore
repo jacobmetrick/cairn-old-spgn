@@ -1,0 +1,5 @@
+# Each folder keeps its own .gitignore (recorder/, playback/, spec/, engine/); these are for the root.
+.claude/worktrees/
+.claude/settings.local.json
+.vs/
+.idea/

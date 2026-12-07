@@ -16,10 +16,14 @@ internal static class TestTapes
 
     private static string FindDirectory()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !System.IO.Directory.Exists(Path.Combine(dir.FullName, "tapes")))
-            dir = dir.Parent;
-        return dir == null ? "" : Path.Combine(dir.FullName, "tapes");
+        // recorder\tapes of this checkout, else (from a worktree under the monorepo's .claude\worktrees) the main
+        // checkout's recorder\tapes, found as <monorepo>\recorder\tapes on the way up.
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            foreach (string candidate in new[] { Path.Combine(dir.FullName, "tapes"), Path.Combine(dir.FullName, "recorder", "tapes") })
+                if (System.IO.Directory.Exists(candidate)) return candidate;
+        }
+        return "";
     }
 
     public static IEnumerable<string> All() =>

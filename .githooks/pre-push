@@ -1,0 +1,23 @@
+#!/bin/sh
+# Before a push to main: the T0 check of each component the push touches (tools/check-touched.ps1): recorder/,
+# playback/ and spec/ run their own scripts, engine/ runs cargo nextest for the touched crates.
+# Pushes to other branches go straight through. Enable once per clone: git config core.hooksPath .githooks
+# Note: it checks the working tree, so commit everything before pushing.
+zero=0000000000000000000000000000000000000000
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$remote_ref" = "refs/heads/main" ] || continue
+    [ "$local_sha" = "$zero" ] && continue   # deleting main: nothing to check
+    root=$(git rev-parse --show-toplevel)
+    if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+        base=origin/main
+    else
+        base=$remote_sha
+    fi
+    echo "pre-push: T0 for the components changed in $base..$local_sha"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$root/tools/check-touched.ps1" -Base "$base" -Head "$local_sha" || status=1
+done
+if [ "$status" != 0 ]; then
+    echo "pre-push: a check failed; not pushing to main (git push --no-verify skips this check)"
+    exit 1
+fi

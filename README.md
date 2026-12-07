@@ -1,0 +1,41 @@
+# Cairn
+
+Recording and replaying Slay the Spire 2 runs: two game mods, the file format they share, and the engine that
+fast-forwards a replay.
+
+| Folder | What | Was |
+|---|---|---|
+| [`recorder/`](recorder/README.md) | **Cairn Recorder**, the mod that writes `.spgn` tapes | [jacobmetrick/cairn-recorder](https://github.com/jacobmetrick/cairn-recorder) |
+| [`playback/`](playback/README.md) | **Cairn Playback**, the mod that replays them, steps back and seeks | [jacobmetrick/cairn-playback](https://github.com/jacobmetrick/cairn-playback) |
+| [`spec/`](spec/README.md) | **SPGN**, the tape format: specification, schemas, golden vectors, `spgn-dump` | [jacobmetrick/spgn-spec](https://github.com/jacobmetrick/spgn-spec) |
+| [`engine/`](docs/ENGINE-SUBTREE.md) | **Spire Mentor**'s engine; Playback builds its `cairn-sim` crate as `cairn_sim` for seek by simulation | squashed subtree of [jacobmetrick/spire-mentor](https://github.com/jacobmetrick/spire-mentor) (upstream [tfriedel/spire-mentor](https://github.com/tfriedel/spire-mentor)) |
+
+The three Cairn repositories were merged here on 2026-12-07 with their full history: each one's commits are under its
+folder (`git log --follow recorder/README.md` reaches back to the first commit). They changed together (a spec
+extension needs the writer and the reader), so they now land in one commit. The engine keeps its history in the fork;
+`docs/ENGINE-SUBTREE.md` says how to sync it and send changes upstream.
+
+## Building and packaging
+
+Each mod is still built and packaged for the Steam Workshop from its own folder, as before:
+
+```
+powershell -ExecutionPolicy Bypass -File recorder\build.ps1
+powershell -ExecutionPolicy Bypass -File playback\build.ps1
+```
+
+Each writes its package to `<folder>\content\` and a zip to `<folder>\artifacts\`; see each folder's README for the
+game targets. `playback\tools\build-cairn-sim.ps1` builds the engine library from `engine\` first (needs Rust).
+
+## Checks
+
+`tools\check-touched.ps1` runs the fast check (T0) of each folder a branch changes: `recorder\tools\check-all-targets.ps1`,
+`playback\tools\check-all-targets.ps1`, `spec\tools\check-vectors.ps1`, and `cargo nextest` for touched engine crates.
+`git config core.hooksPath .githooks` makes it run before every push to main. The checks compile against copies of the
+game in `sts2-envs\builds` beside this checkout (or `STS2_BUILDS`), never the Steam install.
+
+## Licences
+
+By folder, unchanged from the old repositories: `spec/LICENSE` (CC BY 4.0 for the text, CC0 for schemas and vectors,
+MIT for tools) and `engine/LICENSE` (MIT, with `engine/NOTICE`). `recorder/` and `playback/` had no licence file in
+their repositories and have none here.

@@ -5,9 +5,10 @@ The spec's fast check (T0 in sts2-envs\TESTING.md). Run it before merging to mai
    --exit-code vectors, plus any new untracked file there). The output is deterministic, so a diff means Vectors.cs
    or the dumper changed and the vectors were not regenerated and committed with it.
 2. Reads every vector with Cairn Playback's reader (its SpecVectorTests: CRC validity, record count, each record's
-   kind and anchor against the .json; bad-crc must fail) when a cairn-playback checkout and a game build are beside
-   this repository. It reads this checkout's vectors (SPGN_SPEC_VECTORS) and builds into its own folder under %TEMP%,
-   so Playback's checkout is not touched. -NoPlayback skips it; a missing checkout or game build skips it with a note.
+   kind and anchor against the .json; bad-crc must fail) from the monorepo's playback\ beside spec\ (the same checkout
+   or worktree), against a game build in sts2-envs\builds beside the main checkout. It reads this checkout's vectors
+   (SPGN_SPEC_VECTORS) and builds into its own folder under %TEMP%, so playback\ is not touched. -NoPlayback skips it;
+   a missing playback\ or game build skips it with a note.
 
   powershell -ExecutionPolicy Bypass -File tools\check-vectors.ps1 [-NoPlayback] [-PlaybackPath DIR] [-BuildsPath DIR]
 
@@ -54,7 +55,8 @@ if ($LASTEXITCODE -ne 0) {
 # 2. Playback's reader over every vector.
 if (-not $NoPlayback) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    if (-not $PlaybackPath) { $PlaybackPath = Join-Path $beside 'cairn-playback' }
+    # Playback in this same checkout or worktree (the monorepo's playback\), so the spec and its reader are one commit.
+    if (-not $PlaybackPath) { $PlaybackPath = Join-Path (Split-Path $root -Parent) 'playback' }
     if (-not $BuildsPath) { $BuildsPath = $env:STS2_BUILDS }
     if (-not $BuildsPath) { $BuildsPath = Join-Path $beside 'sts2-envs\builds' }
     $tests = Join-Path $PlaybackPath 'tests\CairnPlayback.Tests'

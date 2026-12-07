@@ -52,6 +52,7 @@ run-params = {
   ? 7 => bool,                  ; cairn: custom-run flag
   ? 8 => [* (modifier-props / null)],   ; cairn: settings of each modifier in key 4, same order
   ? 9 => uint,                  ; cairn: run start time, Unix seconds (the game's start_time)
+  ? 10 => [* tstr],             ; cairn (E19): the run's act model IDs, in act order
   * int => any
 }
 
@@ -188,6 +189,7 @@ session = {
   4 => player-rng,
   ? 20 => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
   ? 32 => console-state,        ; cairn (E14): console setting and debug flag of the resumed run
+  ? 10 => [* tstr],             ; cairn (E19): the resumed run's act model IDs
   record-timing,                ; cairn (E12)
   ? 30 => mod-inventory,        ; cairn E13: the resumed game's mods, only when they differ from the preamble's
   * int => any

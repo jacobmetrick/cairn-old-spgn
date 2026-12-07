@@ -107,9 +107,14 @@ public class RealCoopTapeTests
     /// come from Spire Codex's journal of the same run, an independent recorder, so this checks the payloads, not
     /// only that they decode.
     /// </summary>
+#if STS2_0113_OR_LATER // MerchantEntryPurchasedMessage is new in v0.113; the tape is a v0.114 run.
     [Fact]
+#else
+    [Fact(Skip = "Not a bug: a v0.114 co-op tape, decoded with v0.111's game types; runs on v0.113 and later (sts2-envs TESTING.md, T0)")]
+#endif
     public void FirstCoopRunMatchesSpireCodexJournal()
     {
+#if STS2_0113_OR_LATER
         var match = OwnCoopTapes().Where(t => t.Tape.Header.Seed == "XR89EH8MLT1J").ToList();
         if (match.Count == 0)
         {
@@ -176,5 +181,6 @@ public class RealCoopTapeTests
         var shop = tape.Records.OfType<BoundaryRecord>().Where(b => b.TotalFloor == 4 && b.PlayerStates != null).ToList();
         ulong teammate = shop[0].PlayerStates!.Keys.Single(k => k != local);
         Assert.Equal((128, 28), (shop.First().PlayerStates![teammate].Gold!.Value, shop.Last().PlayerStates![teammate].Gold!.Value));
+#endif
     }
 }

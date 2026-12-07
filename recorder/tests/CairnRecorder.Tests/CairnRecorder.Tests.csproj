@@ -7,6 +7,9 @@
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
   </PropertyGroup>
+  <!-- dotnet test -p:GameTarget=v0111 -p:Sts2Path=... tests against that game's assemblies, with its STS2_* flags
+       (tools\check-all-targets.ps1 does this for every game build). -->
+  <Import Project="../../GameVersions.props" />
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />

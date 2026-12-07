@@ -69,7 +69,10 @@ internal static class ReplayOverlay
         _playPause = MakeButton("Play", "Autoplay at the chosen speed", TogglePlay);
         buttons.AddChild(_playPause);
         _attentionToggle = MakeButton(AttentionText(), "Show what the players looked at and signalled, and what the game offered, as recorded on the tape (spgn-spec E17): the recording player's pile and deck views open for their recorded time", () => { AttentionShow.Enabled = !AttentionShow.Enabled; Refresh(); });
-        buttons.AddChild(_attentionToggle);
+        // Two rows, so the panel stays inside the screen: moving through the tape first, then the rest.
+        var more = new HBoxContainer();
+        more.AddThemeConstantOverride("separation", 6);
+        more.AddChild(_attentionToggle);
         buttons.AddChild(MakeButton("Skip", "Skip the step the replay is stuck on (do it by hand first if needed; your own moves are allowed only while the replay is stuck)", () => _controller?.Skip()));
         // Single player only: in co-op the replay plays every player and cannot hand the run over.
         if (controller.CanTakeOver)
@@ -80,13 +83,14 @@ internal static class ReplayOverlay
                 if (_controller is not { } c) return;
                 if (c.TakeOverPending) c.CancelTakeOver(); else c.TakeOver();
             });
-            buttons.AddChild(_takeOver);
+            more.AddChild(_takeOver);
         }
-        buttons.AddChild(MakeButton("Quit", "End the replay and go back to the main menu (nothing is saved)", () =>
+        more.AddChild(MakeButton("Quit", "End the replay and go back to the main menu (nothing is saved)", () =>
         {
             if (_controller is { } c) MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(c.QuitToMenuAsync());
         }));
         box.AddChild(buttons);
+        box.AddChild(more);
 
         var speedRow = new HBoxContainer();
         _speedLabel = MakeLabel(14, Colors.White);

@@ -51,9 +51,21 @@ internal static class StepBack
         }
         var steps = _full.Value.Script.Steps;
         for (int k = steps.Count - 1; k >= 0; k--)
-            if (steps[k].Record.Index < here && steps[k].IsDecision) return steps[k].Record.Index;
+            if (steps[k].Record.Index < here && steps[k].IsDecision)
+            {
+                int t = steps[k].Record.Index;
+                // An input the replay starts early for the choice before it (a rest site's Smith and its card): the
+                // two are one decision, made at the choice. Pausing "at" the input would show it done already, and the
+                // next Back would land there again (0VSKKWZQY9D2 #1327, the forge played over and over).
+                return EarlyChoice.TryGetValue((rc.TapePath, t), out int choice) && choice < here ? choice : t;
+            }
         return null;
     }
+
+    private static readonly Dictionary<(string Tape, int Input), int> EarlyChoice = new();
+
+    /// <summary>The replay started <paramref name="input"/> early because <paramref name="choice"/> belongs to it.</summary>
+    public static void StartedEarly(string tapePath, int input, int choice) => EarlyChoice[(tapePath, input)] = choice;
 
     private static (string Path, int? Slot, ReplayScript Script)? _full;
 
@@ -61,12 +73,24 @@ internal static class StepBack
         _pending == null && !rc.IsStopped && rc.Script.Tape != null && PreviousDecision(rc) != null;
 
     /// <summary>The Back button: start again at the previous decision's room.</summary>
-    public static Task RequestAsync(ReplayController rc) => RequestAsync(rc, null);
+    public static async Task RequestAsync(ReplayController rc)
+    {
+        // During autoplay: pause first and let the replay reach its next decision, where the game is idle, so a
+        // step back inside the fight can use its in-memory copy instead of starting the room again.
+        if (rc.Mode == PlaybackMode.Playing)
+        {
+            rc.Pause();
+            await rc.WaitUntilAsync(() => rc.AtGate && !RunManager.Instance.ActionExecutor.IsRunning, 10);
+        }
+        await RequestAsync(rc, null);
+    }
 
     private static async Task RequestAsync(ReplayController rc, int? remaining)
     {
         if (_pending != null || rc.Script.Tape is not { } tape || PreviousDecision(rc) is not int target) { rc.Restarting = false; return; }
         long t0 = Stopwatch.GetTimestamp();
+        _roundBefore = Round();
+        ScreenCover.Show();
         // Inside the current fight, from the in-memory copy taken there (exact, no room load). Not while the game is
         // inside an action (waiting for a choice): the copy can't hold the action's own progress.
         if (FightCopies.Has(target) && CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning)
@@ -75,11 +99,42 @@ internal static class StepBack
             int left = remaining ?? 0;
             if (rc.RequestRewind(target, () => FightCopies.RestoreAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
         }
+        // Inside the current fight without a copy of the target (the replay arrived in this fight by a step back's
+        // engine load): write back the earliest copy of the fight, then the engine's state for the target, in place.
+        if (CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning
+            && FightCopies.Earliest is int first && first < target && InPlaceTarget(rc, tape, first, target))
+        {
+            rc.Restarting = false;
+            int left = remaining ?? 0;
+            if (rc.RequestRewind(target, () => InPlaceAsync(rc, tape, first, target), () => AfterCopy(rc, target, t0, left))) return;
+        }
         rc.Log.Line($"Step back: to the decision at record #{target}.");
         var start = await StartFor(rc, tape, target);
         _pending = new Plan(rc.TapePath, rc.ViewSlot, rc.CheckMode, start, target, t0, remaining ?? 0);
         rc.Restarting = true;
         rc.Stop($"stepping back to record #{target}");
+        // Load the save in place, as the game's own debug load of a dropped save does (FileDropHandler: CleanUp, then
+        // LoadRun): no main menu, its music or its fades; the old screen stays up until the new room replaces it.
+        // The main menu (TapeBrowser's hook starts the plan there) is the fallback.
+        var plan = _pending;
+        _pending = null;
+        if (UndoMeasure.HasArg("--cairn-stepback-via-menu")) { _pending = plan; await GoViaMenuAsync(); return; }
+        try
+        {
+            ReplayOverlay.Hide();
+            RunManager.Instance.CleanUp();
+            await StartAsync(plan!, inRun: true);
+        }
+        catch (Exception ex)
+        {
+            ModEntry.LogError("step back: the load in place failed, going through the main menu: " + ex);
+            _pending = plan;
+            await GoViaMenuAsync();
+        }
+    }
+
+    private static async Task GoViaMenuAsync()
+    {
         MegaCrit.Sts2.Core.Nodes.Audio.NRunMusicController.Instance?.StopMusic();
         await NGame.Instance!.ReturnToMainMenu();
     }
@@ -157,10 +212,49 @@ internal static class StepBack
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the room save: {ex.Message}"); }
     }
 
+    /// <summary>An engine load from the fight's earliest copy can reach <paramref name="target"/>: same fight, an action
+    /// with an engine state (not a choice inside an action).</summary>
+    private static bool InPlaceTarget(ReplayController rc, SpgnTape tape, int first, int target)
+    {
+        if (EngineStates.Current is not { } states || states.State(target) is null || states.State(first) is null) return false;
+        if (tape.Records.Any(r => r.Index > first && r.Index <= target && r is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.CombatEnd })) return false;
+        return _full?.Script.Steps.FirstOrDefault(st => st.Record.Index == target)?.Role == StepRole.Input;
+    }
+
+    private static async Task<string?> InPlaceAsync(ReplayController rc, SpgnTape tape, int first, int target)
+    {
+        if (await FightCopies.RestoreAsync(rc, first) is not { } restored || EngineStates.Current is not { } states) return null;
+        _moves ??= CombatLoader.MoveTable.Read(MoveTablePath());
+        var loaded = CombatLoader.Load(states.State(target)!, RunCounters.Before(tape, first), RunCounters.Before(tape, target), _moves, null, states.State(first));
+        var screen = CombatLoader.RefreshScreen(loaded);
+        for (int i = 0; i < 3; i++) await rc.NextFrameAsync();
+        await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+        LoadGuard.Arm(rc, target, _moves);
+        return $"{restored}; then the engine's state of record #{target} written in {loaded.Ms:F1} ms"
+            + (screen.Count > 0 ? $" (screen: {string.Join(", ", screen)})" : "");
+    }
+
+    private static int? _roundBefore;
+
+    private static int? Round() =>
+        CombatManager.Instance.IsInProgress && RunManager.Instance.DebugOnlyGetState()?.Players[0].Creature.CombatState is CombatState cs
+            ? cs.RoundNumber : null;
+
+    /// <summary>A step back that crossed a turn: the game's "Player Turn" banner for the round it landed in, as the game
+    /// shows it when a player turn starts (CombatManager: NPlayerTurnBanner.Create(round)).</summary>
+    private static void TurnBanner()
+    {
+        if (Round() is not int round || round == _roundBefore) return;
+        try { MegaCrit.Sts2.Core.Nodes.Rooms.NCombatRoom.Instance?.AddChildSafely(MegaCrit.Sts2.Core.Nodes.Combat.NPlayerTurnBanner.Create(round)); }
+        catch (Exception ex) { ModEntry.LogError("step back: no turn banner: " + ex.Message); }
+    }
+
     /// <summary>After a step back from an in-memory copy: the measurement, and the next step back of a test chain.</summary>
     private static void AfterCopy(ReplayController rc, int target, long t0, int remaining)
     {
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        TurnBanner();
+        TaskHelper.RunSafely(ScreenCover.HideAsync(2));
         if (!UndoMeasure.Enabled) return;
         string tape = Path.GetFileName(rc.TapePath);
         uint sum = UndoMeasure.Checksum();
@@ -277,15 +371,15 @@ internal static class StepBack
         return rc.StartPointUsed is { } own && own.Record <= target ? own : null;
     }
 
-    /// <summary>The record right after the CombatEnd of the fight whose reward screen <paramref name="target"/> is
-    /// on (no room entry between), or null.</summary>
+    /// <summary>The record right after the last fight's CombatEnd before <paramref name="target"/>, or null. Its save
+    /// is a start for any target after it, in the fight's rooms or past them (an act's change after its boss: 0VSKKWZQY9D2
+    /// #1251, which replayed the whole boss fight from the room's start before); the latest start wins.</summary>
     internal static int? FightEndBefore(SpgnTape tape, int target)
     {
         var records = tape.Records;
         for (int i = records.Count - 2; i >= 0; i--)
         {
             if (records[i].Index >= target) continue;
-            if (records[i] is BoundaryRecord { Type: BoundaryType.RoomEnter or BoundaryType.RoomExit }) return null;
             if (records[i] is BoundaryRecord { Type: BoundaryType.CombatEnd }) return records[i + 1].Index <= target ? records[i + 1].Index : null;
         }
         return null;
@@ -325,11 +419,12 @@ internal static class StepBack
         return true;
     }
 
-    private static async Task StartAsync(Plan p)
+    private static async Task StartAsync(Plan p, bool inRun = false)
     {
         // Let the main menu finish loading first: a run started on its first frame once failed in the game's asset
         // loader (§8.11).
-        for (int i = 0; i < 10; i++) await ((SceneTree)Engine.GetMainLoop()).ToSignal((SceneTree)Engine.GetMainLoop(), SceneTree.SignalName.ProcessFrame);
+        if (!inRun)
+            for (int i = 0; i < 10; i++) await ((SceneTree)Engine.GetMainLoop()).ToSignal((SceneTree)Engine.GetMainLoop(), SceneTree.SignalName.ProcessFrame);
         Target = p.Target;
         _started = p.Started;
         _remaining = p.Remaining;
@@ -417,6 +512,8 @@ internal static class StepBack
         Target = null;
         double ms = (Stopwatch.GetTimestamp() - _started) * 1000.0 / Stopwatch.Frequency;
         string how = _how ?? "fast-forwarded in the game";
+        TurnBanner();
+        TaskHelper.RunSafely(ScreenCover.HideAsync());
         rc.Log.Line($"Step back: at record #{target} after {ms:F0} ms, {how}.");
         if (UndoMeasure.Enabled)
         {

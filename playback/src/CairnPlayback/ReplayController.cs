@@ -775,7 +775,9 @@ internal sealed class ReplayController
             if (_rewind is { } rewind)
             {
                 _rewind = null;
-                if (await rewind.Apply() is { } line)
+                var applied = await rewind.Apply();
+                if (applied == null) TaskHelper.RunSafely(ScreenCover.HideAsync(0));
+                if (applied is { } line)
                 {
                     int again = _checksums?.RewindTo(Script.Steps[rewind.Index].Record.Index) ?? 0;
                     Log.Line($"Step back: {line}; back to step {Script.Steps[rewind.Index].Number} ({again} recorded checksums expected again).");
@@ -924,6 +926,19 @@ internal sealed class ReplayController
         }
         Waiting = "Press Step or Play";
         Changed?.Invoke();
+        AtGate = true;
+        try
+        {
+            return await WaitAtGateAsync();
+        }
+        finally { AtGate = false; }
+    }
+
+    /// <summary>The replay is paused before a decision, waiting for Step or Play (a step back can write a copy here).</summary>
+    internal bool AtGate { get; private set; }
+
+    private async Task<bool> WaitAtGateAsync()
+    {
         while (!_stopped)
         {
             if (_rewind != null) return true;
@@ -1211,6 +1226,8 @@ internal sealed class ReplayController
         if (StepBack.Target != null && CombatManager.Instance.IsInProgress)
         {
             await WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            // A copy of the fight here first: later step backs inside this fight start from it (FightCopies).
+            FightCopies.Capture(this, step.Record.Index);
             if (await StepBack.AtCombatActionAsync(this, step) is int back)
             {
                 _jumpToRecord = back;
@@ -1499,6 +1516,7 @@ internal sealed class ReplayController
             if (started)
             {
                 _preExecuted.Add(s.Record.Index);
+                StepBack.StartedEarly(TapePath, s.Record.Index, choiceStep.Record.Index);
                 Log.Line($"#{s.Record.Index}: started early because choice #{choiceStep.Record.Index} belongs to it.");
                 return true;
             }

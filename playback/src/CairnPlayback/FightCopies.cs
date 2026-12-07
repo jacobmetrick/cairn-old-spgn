@@ -53,6 +53,9 @@ internal static class FightCopies
 
     public static bool Has(int record) => Copies.Any(c => c.Record == record);
 
+    /// <summary>The record of the fight's earliest copy, or null.</summary>
+    public static int? Earliest => Copies.Count > 0 ? Copies[0].Record : null;
+
     /// <summary>Before a fight action is issued, with the game idle.</summary>
     public static void Capture(ReplayController rc, int record)
     {

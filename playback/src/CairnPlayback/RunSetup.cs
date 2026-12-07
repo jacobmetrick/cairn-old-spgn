@@ -353,6 +353,9 @@ internal static class RunSetup
     public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, Spgn.RunCounters counters)
     {
         UndoMeasure.LoadStarted();
+        // As the game's Continue does (NMainMenu.OnContinueButtonPressedAsync): the main menu's music stops before a
+        // saved run loads; without it, a seek from the tape browser kept the menu music playing in the run.
+        MegaCrit.Sts2.Core.Nodes.Audio.NAudioManager.Instance?.StopMusic();
         var read = SaveManager.FromJson<MegaCrit.Sts2.Core.Saves.SerializableRun>(start.SaveJson);
         if (!read.Success || read.SaveData is not { } save)
             throw new InvalidDataException($"The start save could not be read: {read.Status} {read.ErrorMessage}");

@@ -230,8 +230,10 @@ internal sealed class Memento
     public long EstimatedBytes { get; private set; }
     public uint Checksum { get; private init; }
     public int Record { get; set; }
-    /// <summary>Taken on a fight's reward screen (<see cref="FightCopies"/>), not in the fight.</summary>
-    public bool OnRewards { get; set; }
+    /// <summary>Where the copy was taken (<see cref="FightCopies"/>): in a fight, or on a room's screen outside it.</summary>
+    public CopyKind Kind { get; set; }
+    /// <summary>What of the room's screen was noted with the copy (<see cref="RoomScreens.Screen"/>), or null.</summary>
+    public object? Screen { get; set; }
 
     private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
     private static readonly Dictionary<Type, bool> SkipCache = new();
@@ -239,7 +241,9 @@ internal sealed class Memento
     private static readonly Stack<object> Pending = new();
     private static readonly PropertyInfo? IsMutable = typeof(AbstractModel).GetProperty("IsMutable");
 
-    public static object?[] Roots()
+    /// <summary>The roots of a copy. <paramref name="rooms"/>: also the synchronizers of the rooms outside a fight (an
+    /// event's state, a rest site's options, a shop's stock, rewards offered by a room), for copies taken there (§8.21).</summary>
+    public static object?[] Roots(bool rooms = false)
     {
         var rm = RunManager.Instance;
         var roots = new List<object?> { rm.DebugOnlyGetState(), CombatManager.Instance,
@@ -247,6 +251,10 @@ internal sealed class Memento
         foreach (string name in new[] { "ActionQueueSet", "ActionExecutor", "ActionQueueSynchronizer", "PlayerChoiceSynchronizer",
                      "RewardsSetSynchronizer", "ChecksumTracker", "CombatReplayWriter" })
             roots.Add(typeof(RunManager).GetProperty(name)?.GetValue(rm));
+        if (rooms)
+            foreach (string name in new[] { "EventSynchronizer", "RestSiteSynchronizer", "MerchantSynchronizer", "RewardSynchronizer",
+                         "OneOffSynchronizer", "TreasureRoomRelicSynchronizer" })
+                roots.Add(typeof(RunManager).GetProperty(name)?.GetValue(rm));
         return roots.ToArray();
     }
 
@@ -317,10 +325,46 @@ internal sealed class Memento
             }
             bytes += 32 + 8L * fields.Length;
             m._objects.Add((o, fields, values));
+            foreach (var sf in SourcesOf(o.GetType()))
+                if (sf.GetValue(o) is { } source) m._sources.Add((o, sf, Completed(source)));
         }
         m.EstimatedBytes = bytes;
         Seen.Clear();
         return m;
+    }
+
+    // A completion source (TaskCompletionSource) is not copied: the code awaiting it can't be put back. Each one the copy
+    // passes is noted with whether it had completed.
+    private readonly List<(object Target, FieldInfo Field, bool Completed)> _sources = new();
+    private static readonly Dictionary<Type, FieldInfo[]> SourceCache = new();
+
+    private static FieldInfo[] SourcesOf(Type t)
+    {
+        if (SourceCache.TryGetValue(t, out var f)) return f;
+        var list = new List<FieldInfo>();
+        for (var c = t; c != null && c != typeof(object); c = c.BaseType)
+            foreach (var fi in c.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                if (fi.FieldType.Name.StartsWith("TaskCompletionSource") && fi.FieldType.Namespace == "System.Threading.Tasks") list.Add(fi);
+        return SourceCache[t] = list.ToArray();
+    }
+
+    private static bool Completed(object source) => source.GetType().GetProperty("Task")?.GetValue(source) is Task { IsCompleted: true };
+
+    /// <summary>
+    /// After a write-back: a completion source that was open when the copy was taken and has completed since gets a new
+    /// one, so the decision after the copy can complete it again (completing one twice throws: a rewards set's, a rest
+    /// site's). Whatever awaited the old one has gone on already. Returns how many were replaced.
+    /// </summary>
+    public int RenewSources()
+    {
+        int n = 0;
+        foreach (var (target, field, completed) in _sources)
+        {
+            if (completed || field.GetValue(target) is not { } now || !Completed(now)) continue;
+            try { field.SetValue(target, Activator.CreateInstance(now.GetType())); n++; }
+            catch (Exception) { }
+        }
+        return n;
     }
 
     /// <summary>Writes the copy back into the same instances; returns how many writes failed.</summary>

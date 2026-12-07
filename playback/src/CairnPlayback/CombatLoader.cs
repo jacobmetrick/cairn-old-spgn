@@ -460,7 +460,15 @@ internal static class CombatLoader
             else gaps.Add("potion-unknown:" + missing);
         }
         if (p["fool"] is JsonObject fool) LoadArrows(fool, pcs, gaps);
+        // Orb slots first (a capacity below the orbs written would drop them): Capacitor and others add slots.
+        if (p["orb_slots"] is JsonValue os && os.TryGetValue<long>(out long slots) && pcs.OrbQueue.Capacity != (int)slots)
+        {
+            gaps.Add("orb-slots");
+            if (slots > pcs.OrbQueue.Capacity) pcs.OrbQueue.AddCapacity((int)slots - pcs.OrbQueue.Capacity);
+            else pcs.OrbQueue.RemoveCapacity(pcs.OrbQueue.Capacity - (int)slots);
+        }
         LoadOrbs(p["orbs"] as JsonArray, pcs, gaps);
+        CombatLoadOrbNodes.Sync(player, gaps);
         LoadRelics(p["relics"] as JsonArray, player, gaps);
     }
 
@@ -740,11 +748,22 @@ internal static class CombatLoader
         }
         // The engine's monsters with no game creature: spawned after the live decision. Create them as the game's
         // spawn does (CombatState.CreateCreature, then into the combat), without its hooks: their state is set below.
-        for (int k = 0; k < enc.Count; k++)
+        // In the order the game made them, which is the engine's uid order: a creature's combat ID (the tape's card
+        // targets) comes from that order, not from its place in the fight (Surprise makes the Fat Gremlin before it
+        // adds the Sneaky Gremlin first; 2Q8ER2S6B9XM floor 6).
+        foreach (int k in Enumerable.Range(0, enc.Count).OrderBy(i => I(enc[i]["uid"], int.MaxValue)))
         {
             var m = enc[k];
-            if (paired.Contains(k) || B(m["removed_after_death"]) || B(m["is_dead"])) continue;
+            if (paired.Contains(k)) continue;
             if (Canonical("MONSTER", S(m["kind"]) ?? "") is not MonsterModel canon) { gaps.Add("monster-unknown:" + S(m["kind"])); continue; }
+            if (B(m["removed_after_death"]) || B(m["is_dead"]))
+            {
+                // Spawned and dead since the live decision: the game made it, so it took a combat ID; make it too
+                // (CreateCreature numbers it) but leave it out of the fight, or every later creature's ID is one low.
+                try { cs.CreateCreature(canon.ToMutable(), CombatSide.Enemy, null); }
+                catch (Exception ex) { gaps.Add($"monster-id:{S(m["kind"])}:{ex.GetType().Name}"); }
+                continue;
+            }
             try
             {
                 // The encounter's next free slot, as a spawn takes it; CombatManager.AddCreature then sorts the

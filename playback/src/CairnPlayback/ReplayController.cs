@@ -796,11 +796,13 @@ internal sealed class ReplayController
             }
             if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
             {
-                // On a won fight's reward screen: a copy of the run first, for a step back to this decision (§8.18).
-                if (FightCopies.On(this) && !Restarting && Tape is { } tape && StepBack.OnRewardScreen(tape, step.Record.Index))
+                // Outside a fight (a won fight's reward screen, a rest site, a shop, an event): a copy of the run first,
+                // for a step back to this decision (§8.18, §8.21).
+                if (FightCopies.On(this) && !Restarting && !CombatManager.Instance.IsInProgress && Tape is { } tape
+                    && (StepBack.OnRewardScreen(tape, step.Record.Index) || RoomScreens.Kind() != null))
                 {
-                    await FightCopies.CaptureOnRewardsAsync(this, step.Record.Index, step.Record is RewardClaimRecord or ChoiceRecord);
-                    if (StepBack.MeasureStartOnRewards(this, step))
+                    await FightCopies.CaptureInRoomAsync(this, step.Record.Index, step.Record is RewardClaimRecord or ChoiceRecord);
+                    if (StepBack.MeasureStartInRoom(this, step))
                     {
                         await WaitUntilAsync(() => !Restarting, 60);
                         if (_stopped) break;

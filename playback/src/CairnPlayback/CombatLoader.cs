@@ -106,6 +106,20 @@ internal static class CombatLoader
             return t;
         }
         public int Count => _map.Count;
+
+        /// <summary>
+        /// The engine-to-game move table: Playback's working folder's <c>undo-load-moves.tsv</c> when there is one (a
+        /// measurement's own), else the one the mod ships (<c>engine-moves.tsv</c> next to CairnPlayback.dll). Without
+        /// it the moves whose names differ (EXOSKELETON's MANDIBLE is MANDIBLES_MOVE) are unknown after a load and the
+        /// monster's turn never runs (a sweep without the working-folder copy hung in all three Exoskeleton rooms).
+        /// </summary>
+        public static MoveTable Default()
+        {
+            string work = Path.Combine(TapeBrowser.WorkDir, "undo-load-moves.tsv");
+            if (File.Exists(work)) return Read(work);
+            string? dir = Path.GetDirectoryName(typeof(MoveTable).Assembly.Location);
+            return Read(dir == null ? null : Path.Combine(dir, "engine-moves.tsv"));
+        }
         public string? Game(string monsterId, string? engineMove) =>
             engineMove != null && _map.TryGetValue((monsterId, engineMove), out var g) ? g : null;
     }

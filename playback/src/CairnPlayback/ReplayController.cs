@@ -403,6 +403,12 @@ internal sealed class ReplayController
     /// <summary>The floor a seek runs to, or null.</summary>
     public int? SeekFloor => _seek?.TargetFloor;
 
+    /// <summary>A step back replays the actions to its target fast (StepBack); it pauses there.</summary>
+    internal void FastForward()
+    {
+        if (!Seeking) BeginSeek(int.MaxValue);
+    }
+
     private void BeginSeek(int floor)
     {
         _seek = FastSeek.Begin(floor, CheckMode ? FastCheckOptions.ForCheck() : FastCheckOptions.Watched);

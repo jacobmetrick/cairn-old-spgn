@@ -131,7 +131,7 @@ internal static class CombatLoadTrial
         string tape = Path.GetFileName(rc.TapePath);
         string key = tape.Length >= 12 ? tape[..12] : tape;
         var refs = Ref();
-        _moves ??= CombatLoader.MoveTable.Read(Path.Combine(TapeBrowser.WorkDir, "undo-load-moves.tsv"));
+        _moves ??= CombatLoader.MoveTable.Default();
         if (states == null || !states.TryGetValue(f, out var first)) { UndoMeasure.Write("fight", f, "no-engine-state"); return null; }
         string floor = first["floor"]?.ToString() ?? "";
         var samples = states.Keys.Where(s => s > f && states[s]["floor"]?.ToString() == floor && refs.ContainsKey((key, s))).OrderBy(s => s).ToList();

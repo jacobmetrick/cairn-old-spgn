@@ -91,7 +91,7 @@ foreach ($run in $runs) {
     Write-Host ("{0,-6} {1,-8} {2} on {3} ({4:n0} s)" -f $run.Check.Target, $status, $counts, $run.Check.Game.Name, $result.Seconds)
     if ($code -ne 0) {
         # Only the errors and failed tests, not the whole log.
-        $text -split "`r?`n" | Where-Object { $_ -match ' error |^\s+Failed ' } | Select-Object -Unique -First 15 |
+        $text -split "`r?`n" | Where-Object { $_ -match ' error |^\s+Failed |\[FAIL\]\s*$' } | Select-Object -Unique -First 15 |
             ForEach-Object { Write-Host "         $($_.Trim())" }
         Write-Host "         full log: $($run.Log)"
     }

@@ -1193,3 +1193,35 @@ with an escape as their last move). `CombatLoadRoomState` writes, on every load:
   (`--cairn-measure-undo-load-no-room-state`), the same divergence at #856 (`gm-last-off`).
 - No change elsewhere: `guard-fwd`'s flags 82 of 87 clean, `undo-load-fwd`'s 78 of 87, every jump checksum-equal at
   its target (`rs-g-all`, `rs-fwd-all`).
+
+### 8.16 The engine's save at a fight's end: stepping back into rewards the session hasn't seen (2026-12-06)
+
+**Where the game saves (confirmed, code).** `CombatManager.EndCombatInternal` (v0.114.0) runs `Hook.AfterCombatEnd`
+and `Hook.AfterCombatVictory`, sets the room's turns taken, marks the room pre-finished and saves
+(`SaveManager.SaveRun(room)`) before the rewards screen generates the room's rewards. The save's `pre_finished_room`
+holds the room type, the encounter, `is_pre_finished`, the gold proportion (`reward_proportion`), the rewards added
+during the fight (`extra_rewards`: a thief's returned card, Heist's gold) and the encounter's custom state, not the
+rewards themselves: a load rolls them again from the save's RNG.
+
+**The engine (fork `cairn/modifiers` 86ffc553).** `RunManager` keeps a copy of the run at that point
+(`set_keep_at_combat_end`, `run_at_combat_end`: after the victory hooks, before the reward roll; not for a fight
+launched from an event). `cairn_sim_call("fight_end_save", {rows, record, game_version, history?})` drives the tape to
+the CombatEnd right before `record` and builds the save from that copy with the room history through the fight's
+floor and `pre_finished_room` filled in; gold handed back is written as the game writes it, any other extra reward (a
+returned card, The Hunt's cards) refuses the save. Test: `tests/fight_end_save.rs` (fixture `first-floors.jsonl`).
+
+**Playback (0.9.79).** A step back whose target is on a fight's reward screen asks the engine for that save when the
+session has no later save of its own, and starts there (`SimSeek.TryFightEndAsync`). A save the game fails to load
+(seen once, while the encounter was missing from the first version) makes the step back go again from the run's start.
+
+**Checked (confirmed, run).**
+- Field diff against the game's own fight-end saves (0VSKKWZQY9D2 #433, ER0ZY92QYFGU #743, LHDBKP9JATAT #169):
+  equal apart from what the engine's room-start saves already differ in (the room history's detail, the act's
+  starting point in the visited points, `is_custom_game`, `events_seen`, the saved map) and a rounding of the potion
+  odds.
+- `stepback-g` (4 rooms, two step backs each, ending on a reward decision, then playing on to the next room): 4 of 4
+  clean; every reward target started from the engine's fight-end save, the first step back of a session in 1.4–4.1 s
+  (it fast-forwarded from the run's start before, 6–28 s).
+- `stepback` (19 rooms, 8 played, 15 step backs) on the final build (engine 86ffc553 from the fork's CI, with 0.9.78's
+  gold fix): 19 of 19 clean; 255 step backs, 56 from the engine's fight-end saves; every target with a reference checksum
+  equal (copies 93/93, engine loads 59/59). The three full tapes replay clean.

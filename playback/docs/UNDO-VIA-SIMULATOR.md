@@ -1650,3 +1650,15 @@ first recorded on 0.9.91 as it stood: 130 of 206 trials equal).
 The sweep with both, on v0.111.0: 153 of 206 trials equal, 0 rooms worse. The 53 left are the two rooms whose start
 differs before any load (LB8XDS1UKDKM f20, ST60VAQ1W5RV f45: 0 of 10 and 0 of 43, as every load there is compared with
 a replay that already differs).
+
+The three v0.111.0 start files that differed before any load (§8.20) were the engine's room save (engine 8b6ab750):
+
+- **LB8XDS1UKDKM f20 and ST60VAQ1W5RV f45:** Pael's Wing's `RewardsSacrificed` and Sea Glass's `CharacterId`
+  were in the engine's list of relic props it doesn't write, though it keeps both (the Pael sacrifice count; the
+  character Orobas stamps on Sea Glass). The save now writes them.
+- **96Q473680MAC f42:** Lord's Parasol's free shop. The engine buys it on the map move row, which still carries the
+  floor being left, so the cards and relics took floor 36. The game buys on entering the shop, after adding the shop
+  to its map history: floor 37. The save's tracking now counts a map move row's changes on the next floor.
+
+Made again with that engine, all three replay clean to the tape's end on v0.111.0, and the sweep's
+`loader-v0111` inputs hold the new ones.

@@ -1,6 +1,8 @@
 # Recording mod settings by scanning BaseLib's config registry
 
-Design note, 2026-12-07. Status: **the BaseLib exception is approved (2026-12-07, see CLAUDE.md); nothing built yet.**
+Design note, 2026-12-07. Status: **the BaseLib exception is approved (2026-12-07, see CLAUDE.md). Built on branches,
+not merged:** Recorder 0.5.7 (this branch), Playback 0.9.93 and spgn-spec E13 part C (branches `claude/baselib-scan`).
+See "Build status" at the end.
 
 ## Short answer
 
@@ -188,3 +190,24 @@ own files still need a `user:`/`mod:` declaration, or stay listed in UNSUPPORTED
    - Replay it in a fresh env with an empty cfg; expect a clean replay.
    - Add a regression row, and update UNSUPPORTED-MODS (Act Toggler 2 fully supported from that Recorder).
 6. **Later:** a ModState diff on `ConfigChanged` mid-run, if a played run shows settings changed mid-run.
+
+## Build status (2026-12-07)
+
+- **Recorder 0.5.7:**
+  - `SpgnWriter/BaseLibSettingsScan.cs` (reflection only; BaseLib's own `ConfigProperties` list, else the same rule)
+    and `DeclaredConfig.Merge`. Wired in `ModStateCapture.ReadDeclared`, with ModState key 8 and the config option
+    `config_scan`.
+  - Unit tests: `SettingsScanTests`. check-all-targets: all OK (v0.111, v0.113, v0.114).
+- **Playback 0.9.93:**
+  - Reads key 8. Writes one summary per apply: the values in effect, the mods whose values differ from the player's,
+    and a warning when some could not be applied.
+  - Unit test in `DeclaredConfigTests`. check-all-targets: all OK.
+- **spgn-spec:** E13 part C "Scanned settings", ModState key 8, and the replay rules.
+- **In the game** (headless env `baselib-scan`, real BaseLib 3.4.9): Recorder logged "Mod config of ActToggler2,
+  ActsFromThePast is recorded (all BaseLib settings of ActToggler2, ActsFromThePast)".
+  - SpireCodex was not listed. Its manifest says it doesn't affect gameplay, or it registers no settings.
+- **Not verified:**
+  - **The values on a real tape, and a fresh-env replay of them.** A re-record (`sts2env rerecord`) writes no ModState
+    records at all, because ModState is written at run saves and a replay writes none. The check needs a newly played
+    run (PLAYED-RUNS row 17 or 20 style) with Act Toggler 2 weights that aren't the default, replayed in an env with an
+    empty `ActToggler2.cfg`.

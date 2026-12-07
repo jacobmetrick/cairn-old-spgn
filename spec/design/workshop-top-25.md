@@ -18,10 +18,10 @@ the run. It is about the mod's run state and settings. It does not cover the mod
 | No effect on a run's content: libraries, skins and art, UI, save/reload tools | 19 | none |
 | Content mods whose state is already in the save, or that keep none | 4 | none |
 | Content mod with a gameplay setting read live from config | 1 (Downfall) | one manifest line |
-| Content mod whose source could not be found | 1 (Boninall's Watcher) | unknown |
+| Content mod whose source could not be found, checked by a played run | 1 (Boninall's Watcher) | none: a played run replays clean (2026-12-06) |
 
 So for run state and settings (not player input; see the correction below), **23 of 25** should work out of the box, **1** needs one manifest line, and **1** could
-not be checked.
+not be checked from source but replays clean in a played single-player run (2026-12-06).
 
 **Correction (2026-12-03): player input.** The survey checked where each mod keeps its state, not whether the player's
 choices reach a tape. A recorded ARAM: Mayhem run showed that some do not: the mod takes single-player choices on a
@@ -48,7 +48,7 @@ Subscriber counts are current subscribers, as Steam showed them.
 | 10 | Crimson Blade Valkyrie | 3747952763 | 221,828 | skin and card art: Ironclad | none |
 | 11 | Minty Spire 2 | 3737336234 | 271,292 | UI: quality-of-life displays and reminders; "without changing any system" (needs BaseLib) | none |
 | 12 | 皮皮配置: ModConfig | 3747557003 | 251,243 | library: shared settings screen | none |
-| 13 | 观者 Watcher (Boninall) | 3747526116 | 179,053 | character: the Watcher | **unknown**: no public source found. Its page says the Prophet form is a separate mod so both co-op players agree on it, which suggests the author keeps state in sync |
+| 13 | 观者 Watcher (Boninall) | 3747526116 | 179,053 | character: the Watcher | **none (played run, 2026-12-06)**: no public source found, but a played single-player run (0.10.21, BaseLib 3.4.9; Neow and fights to floor 7, Save & Quit) replays clean 76/76 on Cairn Playback 0.9.73 (sts2-envs `played-tapes`, seed 17LQB799MZ2F). Co-op not checked. Its page says the Prophet form is a separate mod so both co-op players agree on it |
 | 14 | 劣人TV之尖塔MOD | 3787753911 | 242,656 | skin: Silent | none |
 | 15 | anaer necrobinderSkin | 3747597614 | 162,634 | skin: Necrobinder | none |
 | 16 | anaer regentSkin | 3747589574 | 144,351 | skin: Regent | none |

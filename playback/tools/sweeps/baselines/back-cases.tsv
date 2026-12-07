@@ -1,0 +1,11 @@
+# Playback 0.9.90 (sweep-back, 2026-12-07): 9/9.
+case	tape	back	landed	result	steps	detail
+fight-copies	0VSKKWZQY9D2	3	3	clean	701/701	back 3/3 to #295, #293, #291
+fight-game	0VSKKWZQY9D2	3	3	clean	701/701	back 3/3 to #295, #293, #291
+into-rewards	LHDBKP9JATAT	3	3	clean	948/948	back 3/3 to #172, #170, #169
+ten-backs	ER0ZY92QYFGU	10	10	clean	1354/1354	back 10/10 to #744, #743, #740, #739, #730, #728, #719, #717, #715, #713
+act-boundary	0VSKKWZQY9D2	6	6	clean	701/701	back 6/6 to #1256, #1255, #1251, #1247, #1246, #1245
+act-boundary-game	0VSKKWZQY9D2	6	6	clean	701/701	back 6/6 to #1256, #1255, #1251, #1247, #1246, #1245
+autoplay	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 (the first during autoplay) to #123
+card-choice	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 to #151
+run-start	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 to #6

@@ -26,8 +26,8 @@ internal static class FightCopies
     private static readonly MethodInfo? Notify =
         typeof(CombatStateTracker).GetMethod("NotifyCombatStateChanged", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    /// <summary>Copies are made in replays a person watches, and in checks that measure step backs.</summary>
-    public static bool On(ReplayController rc) => !rc.CheckMode || StepBack.MeasureBacks > 0;
+    /// <summary>Copies are made in replays a person watches, and in checks that measure or test step backs.</summary>
+    public static bool On(ReplayController rc) => !rc.CheckMode || StepBack.MeasureBacks > 0 || BulkCheck.Back != null;
 
     public static void Clear() => Copies.Clear();
 

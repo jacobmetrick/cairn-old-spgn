@@ -276,12 +276,15 @@ internal static class StepBack
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         TurnBanner();
         TaskHelper.RunSafely(ScreenCover.HideAsync(2));
-        if (!UndoMeasure.Enabled) return;
+        CheckArrivals.Add(target);
         string tape = Path.GetFileName(rc.TapePath);
-        uint sum = UndoMeasure.Checksum();
-        int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
-        UndoMeasure.Write("stepback", tape, target, "copy", $"{ms:F0}", refOk, "", "an in-memory copy");
-        bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
+        if (UndoMeasure.Enabled)
+        {
+            uint sum = UndoMeasure.Checksum();
+            int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
+            UndoMeasure.Write("stepback", tape, target, "copy", $"{ms:F0}", refOk, "", "an in-memory copy");
+        }
+        bool shot = UndoMeasure.Enabled && UndoMeasure.HasArg("--cairn-measure-stepback-shot");
         if (remaining > 0 || shot)
         {
             rc.Restarting = true; // the replay waits: for the screenshot, then for the next step back
@@ -560,33 +563,39 @@ internal static class StepBack
         TurnBanner();
         TaskHelper.RunSafely(ScreenCover.HideAsync());
         rc.Log.Line($"Step back: at record #{target} after {ms:F0} ms, {how}.");
-        if (UndoMeasure.Enabled)
+        CheckArrivals.Add(target);
+        string tape = Path.GetFileName(rc.TapePath);
+        // The measurement (once the game is idle: a fast-forward reaches the target as soon as the previous action is
+        // issued and seen, while its effects may still be resolving; 22 arrivals by the game's own replay read a
+        // checksum different from the reference that way, and every one played on clean), then the next step back of
+        // a chain (the measurements, a check's --cairn-check-back) and the measurements' screenshot.
+        bool measure = UndoMeasure.Enabled;
+        bool shot = measure && UndoMeasure.HasArg("--cairn-measure-stepback-shot");
+        int left = _remaining - 1;
+        if (measure || _remaining > 0 || shot)
         {
-            // Measured once the game is idle: a fast-forward reaches the target as soon as the previous action is
-            // issued and seen, while its effects may still be resolving (22 arrivals by the game's own replay read a
-            // checksum different from the reference that way, and every one played on clean).
-            string tape = Path.GetFileName(rc.TapePath);
+            rc.Restarting = true; // the replay waits here: for the measurement, the screenshot, the next step back
+            string name = $"{tape[..Math.Min(12, tape.Length)]}-back-{target}";
             string kind = fromCopy ? "copy+game" : _how != null ? "engine" : "game";
             string detail = (_how ?? "").Replace('\t', ' ');
             string? source = _source;
-            bool shot = UndoMeasure.HasArg("--cairn-measure-stepback-shot");
-            int left = _remaining - 1;
-            rc.Restarting = true; // the replay waits here: for the measurement, the screenshot, the next step back
-            string name = $"{tape[..Math.Min(12, tape.Length)]}-back-{target}";
-            Callable.From(() => { TaskHelper.RunSafely(MeasureArrivalAsync(rc, tape, target, kind, ms, detail, source, shot ? name : null, left)); }).CallDeferred();
+            Callable.From(() => { TaskHelper.RunSafely(MeasureArrivalAsync(rc, measure, tape, target, kind, ms, detail, source, shot ? name : null, left)); }).CallDeferred();
         }
         return true;
     }
 
-    private static async Task MeasureArrivalAsync(ReplayController rc, string tape, int target, string kind, double ms,
-        string detail, string? source, string? shot, int left)
+    private static async Task MeasureArrivalAsync(ReplayController rc, bool measure, string tape, int target, string kind,
+        double ms, string detail, string? source, string? shot, int left)
     {
-        await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
-        for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
-        uint sum = UndoMeasure.Checksum();
-        int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
-        if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
-        UndoMeasure.Write("stepback", tape, target, kind, $"{ms:F0}", refOk, detail, source);
+        if (measure)
+        {
+            await rc.WaitUntilAsync(() => !RunManager.Instance.ActionExecutor.IsRunning, 5);
+            for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
+            uint sum = UndoMeasure.Checksum();
+            int refOk = CombatLoadTrial.RefChecksum(tape, target) is uint want ? (want == sum ? 1 : 0) : -1;
+            if (refOk == 0) CombatDump.Write(tape, target, "undo-load", "stepback");
+            UndoMeasure.Write("stepback", tape, target, kind, $"{ms:F0}", refOk, detail, source);
+        }
         await AfterArrivalAsync(rc, shot, left);
     }
 
@@ -648,11 +657,56 @@ internal static class StepBack
     private static bool _copiesOnly;
     private static readonly HashSet<(string, int)> RoomsMeasured = new();
 
+    /// <summary>
+    /// A check's <c>--cairn-check-back</c> (<see cref="BulkCheck.Back"/>): at the decision at or after its record, start
+    /// its run of step backs. True when started (the replay waits while <see cref="ReplayController.Restarting"/>).
+    /// </summary>
+    public static bool CheckStart(ReplayController rc, ReplayStep step)
+    {
+        if (!rc.CheckMode || BulkCheck.Back is not { Autoplay: false } back || _measureStarted || _pending != null || Target != null
+            || step.Record.Index < back.Record) return false;
+        _measureStarted = true;
+        rc.Log.Line($"Check: {back.Count} step back(s) from record #{step.Record.Index} (--cairn-check-back).");
+        rc.Restarting = true;
+        Callable.From(() => { TaskHelper.RunSafely(RequestAsync(rc, back.Count - 1)); }).CallDeferred();
+        return true;
+    }
+
+    /// <summary>
+    /// A check's <c>--cairn-check-back=RECORD:COUNT:auto</c>: once the replay has performed RECORD, press Back while it
+    /// runs, as the button does during autoplay (pause, wait for the next decision, step back), without holding up the
+    /// replay's loop. The check's fast-forward starts again after.
+    /// </summary>
+    public static void CheckStartAutoplay(ReplayController rc)
+    {
+        if (!rc.CheckMode || BulkCheck.Back is not { Autoplay: true } back || _measureStarted || _pending != null || Target != null
+            || rc.LastPerformedRecordIndex < back.Record) return;
+        _measureStarted = true;
+        rc.Log.Line($"Check: Back during autoplay after record #{rc.LastPerformedRecordIndex}, {back.Count} step back(s) (--cairn-check-back).");
+        Callable.From(() => { TaskHelper.RunSafely(FromAutoplayAsync(rc, back.Count - 1)); }).CallDeferred();
+    }
+
+    private static async Task FromAutoplayAsync(ReplayController rc, int remaining)
+    {
+        if (rc.Mode == PlaybackMode.Playing)
+        {
+            rc.Pause();
+            await rc.WaitUntilAsync(() => rc.AtGate && !RunManager.Instance.ActionExecutor.IsRunning, 10);
+        }
+        await RequestAsync(rc, remaining);
+        // A step back inside the fight leaves this replay paused (the button's behaviour); a check goes on by itself.
+        rc.ResumeCheck();
+    }
+
+    /// <summary>The targets the step backs of the current check replay landed on, in order.</summary>
+    public static List<int> CheckArrivals { get; } = new();
+
     /// <summary>A new replay from the tape browser or a check: forget the measurement's state.</summary>
     private static int _decisionsSeen;
 
     public static void FreshReplay()
     {
+        CheckArrivals.Clear();
         _measureStarted = false;
         _decisionsSeen = 0;
         _pending = null;

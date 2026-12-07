@@ -63,6 +63,31 @@ internal static class BulkCheck
         .Select(a => int.TryParse(a[(TakeOverArgument.Length + 1)..], out int r) ? r : (int?)null)
         .FirstOrDefault(r => r != null);
 
+    /// <summary>
+    /// Opt-in with <c>--cairn-check-back=RECORD:COUNT[:auto]</c>: once the replay reaches the decision at tape record
+    /// RECORD (or the first one after it), it steps back COUNT times in a row (<see cref="StepBack"/>, the Back button's
+    /// path), then replays forward to the end with every check on. With <c>:auto</c> the first Back is pressed while the
+    /// replay is running, right after it has performed RECORD, as during autoplay. The result line says how many Backs
+    /// landed and where; a replay whose Backs did not all land is <c>back-incomplete</c>, not clean. Lets Back be tested
+    /// headless.
+    /// </summary>
+    public const string BackArgument = "--cairn-check-back";
+    public sealed record BackPlan(int Record, int Count, bool Autoplay);
+    private static readonly Lazy<BackPlan?> BackLazy = new(() => ParseBack(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())
+        .FirstOrDefault(a => a.StartsWith(BackArgument + "=", StringComparison.Ordinal))?[(BackArgument.Length + 1)..]));
+    public static BackPlan? Back => BackLazy.Value;
+
+    /// <summary>Parses <c>RECORD:COUNT[:auto]</c>; null when it isn't one.</summary>
+    internal static BackPlan? ParseBack(string? value)
+    {
+        if (value == null) return null;
+        var parts = value.Trim('"').Split(':');
+        if (parts.Length is < 2 or > 3 || !int.TryParse(parts[0], out int record) || !int.TryParse(parts[1], out int count)
+            || record < 0 || count < 1) return null;
+        if (parts.Length == 3 && parts[2] != "auto") return null;
+        return new BackPlan(record, count, parts.Length == 3);
+    }
+
     /// <summary>The paths given after <see cref="Argument"/>, or null when the game was not started to check tapes.</summary>
     private static string? RequestedPaths()
     {
@@ -188,10 +213,16 @@ internal static class BulkCheck
     {
         if (_queue == null) return;
         string result = c.Divergences.Count > 0 ? $"{c.Divergences.Count}-divergences" : c.Finished ? "clean" : c.HandedOffInCheck ? "taken-over" : "stuck";
-        if (c.HandedOffInCheck && !c.Finished && c.Divergences.Count == 0) _clean++;
-        if (c.Finished && c.Divergences.Count == 0) _clean++;
         string detail = c.Divergences.Count > 0 ? c.Divergences[0].ToString() : c.Finished ? "" : c.Status;
         if (c.HandedOffInCheck) detail = ("handed off; " + detail).TrimEnd(' ', ';');
+        if (Back is { } back)
+        {
+            var landed = StepBack.CheckArrivals;
+            detail = ($"back {landed.Count}/{back.Count}" + (back.Autoplay ? " (the first during autoplay)" : "")
+                + (landed.Count > 0 ? " to " + string.Join(", ", landed.Select(r => "#" + r)) : "") + "; " + detail).TrimEnd(' ', ';');
+            if (landed.Count < back.Count && result is "clean" or "taken-over") result = "back-incomplete";
+        }
+        if (result is "clean" or "taken-over") _clean++;
         Write($"{result}\t{c.CurrentDecision}/{c.Script.DecisionCount}\t{c.ElapsedSeconds:0.0}\t{_currentLabel}\t{detail}\t{_currentDamage}");
         if (c.HandedOffInCheck)
         {

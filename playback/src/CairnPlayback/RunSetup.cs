@@ -107,13 +107,15 @@ internal static class RunSetup
         var playerIds = multiplayer ? script.PlayerIds : new[] { SingleplayerNetId };
         var playerUnlocks = RunUnlocks.For(script, playerIds, notes);
 
-        var acts = ActsFromRunHistory(history, notes);
+        // The recorded acts (E19) first: the draw depends on the profile, the unlocks and any mod's own settings.
+        var acts = ActsFromTape(source.Acts, script.Tape, notes) ?? ActsFromRunHistory(history, notes);
         if (acts == null)
         {
             // The lobby picks the acts from the union of every player's unlocks (StartRunLobby.GetUnlockState).
             var rng = new Rng(StringHelper.GetDeterministicHashCode(source.Seed), "act_selection");
             acts = ActModel.GetRandomList(rng, new UnlockState(playerUnlocks), isMultiplayer: multiplayer).ToList();
-            notes.Add("Act order: no run-history file found for this seed, so the acts were generated the way the game does at embark. This can differ from the recorded run.");
+            string tapeActs = source.Acts is { Count: > 0 } ? "the tape's acts cannot be used" : "the tape does not record its acts";
+            notes.Add($"Act order: {tapeActs} and no run-history file was found for this seed, so the acts were generated the way the game does at embark ({string.Join(", ", acts.Select(a => a.Id))}). This can differ from the recorded run: the draw depends on this profile, its unlocks and the mods' own settings.");
         }
 
         var plan = new RunPlan
@@ -213,6 +215,25 @@ internal static class RunSetup
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// The acts the tape recorded (Cairn E19, run params key 10), or null when it has none or names an act this game
+    /// does not have (then the run history or a fresh draw is used, and the note names the missing act).
+    /// </summary>
+    private static List<ActModel>? ActsFromTape(IReadOnlyList<string>? ids, SpgnTape? tape, List<string> notes)
+    {
+        if (ids is not { Count: > 0 }) return null;
+        var missing = TapeActs.Missing(ids, id => ModelDb.GetByIdOrNull<ActModel>(ModelId.Deserialize(id)) != null);
+        if (missing.Count > 0)
+        {
+            notes.Add($"Act order: the tape's acts ({string.Join(", ", ids)}) include {string.Join(", ", missing)}, which this game does not have (a mod missing or at another version); the tape's acts are not used.");
+            return null;
+        }
+        notes.Add($"Act order from the tape: {string.Join(", ", ids)}.");
+        if (tape != null && TapeActs.ChangedAtResume(tape) is { } changed)
+            notes.Add($"Act order: the run's acts changed during the run; the resume at record #{changed.Record.Index} has {string.Join(", ", changed.Acts)}. The replay starts with the tape's first acts.");
+        return ids.Select(id => ModelDb.GetByIdOrNull<ActModel>(ModelId.Deserialize(id))!).ToList();
     }
 
     private static List<ActModel>? ActsFromRunHistory((string Name, JsonElement Root)? history, List<string> notes)

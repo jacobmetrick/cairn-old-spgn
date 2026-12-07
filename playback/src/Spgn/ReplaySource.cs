@@ -26,6 +26,8 @@ public sealed class ReplaySource
     /// recording does not say (Cairn E10, run params key 8; Spire Codex <c>modifier_props</c>). Empty when not recorded.
     /// </summary>
     public IReadOnlyList<TapeModifierProps?> ModifierProps { get; init; } = Array.Empty<TapeModifierProps?>();
+    /// <summary>The run's act model IDs in act order (Cairn E19, run params key 10); null when not recorded.</summary>
+    public IReadOnlyList<string>? Acts { get; init; }
     /// <summary>
     /// Each player's own unlocks by player slot, from a Spire Codex journal's <c>unlock_state</c> (null where missing).
     /// Empty for tapes, whose unlocks are keyed by net ID in <see cref="TapeHeader.PlayerUnlocks"/>.
@@ -58,6 +60,7 @@ public sealed class ReplaySource
             GameModeValue = h.RunParams.GameMode,
             Modifiers = h.RunParams.Modifiers,
             ModifierProps = h.RunParams.ModifierProps,
+            Acts = h.RunParams.Acts,
             Mods = h.Mods,
             Result = h.Result?.ToString(),
             Damage = RecordingDamage.Of(tape),

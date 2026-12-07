@@ -242,10 +242,11 @@ public static class ModStateRecord
     /// a run start or resume, the excluded mods and the declared config left out), and what the cap drops is added to
     /// it. <paramref name="config"/> is key 4, from <see cref="DeclaredConfig.Read"/>. <paramref name="removed"/> is key 7
     /// (occasion 3); <paramref name="whole"/> gives, for an occasion 3 entry, the save's whole entry, so a saved property
-    /// the cap leaves out is named by its index there.
+    /// the cap leaves out is named by its index there. <paramref name="scanned"/> is key 8: the mods whose settings were
+    /// listed by a settings scan, so that their key 4 entries are all of their settings, not only the declared ones.
     /// </summary>
     public static CMap? Build(long anchor, int occasion, IEnumerable<SaveEntry> entries, List<string> left, TMap? config = null,
-        IReadOnlyList<string[]>? removed = null, Func<string, SaveEntry?>? whole = null)
+        IReadOnlyList<string[]>? removed = null, Func<string, SaveEntry?>? whole = null, IReadOnlyList<string>? scanned = null)
     {
         var kept = new List<object?>();
         foreach (var entry in entries)
@@ -256,6 +257,7 @@ public static class ModStateRecord
         if (config is { Count: > 0 }) map.Add(4, config);
         if (left.Count > 0) map.Add(6, left);
         if (removed is { Count: > 0 }) map.Add(7, removed.Select(r => (object?)r.Cast<object?>().ToList()).ToList());
+        if (scanned is { Count: > 0 } && (config is { Count: > 0 } || left.Count > 0)) map.Add(8, scanned.Cast<object?>().ToList());
         return map;
     }
 

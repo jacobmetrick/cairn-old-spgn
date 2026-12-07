@@ -20,6 +20,16 @@ public interface IDeclaredConfigSource
 }
 
 /// <summary>
+/// A source that lists a mod's settings by itself, so the mod need not declare them (spgn-spec E13 part C, scanned
+/// config, ModState key 8). Each setting is a bare entry, read like a declared one.
+/// </summary>
+public interface ISettingsScan
+{
+    /// <summary>The settings the mod has in this source, in a stable order; null when the source has none for it.</summary>
+    IReadOnlyList<string>? Settings(string mod);
+}
+
+/// <summary>
 /// Part C of spgn-spec E13 (ModState key 4): the config values a mod declares in its manifest under
 /// <c>"spgn": {"config": [...]}</c>. Each entry is a BaseLib config property name, or <c>mod:&lt;file&gt;#&lt;pointer&gt;</c> /
 /// <c>user:&lt;file&gt;#&lt;pointer&gt;</c>, a JSON file in the mod's folder or the user data folder and an RFC 6901 pointer.
@@ -78,6 +88,19 @@ public static class DeclaredConfig
             if (FromManifest(asManifest.ToJsonString(), id) is { } entries) result[id] = entries;
         }
         return result;
+    }
+
+    /// <summary>
+    /// A mod's entries: the declared ones first, in their order, then the scanned settings not declared too. Null when
+    /// there are none.
+    /// </summary>
+    public static List<string>? Merge(IReadOnlyList<string>? declared, IReadOnlyList<string>? scanned)
+    {
+        var result = new List<string>(declared ?? Array.Empty<string>());
+        var seen = new HashSet<string>(result, StringComparer.Ordinal);
+        foreach (string s in scanned ?? Array.Empty<string>())
+            if (s.Length > 0 && seen.Add(s)) result.Add(s);
+        return result.Count == 0 ? null : result;
     }
 
     /// <summary>

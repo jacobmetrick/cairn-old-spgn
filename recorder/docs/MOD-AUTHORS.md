@@ -47,7 +47,9 @@ player's setting instead of the recording player's. Declare it in your manifest,
 Each entry is one of:
 
 - **A BaseLib config property name** (a public static property of your `ModConfig` class registered with
-  `ModConfigRegistry`). Cairn records it as BaseLib writes it to your `.cfg` file.
+  `ModConfigRegistry`). Cairn records it as BaseLib writes it to your `.cfg` file. Since Cairn Recorder 0.5.7 you
+  need not list these: every setting your config registers with `ModConfigRegistry` is recorded anyway (unless your
+  manifest says `"affects_gameplay": false`). List them only to put them first, or for a Recorder older than 0.5.7.
 - **`mod:<file>#<pointer>`**: a JSON file in your mod's folder and an RFC 6901 JSON Pointer into it.
 - **`user:<file>#<pointer>`**: a JSON file under the game's user data folder, for example
   `user:mod_configs/MyMod.cfg#/EnemyScaling`.
@@ -59,7 +61,7 @@ What happens:
 - Cairn Playback sets BaseLib values in memory before the replayed run starts, and puts the player's own values back
   when the replay ends and before the game quits, before BaseLib saves configs. It never writes the player's files.
   File values (`mod:` / `user:`) are compared and reported, not applied.
-- Only what you list is read. A name that looks like a secret (`token`, `password`, `api_key`, `auth`, `email`,
+- Only what you list, and your BaseLib settings, is read. A name that looks like a secret (`token`, `password`, `api_key`, `auth`, `email`,
   `steam_id`, `user_name` and similar) or a value holding a local folder path is never recorded, even if listed; values
   over 4 KB are left out. The tape names what was left out, never its value.
 - The game's manifest parser ignores the `spgn` key (checked on v0.114.0), so the line is safe to ship.

@@ -113,7 +113,8 @@ own files still need a `user:`/`mod:` declaration, or stay listed in UNSUPPORTED
     rule that already exists in part A, it saves the largest config, and the information is redundant.
 - **Non-redundant:**
   - Occasion 1 (run start) writes the full set.
-  - Occasion 2 (resume) writes only the entries that changed since the previous session on this tape.
+  - Occasion 2 (resume) writes the full set again, as part C does today. That is about 1 KB per resume, and a reader
+    then never needs an earlier session to know the settings. (Writing only changes was considered and left out.)
   - Optionally, a ModState diff (occasion 3) when `ConfigChanged` fires mid-run, written only if a value really
     changed.
 - **Privacy:** the existing part C rules apply unchanged: the privacy regex, local paths left out, 4096 B per value,

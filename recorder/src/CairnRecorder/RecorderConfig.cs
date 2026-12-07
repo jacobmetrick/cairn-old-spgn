@@ -106,6 +106,13 @@ internal sealed class RecorderConfig
     [JsonPropertyName("mod_state_changes")] public bool ModStateChanges { get; set; } = true;
 
     /// <summary>
+    /// At each run start and resume, record every setting the loaded mods register with BaseLib's config registry, not
+    /// only the ones they declare (spgn-spec E13 part C, ModState keys 4 and 8). On by default; false records only
+    /// declared config. Mods whose manifest says they do not affect gameplay are not scanned.
+    /// </summary>
+    [JsonPropertyName("config_scan")] public bool ConfigScan { get; set; } = true;
+
+    /// <summary>
     /// spgn-spec E17 key 33: screens, hovers, emotes and pings, written on the next record. On by default; none of it
     /// changes the run.
     /// </summary>

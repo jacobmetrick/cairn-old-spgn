@@ -952,7 +952,8 @@ internal sealed partial class RecordingSession
     {
         _declared = _modState!.ReadDeclared();
         if (_declared.Config is { } config)
-            ModEntry.Log($"Mod config declared by {string.Join(", ", config.Select(m => m.Key))} is recorded.");
+            ModEntry.Log($"Mod config of {string.Join(", ", config.Select(m => m.Key))} is recorded"
+                         + (_declared.Scanned.Count > 0 ? $" (all BaseLib settings of {string.Join(", ", _declared.Scanned)})." : "."));
     });
 
     /// <summary>The resumed save's mod state, read when the session starts; written after the reload's room entry.</summary>
@@ -975,6 +976,7 @@ internal sealed partial class RecordingSession
         var entries = snapshot.Entries;
         var omitted = new List<string>(snapshot.Omitted);
         TMap? config = null;
+        List<string>? scanned = null;
         if (occasion is ModStateRecord.OccasionRunStart or ModStateRecord.OccasionResume)
         {
             // A modifier whose mod-owned props equal E10's (the preamble's run params key 8) is not stored twice.
@@ -984,13 +986,14 @@ internal sealed partial class RecordingSession
             if (_declared is { } declared)
             {
                 config = declared.Config;
+                scanned = declared.Scanned;
                 omitted.InsertRange(0, declared.Left);
             }
         }
         // The built-up state starts again here: the whole walked state, E10-skipped modifiers and capped values included,
         // as a reader rebuilds it (skipped modifiers as present with E10's values).
         _modStateChanges.Reset(snapshot.Entries, snapshot.Omitted);
-        if (ModStateRecord.Build(_anchor + 1, occasion, entries, omitted, config) is not { } record) return;
+        if (ModStateRecord.Build(_anchor + 1, occasion, entries, omitted, config, scanned: scanned) is not { } record) return;
         NextAnchor();
         foreach (string left in omitted) ModEntry.Log($"Mod state: {left}; left out.");
         Emit(record);

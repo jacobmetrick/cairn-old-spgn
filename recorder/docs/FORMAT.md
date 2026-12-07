@@ -328,7 +328,10 @@ Saved properties are not walked further (a card inside a mod relic's props is pa
 `{1: JSON Pointer to the object ("" for the run), 2: owning mod ID (rule 1 only), 3: the kept members as CBOR}`;
 JSON becomes CBOR as RFC 8949 section 6.2 says (text-keyed maps in the save's order, integers, 64-bit floats for other
 numbers). Key 6 what was left out, by location only: `"<pointer>: private name"`, `"<pointer>: local path"`,
-`"<pointer>: too large (<n> bytes)"`. Key 4 is part C's declared config (occasions 1 and 2); key 5 (code contract) is
+`"<pointer>: too large (<n> bytes)"`. Key 4 is part C's declared config (occasions 1 and 2), and since 0.5.7 also every
+setting each loaded mod registers with BaseLib's `ModConfigRegistry` (bare entries after the declared ones; mods whose
+manifest says `affects_gameplay: false` are not scanned); key 8 lists the mods so scanned, written only with key 4 or
+6. Key 5 (code contract) is
 not written. Key 7, occasion 3 only, lists what disappeared: `[pointer]` for a whole entry, `[pointer, member]` for one
 member, `[pointer, "props", name]` for one saved property. A record is written only when key 3, 4, 6 or 7 has anything.
 
@@ -371,7 +374,9 @@ with many saved properties (ARAM: Mayhem's) keeps the ones that fit.
 
 **Config** (`cairn-recorder/config.json`): `mod_state` (default `true`) turns all of it off; `mod_state_exclude`
 lists mod IDs whose entries are left out (entries without a mod, such as `save_dict_*`, are not affected);
-`mod_state_changes` (default `true`) writes occasion-3 records; `false` turns them off. Before 0.4.5 this key meant
+`mod_state_changes` (default `true`) writes occasion-3 records; `false` turns them off; `config_scan` (default `true`,
+since 0.5.7) records every BaseLib config setting of the loaded mods in key 4, `false` only what they declare. Before
+0.4.5 `mod_state_changes` meant
 "also write the whole state at room entries", off by default, and the first launch wrote `false` into `config.json`;
 a file without `config_version` (written since 0.4.5) is taken to hold that old default, so the recorder sets the key to
 `true` and rewrites the file once. A failure while reading mod state writes one Fault record

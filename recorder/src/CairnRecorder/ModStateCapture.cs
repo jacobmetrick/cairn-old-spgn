@@ -81,6 +81,9 @@ internal sealed class ModStateCapture
         return new ModStateSnapshot(entries, omitted, ModStateDigest.Compute(entries));
     }
 
+    // BaseLib's config registry as a settings source (the standing exception in CLAUDE.md; reflection only).
+    private static readonly Lazy<ISettingsScan> BaseLibScan = new(() => new BaseLibSettingsScan(AccessTools.TypeByName, ModEntry.Log));
+
     // Each mod's declared config entries, read from its manifest once per game launch (manifests do not change).
     private static readonly Dictionary<string, List<string>?> Declarations = new(StringComparer.Ordinal);
 
@@ -93,6 +96,8 @@ internal sealed class ModStateCapture
         var left = new List<string>();
         var declared = new List<(string Mod, IReadOnlyList<string> Entries)>();
         var folders = new Dictionary<string, string>(StringComparer.Ordinal);
+        var scanned = new List<string>();
+        ISettingsScan? scan = RecorderConfig.Current.ConfigScan ? BaseLibScan.Value : null;
         foreach (var mod in ModManager.GetLoadedMods())
         {
             if (mod.manifest?.id is not { Length: > 0 } id) continue;
@@ -102,7 +107,10 @@ internal sealed class ModStateCapture
                 continue;
             }
             folders[id] = mod.path;
-            if (DeclaredEntries(id, mod.path) is { } entries) declared.Add((id, entries));
+            // A mod that says it does not affect gameplay has nothing to replay in its settings (E13 part C, scan).
+            var settings = mod.manifest.affectsGameplay ? scan?.Settings(id) : null;
+            if (settings != null) scanned.Add(id);
+            if (DeclaredConfig.Merge(DeclaredEntries(id, mod.path), settings) is { } entries) declared.Add((id, entries));
         }
         TMap? config = null;
         if (declared.Count > 0)
@@ -114,7 +122,7 @@ internal sealed class ModStateCapture
             config = DeclaredConfig.Read(declared, new LiveConfigSource(folders, userData), _privacy, left, unread);
             foreach (string u in unread) ModEntry.Log($"Mod config not recorded: {u}.");
         }
-        return new DeclaredState(config, left);
+        return new DeclaredState(config, left, scanned);
     }
 
     /// <summary>
@@ -204,10 +212,11 @@ internal sealed class ModStateCapture
 /// Part C at a run start or resume (spgn-spec E13 3.2): the config values the loaded mods declare in their manifests,
 /// and the loaded mods <c>mod_state_exclude</c> leaves out. Written in the run-start and resume ModState records.
 /// </summary>
-internal sealed record DeclaredState(TMap? Config, List<string> Left)
+internal sealed record DeclaredState(TMap? Config, List<string> Left, List<string> Scanned)
 {
     public bool IsEmpty => Config == null && Left.Count == 0;
 }
+
 
 /// <summary>Reads declared config from the live game: BaseLib's <c>ModConfigRegistry</c> and files, by reflection.</summary>
 internal sealed class LiveConfigSource : IDeclaredConfigSource

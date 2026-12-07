@@ -37,6 +37,7 @@ or in `mentor-accuracy`. Every Phase B step below waits for the user's go-ahead,
    private.** A public monorepo publishes Recorder's and Playback's whole history. Choose public (as the brief says)
    or private (as two of three are today). The history was checked for private data (above); the docs mention local
    paths such as `C:\Users\jacob\Development`, as they do today.
+   **Decided 2026-12-07: public**, as `jacobmetrick/cairn` (B2 uses `--public`).
 2. **Licence for `recorder/` and `playback/`.** They have no licence file today and none was added. A public repository
    without one is "all rights reserved"; say if you want one.
 3. **Playback's diverged main.** GitHub's `cairn-playback` main is at `5187a89` (0.9.92, combat loader card hook), which
@@ -109,7 +110,7 @@ imported Recorder main `521f367` as an ancestor of its new main). For each repos
 ### B2. Create and push the GitHub repository (outward: confirm first)
 
 ```
-gh repo create jacobmetrick/cairn --<public|private> --description "Cairn: record and replay Slay the Spire 2 runs (Recorder, Playback, the SPGN format, the engine)" --disable-wiki
+gh repo create jacobmetrick/cairn --public --description "Cairn: record and replay Slay the Spire 2 runs (Recorder, Playback, the SPGN format, the engine)" --disable-wiki
 git remote add origin https://github.com/jacobmetrick/cairn.git
 git push -u origin main
 git push origin 'refs/heads/playback/*:refs/heads/playback/*'     # the unmerged branches the user keeps

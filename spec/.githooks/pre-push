@@ -1,0 +1,15 @@
+#!/bin/sh
+# Before a push to main: regenerate the vectors and read them with Playback (tools/check-vectors.ps1, about 20 s once built).
+# Pushes to other branches go straight through. Enable once per clone: git config core.hooksPath .githooks
+# Note: it checks the working tree, so commit everything before pushing.
+to_main=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$remote_ref" = "refs/heads/main" ] && to_main=1
+done
+[ "$to_main" = 1 ] || exit 0
+root=$(git rev-parse --show-toplevel)
+echo "pre-push: checking the vectors before pushing to main"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$root/tools/check-vectors.ps1" || {
+    echo "pre-push: the vector check failed; not pushing to main (git push --no-verify skips this check)"
+    exit 1
+}

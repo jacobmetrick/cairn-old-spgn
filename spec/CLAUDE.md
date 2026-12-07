@@ -15,4 +15,6 @@ Run `powershell -ExecutionPolicy Bypass -File tools\check-vectors.ps1` and merge
 built). It regenerates the golden vectors with `tools/spgn-dump` and fails on any diff against `vectors/`, so commit
 regenerated vectors with the change that made them. It then reads every vector with Cairn Playback's reader (its
 `SpecVectorTests`, from the `cairn-playback` checkout beside this one, built under `%TEMP%`): `bad-crc` must fail its CRC
-and every other vector must match its `.json`. The tiers are in `sts2-envs\TESTING.md`.
+and every other vector must match its `.json`. The pre-push hook in `.githooks` runs it on any push to main
+(`git config core.hooksPath .githooks` turns it on); don't skip it with `--no-verify`. The tiers are in
+`sts2-envs\TESTING.md`.

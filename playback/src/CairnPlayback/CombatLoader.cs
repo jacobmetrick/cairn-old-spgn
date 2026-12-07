@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Nodes;
@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Entities.FoolArrows;
 using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Rngs;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Cards;
@@ -159,6 +160,7 @@ internal static class CombatLoader
         LivePowerUids = liveRow?["load"]?["power_uids"] as JsonObject;
 
         PendingFits.Clear();
+        PendingEntered.Clear();
         LoadCards(state, load, player, cs, res.Gaps);
         LoadPlayer(state, player, pcs, cs, res.Gaps);
         PlayerCreature = player.Creature;
@@ -171,6 +173,8 @@ internal static class CombatLoader
         // A rewind to a passed decision cut the game's own history back (above); a forward load writes the engine's.
         if (logged == null && !UndoMeasure.LoadNoHistory)
             res.HistoryRows = CombatLoadHistory.Write(load, player, cs, Canonical, MonstersByUid, moves, res.Gaps);
+        foreach (var card in PendingEntered) CardEntered(cs, card, res.Gaps);
+        PendingEntered.Clear();
         foreach (var (card, c) in PendingFits) FitCost(card, c, res.Gaps);
         PendingFits.Clear();
         try { pcs.RecalculateCardValues(); } catch (Exception ex) { res.Gaps.Add("recalc:" + ex.GetType().Name); }
@@ -298,6 +302,7 @@ internal static class CombatLoader
                 if (card == null)
                 {
                     card = cs.CreateCard(canon, player);
+                    PendingEntered.Add(card);
                     if (num is int k2)
                     {
                         if (idToCard.Contains((uint)k2)) gaps.Add("card-number-taken:" + id);
@@ -380,9 +385,34 @@ internal static class CombatLoader
     [ThreadStatic] private static List<(CardModel Card, JsonObject C)>? _pendingFits;
     private static List<(CardModel Card, JsonObject C)> PendingFits => _pendingFits ??= new();
 
+    /// <summary>Cards the loader created (the fight made them after the live state), for <see cref="CardEntered"/>.</summary>
+    [ThreadStatic] private static List<CardModel>? _pendingEntered;
+    private static List<CardModel> PendingEntered => _pendingEntered ??= new();
+
+    /// <summary>
+    /// The game runs <c>Hook.AfterCardEnteredCombat</c> on a card generated into a combat pile (<c>CardPileCmd.Add</c>,
+    /// <c>CardCmd.Transform</c>); the loader's own <c>CreateCard</c> doesn't, so it runs it once the powers, relics and
+    /// history are written. v0.111.0's <c>PhantomBladesPower</c> gives a Shiv Retain there (§8.26), and Ghost Seed
+    /// Ethereal on every build. The cost a listener changes (Stomp, Midnight, Pinpoint) is then fitted to the engine's.
+    /// Every listener in the game returns a finished task; one that doesn't (a mod's) is left running and noted.
+    /// </summary>
+    private static void CardEntered(CombatState cs, CardModel card, List<string> gaps)
+    {
+        try
+        {
+            var t = Hook.AfterCardEnteredCombat(cs, card);
+            if (!t.IsCompleted) gaps.Add("card-entered-pending");
+            else if (t.IsFaulted) gaps.Add("card-entered:" + t.Exception?.InnerException?.GetType().Name);
+        }
+        catch (Exception ex) { gaps.Add("card-entered:" + ex.GetType().Name); }
+    }
+
     private static void FitCost(CardModel card, JsonObject c, List<string> gaps)
     {
         if (c["cost_override"] is not JsonNode o || card.EnergyCost.CostsX) return;
+        // An unplayable card (Ascender's Bane): the engine's base cost is -1 and its cost_override 0; the game's cost
+        // stays -1 whatever is set, so there is nothing to fit.
+        if (c["base_cost"] is JsonNode bc && I(bc) < 0) return;
         int want = I(o);
         if (want < 0) return;
         int have = card.EnergyCost.GetWithModifiers(CostModifiers.All);

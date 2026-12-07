@@ -1537,9 +1537,9 @@ survey, both v0.111.0) both end the fight with the kill, so no fight decision fo
 - 04_10_2026_1P floor 7, a Big Game Hunter daily (confirmed, run, env `hunt-daily`): the engine plays the run, and a seek
   by simulation to floor 7 replays clean. The Hunt played from #552 kills at #553 and ends the fight. The engine's count
   is 1 only from #557 on, which are the reward screen's choices. A forward jump from #463 to #552 does not reach the
-  kill. That load isn't checksum-equal, and the replay diverges at #553. Every trial in the fight (#463 to the later
-  decisions) reports the gap `cost-fit-failed`: #465 to #489 are equal, and #491 to #552 are not. None of this is about
-  The Hunt, whose count is 0 at every decision of the fight. Not looked into (a follow-up).
+  kill. On 0.9.88 that load wasn't checksum-equal, and the replay diverged at #553: the loader's Shivs lacked
+  v0.111.0's Retain from Phantom Blades. Fixed in §8.26; since then the jump is equal and the room plays clean through
+  the kill.
 
 The writer's adding and removing are checked by the unit tests and the game's code only.
 
@@ -1592,3 +1592,39 @@ checksum-equal at the target; §8.20's six v0.114.0 rooms 6/6; its thirteen v0.1
 before the jump, at the engine's v0.111 room save, and five never jump, so Metronome, Demon Tongue, Kunai, Letter
 Opener and Whispering Earring are not tested by the loader there); step back 19/19 in both passes; the nine Back
 cases 9/9. Not covered: v0.113.1 (its tapes with these cases diverge in a fresh profile, §8.20).
+
+### 8.26 Cards the loader makes run the game's "card entered combat" hook (2026-12-07, Playback 0.9.92)
+
+**The case.** On the 04_10_2026_1P daily (v0.111.0, Silent, All Star + Sealed Deck + Big Game Hunter), floor 7, a
+fight-start load to each later decision (`hunt-daily`, a seek by simulation to floor 7, trials from #463) was
+checksum-equal up to #489 and differed at every decision from #491 on (21 of 31).
+- At #491 the only difference was one Shiv in the hand: the game's has Retain and the loaded one doesn't.
+- In v0.111.0, Phantom Blades grants that Retain as a card keyword when a Shiv enters combat
+  (`Models.Powers/PhantomBladesPower.cs`, `AfterCardEnteredCombat`). In v0.113.1 and v0.114.0 it's a keyword
+  modifier (`TryModifyKeywordsInCombat`), so the problem is v0.111 only.
+- The game runs `Hook.AfterCardEnteredCombat` on a card generated into a combat pile (`Commands/CardPileCmd.cs`
+  `Add`, `Commands/CardCmd.cs` transform). The loader creates the cards the fight made with
+  `CombatState.CreateCard`, which doesn't run it.
+
+**The change (`CombatLoader`).**
+- After the cards, player, monsters, room state, RNGs, IDs and history are written, the loader runs
+  `Hook.AfterCardEnteredCombat` once for each card it created. Cards it reuses already ran the hook in the game.
+- Then comes the cost fit, so a cost a listener changed (Stomp, Midnight, Pinpoint, from the history) is fitted to
+  the engine's.
+- The other listeners on all three builds are Ghost Seed (Ethereal), Sword Sage (Sovereign Blade's replays), Hexed,
+  Banshee's Cry and Flatten. All of them return a finished task. A listener that doesn't (a mod's) is left running
+  and noted as `card-entered-pending`.
+- The cost fit skips unplayable cards (engine `base_cost` -1). Ascender's Bane reported `cost-fit-failed` at every
+  load, equal ones included: the engine gives it cost 0 and the game keeps -1.
+
+**Checked (confirmed, run, engine 8ea26722).**
+- `hunt-daily` (v0.111.0, `--cairn-measure-undo-load`, `-jump=last`): all 31 trials from #463 are checksum-equal with
+  no gaps (10 of 31 before). The jump to #552 is equal, and the room plays clean through The Hunt's kill at #553 to
+  the room's end (before: diverged at #553).
+- Sweeps (`tools/sweeps`): loader-rooms 85/89 (87 jumps, all equal) and loader-v0111 8/13, both equal to their
+  baselines (0 worse, 0 better).
+- Step back (`hunt-stepback`, §8.18's flags): 19/19 clean, 255 Backs. Of the 25 engine loads, the 23 with a
+  reference are equal, and no Back on any path differs.
+- The three full tapes: 3/3 clean.
+- `check-all-targets`: v0111, v0113, v0114 OK.
+- No unit test covers the hook call, which needs a live combat. The daily tape is the check.

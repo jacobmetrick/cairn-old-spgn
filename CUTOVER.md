@@ -312,3 +312,9 @@ tree, so `engine-id.ps1` names the engine by that fork commit again and the fork
   upstream's own Dual Wield pick (GH #1609, with tests).
 - Checked: the golden test with `CAIRN_TAPES` on the real tapes (69/69, `run_all_matches_golden` included),
   `sim-check` on reg-cairn114 (same verdicts), `tape-run-all` on a work copy.
+
+**B6 done, 2026-12-08 (user: "after this finishes, run B6 as well").** README pointers pushed to each old repository's
+main as a fast-forward (cairn-recorder `48af0df`, cairn-playback `c938ae2`, spgn-spec `b7a3b02`), descriptions set to
+"Moved to jacobmetrick/cairn (<folder>/) …", then `gh repo archive` on all three: archived, read-only, URLs and
+history kept. No issues or pull requests existed to move. The local checkouts stay frozen (B3); rename or delete them
+when nothing needs them.

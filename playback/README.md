@@ -59,7 +59,10 @@ records the replay as a new tape; the tape list warns about this.
 - **Combat and map actions** are decoded with the game's own `PacketReader` and net action types, through the
   tape's own content-ID table, and enqueued with `ActionQueueSynchronizer.RequestEnqueue`, the path the UI uses.
 - **Card choices** are answered through an automated selector on the game's `CardSelectorStack`, the hook the
-  game's AutoSlay bot uses. **Card rewards** answer the reward screen with the recorded index.
+  game's AutoSlay bot uses. **Card rewards** answer the reward screen with the recorded index. A card choice asked in
+  a combat that ends before it is answered (a fight ended by console `kill` while a boss's curse choice was up) is
+  dropped unanswered and noted in the log (0.9.99): the game abandons it with the combat and the tape has no choice
+  for it, so the next choice record goes to the next request.
 - **Card screens a mod shows itself** (0.9.23), without asking that selector, are answered when the mod recorded the
   pick through `PlayerChoiceSynchronizer`: Playback sets the result of the screen's one pending
   `TaskCompletionSource<IEnumerable<CardModel>>`, the pattern of the game's own card screens, and closes the screen if

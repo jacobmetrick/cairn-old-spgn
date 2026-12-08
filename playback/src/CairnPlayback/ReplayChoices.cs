@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -21,25 +22,75 @@ internal sealed class ChoiceRequest
     public IReadOnlyList<CardModel> Options { get; init; } = Array.Empty<CardModel>();
     public int MinSelect { get; init; }
     public int MaxSelect { get; init; }
+    /// <summary>The combat (the game's combat state) the request was asked in; null when asked outside combat.</summary>
+    public WeakReference<object>? Combat { get; init; }
 }
 
 /// <summary>
 /// Hands recorded choices to the game. The game asks through <see cref="ReplaySelector"/> (card selection, which
 /// the game routes to automated selectors before showing any screen); the controller answers in tape order.
 /// </summary>
+/// <remarks>
+/// A request asked in a combat that has since ended is dropped unanswered: the game abandoned it with the combat. In
+/// the recording such a selection never finished either (a fight ended by a console <c>kill</c> while a card choice
+/// was up), so the tape has no record for it; answering it with the next choice record would starve the request
+/// that record was made for.
+/// </remarks>
 internal sealed class ChoiceBroker
 {
     private readonly Queue<ChoiceRequest> _pending = new();
+    private readonly Func<object?> _currentCombat;
+    private readonly Action<ChoiceRequest>? _abandoned;
 
-    public bool HasPending => _pending.Count > 0;
+    /// <param name="currentCombat">The game's current combat state, null out of combat.</param>
+    /// <param name="abandoned">Told of each request dropped because its combat ended.</param>
+    public ChoiceBroker(Func<object?> currentCombat, Action<ChoiceRequest>? abandoned = null)
+    {
+        _currentCombat = currentCombat;
+        _abandoned = abandoned;
+    }
 
-    public ChoiceRequest? Peek() => _pending.Count > 0 ? _pending.Peek() : null;
+    public bool HasPending
+    {
+        get
+        {
+            DropAbandoned();
+            return _pending.Count > 0;
+        }
+    }
+
+    public ChoiceRequest? Peek() => HasPending ? _pending.Peek() : null;
 
     public void Enqueue(ChoiceRequest request) => _pending.Enqueue(request);
 
-    public ChoiceRequest Dequeue() => _pending.Dequeue();
+    public ChoiceRequest Dequeue()
+    {
+        DropAbandoned();
+        return _pending.Dequeue();
+    }
 
     public void Clear() => _pending.Clear();
+
+    /// <summary>True when the request was asked in a combat that is no longer the game's current one.</summary>
+    public bool IsAbandoned(ChoiceRequest request)
+    {
+        if (request.Combat is not { } asked) return false;
+        object? now = _currentCombat();
+        return !asked.TryGetTarget(out var combat) || !ReferenceEquals(combat, now);
+    }
+
+    private void DropAbandoned()
+    {
+        if (_pending.Count == 0 || !_pending.Any(IsAbandoned)) return;
+        var keep = new List<ChoiceRequest>(_pending.Count);
+        foreach (var request in _pending)
+        {
+            if (IsAbandoned(request)) _abandoned?.Invoke(request);
+            else keep.Add(request);
+        }
+        _pending.Clear();
+        foreach (var request in keep) _pending.Enqueue(request);
+    }
 }
 
 /// <summary>
@@ -63,12 +114,14 @@ internal sealed class ReplaySelector : ICardSelector
         var list = options.ToList();
         var tcs = new TaskCompletionSource<IEnumerable<CardModel>>(TaskCreationOptions.RunContinuationsAsynchronously);
         uint? choiceId = ReservedChoiceId();
+        var combat = CombatManager.Instance.DebugOnlyGetState();
         _broker.Enqueue(new ChoiceRequest
         {
             Description = $"select {minSelect}-{maxSelect} of {list.Count} cards",
             Options = list,
             MinSelect = minSelect,
             MaxSelect = maxSelect,
+            Combat = combat != null ? new WeakReference<object>(combat) : null,
             Fulfil = recorded =>
             {
                 var (cards, error) = Resolve(recorded, list);

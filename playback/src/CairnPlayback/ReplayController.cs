@@ -46,7 +46,7 @@ internal sealed class ReplayController
     /// <summary>Choices handed to the game per teammate: the next one's live choice ID (see <see cref="TeammateChoice"/>).</summary>
     private readonly Dictionary<ulong, uint> _teammateChoices = new();
     private readonly Dictionary<ulong, int> _liveResumes = new();
-    private readonly ChoiceBroker _broker = new();
+    private readonly ChoiceBroker _broker;
     internal ChoiceBroker Broker => _broker;
     private IDisposable? _selectorScope;
     private bool _stepRequested;
@@ -63,6 +63,10 @@ internal sealed class ReplayController
         _actions = actions.ToDictionary(a => a.Record.Index);
         _choices = choices.ToDictionary(c => c.Record.Index);
         Log = new ReplayLog(tapePath, script.Source);
+        _broker = new ChoiceBroker(() => CombatManager.Instance.DebugOnlyGetState(),
+            r => Log.Line($"Choice request dropped unanswered ({r.Description}: " +
+                $"{string.Join(", ", r.Options.Select(c => c.Id.Entry))}): it was asked in a combat that has ended, " +
+                "which abandons it in the game; the recording made no choice for it"));
     }
 
     public string TapePath { get; }

@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Converts SPGN tapes to JSONL for replay.py. The tape reader and the payload decoder are compiled
-    from the Cairn monorepo's playback folder by path (read-only). The JSONL rows are written by Playback's TapeRows.cs,
-    the one row writer (the mod's seek by simulation uses it too): fix rows there, not here. Game assemblies are
-    referenced from the local install and never copied here (Private=false); Program.cs loads them from the game folder.
+    Converts SPGN tapes to the JSONL rows engine/'s cairn-sim reads (and lists tape headers for its run-all and check).
+    The tape reader and the payload decoder are compiled from ../playback by path (read-only), so tape-convert and
+    Playback are always the same commit. The JSONL rows are written by Playback's TapeRows.cs, the one row writer (the
+    mod's seek by simulation uses it too): fix rows there, not here. Game assemblies are referenced from a game folder
+    (-p:Sts2Path=..., for example sts2-envs\builds\v0.114.0) and never copied here (Private=false); Program.cs loads
+    them from the game folder at run time. Moved here from mentor-accuracy on 2026-12-08.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -14,9 +16,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Sts2Path Condition="'$(Sts2Path)' == ''">C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2</Sts2Path>
     <GameDataPath>$(Sts2Path)/data_sts2_windows_x86_64</GameDataPath>
-    <DevRoot>$(MSBuildThisFileDirectory)../../</DevRoot>
-    <!-- Another Playback folder (of a monorepo worktree) can be compiled against with -p:PlaybackRoot=PATH/. -->
-    <PlaybackRoot Condition="'$(PlaybackRoot)' == ''">$(DevRoot)cairn/playback/</PlaybackRoot>
+    <!-- Playback beside this folder in the same checkout or worktree; -p:PlaybackRoot=PATH/ picks another. -->
+    <PlaybackRoot Condition="'$(PlaybackRoot)' == ''">$(MSBuildThisFileDirectory)../playback/</PlaybackRoot>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(PlaybackRoot)src/Spgn/Spgn.csproj" />

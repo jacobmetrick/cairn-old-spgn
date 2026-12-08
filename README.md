@@ -9,6 +9,7 @@ fast-forwards a replay.
 | [`playback/`](playback/README.md) | **Cairn Playback**, the mod that replays them, steps back and seeks | [jacobmetrick/cairn-playback](https://github.com/jacobmetrick/cairn-playback) |
 | [`spec/`](spec/README.md) | **SPGN**, the tape format: specification, schemas, golden vectors, `spgn-dump` | [jacobmetrick/spgn-spec](https://github.com/jacobmetrick/spgn-spec) |
 | [`engine/`](docs/ENGINE-SUBTREE.md) | **Spire Mentor**'s engine; Playback builds its `cairn-sim` crate as `cairn_sim` for seek by simulation | squashed subtree of [jacobmetrick/spire-mentor](https://github.com/jacobmetrick/spire-mentor) (upstream [tfriedel/spire-mentor](https://github.com/tfriedel/spire-mentor)) |
+| [`tape-convert/`](tape-convert/tape-convert.csproj) | converts `.spgn` tapes to the JSONL rows `cairn-sim` replays (and lists tape headers); compiles Playback's reader from `playback/`. Used by sts2-envs' simulator checks; notes on the engine and its tape driver are in [`docs/engine/`](docs/engine/RUST-DRIVER.md) | the local mentor-accuracy repository (history kept) |
 
 The three Cairn repositories were merged here on 2026-12-07 with their full history: each one's commits are under its
 folder (`git log --follow recorder/README.md` reaches back to the first commit). They changed together (a spec

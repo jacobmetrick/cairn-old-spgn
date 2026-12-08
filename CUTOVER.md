@@ -335,3 +335,8 @@ linear-history rule (the engine `git subtree pull --squash` makes a merge commit
 (`engine-ci` is filtered to `engine/**`). The repository admin role has `always` bypass, so the owner's own pushes,
 including force pushes, are not blocked. Change it in Settings → Rules → Rulesets, or with
 `gh api repos/jacobmetrick/cairn/rulesets/29017541` (`-X PUT` to edit, `-X DELETE` to remove).
+
+**Fork sync, 2026-12-08 (mod state skip).** `claude/sim-mod-state-skip`: cairn-sim no longer refuses a tape for mod
+state (kind 14) when its build inventory has no mod affecting gameplay (spgn-spec `design/mod-declared-data.md` 7.1).
+`git subtree split --prefix engine` -> `9f5a33ac` (1 commit on `0bc71e1a`, tree equal to `HEAD:engine`), pushed to the
+fork's `cairn/modifiers` as a fast-forward (`0bc71e1a..9f5a33ac`). The lock now pins `9f5a33ac` with its tree.

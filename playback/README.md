@@ -52,10 +52,11 @@ records the replay as a new tape; the tape list warns about this.
   popup while a replay drives the run, so the game takes its own no-popup path and the profile is not changed.
   Before, a profile that had not seen them (a new one) stopped a replayed fight at its first reshuffle, where the
   game waits for the shuffle popup to be confirmed. Popups change no run state; a first run's own rules (fixed
-  rewards and rooms, from the tape's number of runs, key 106 and E9) are unaffected. Seek by simulation still
-  refuses a first-run tape (0.9.41). Tested headless on an unseen profile (2026-12-06, CBT4L75XT6UB): clean, 310 of
-  310 checksums; 0.9.66 stopped at floor 3. The first-run tape 43WDGAJ4A22B (v0.113.1, Fool, 3 floors, no
-  resume) is clean too, 27 of 27, and seek by simulation refuses it.
+  rewards and rooms, from the tape's number of runs, key 106 and E9) are unaffected. Seek by simulation refused a
+  first-run tape from 0.9.41 until the engine modelled the first-run rules; it now simulates one (in cairn-sim both
+  first-run tapes, 43WDGAJ4A22B and VA5WX19WNGX0, run to their end). Tested headless on an unseen profile
+  (2026-12-06, CBT4L75XT6UB): clean, 310 of 310 checksums; 0.9.66 stopped at floor 3. The first-run tape
+  43WDGAJ4A22B (v0.113.1, Fool, 3 floors, no resume) is clean too, 27 of 27.
 - **Combat and map actions** are decoded with the game's own `PacketReader` and net action types, through the
   tape's own content-ID table, and enqueued with `ActionQueueSynchronizer.RequestEnqueue`, the path the UI uses.
 - **Card choices** are answered through an automated selector on the game's `CardSelectorStack`, the hook the

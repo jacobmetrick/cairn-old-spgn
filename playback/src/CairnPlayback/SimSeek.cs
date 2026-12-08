@@ -122,11 +122,8 @@ internal static class SimSeek
         if (!GameBuild.SameGameVersion(h.GameVersion, running))
             return (null, $"the tape is from game {h.GameVersion}, this game is {running ?? "unknown"}");
         if (tape.NetIds == null) return (null, "the tape has no net-ID table, so its actions can't be decoded");
-        // The profile's first run (STS2's tutorial run) has fixed rooms, card rewards and a forced first relic, all keyed
-        // on the player's number of runs being 0 (spgn-spec design/ftue.md). The engine models no unlock state, so it
-        // would simulate a different run.
-        if (TapeRows.IsFirstRun(h))
-            return (null, "the tape is the profile's first run (the tutorial run), which the engine does not model");
+        // The profile's first run (STS2's tutorial run) is simulated: the engine applies the first-run rules from the
+        // header row's first_run (TapeRows.HeaderOf: key 106, or an E9 entry with number of runs 0).
         // A tape that starts mid-run needs the run's history, from this computer's save folder (read-only).
         RunHistoryLookup.Match? history = null;
         if (RunHistoryLookup.StartsMidRun(tape))

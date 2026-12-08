@@ -81,19 +81,27 @@ headless mode only replays tapes. A first-run tape needs a played run on a fresh
   profile with `ftue_completed` emptied stopped at floor 3 on 0.9.66). Since 0.9.69, during a replay `SeenFtue`
   returns true for every popup, without writing the profile: CBT4 clean 310/310, and the first-run tape 43WDGAJ4A22B
   (v0.113.1, Fool, 3 floors) clean 27/27.
-- **Seek by simulation: refused (0.9.41).** See 4.
+- **Seek by simulation: allowed again.** Refused from 0.9.41 while the engine did not model the first run; see 4.
 
 ## 4. Simulator (cairn-sim)
 
-The engine models no unlock state beyond locked epochs: no number of runs, no seen encounters
-(`unknown_room_odds.rs` notes the first-run `?` override is skipped). **[code]** It would simulate a normal run, so
-Playback 0.9.41 refuses seek by simulation when key 106 is set or any E9 entry has number of runs 0, and
-fast-forwards instead.
+The engine models the first-run rules (`sts2_core::first_run`, 2026-12-07). **[code]** cairn-sim reads the header
+row's `first_run` (key 106, or an E9 entry with number of runs 0) and the number of revealed epochs (the build's
+epochs less key 104's locked ones), and the engine applies, as the game does:
 
-Modelling it is possible (all rules above are deterministic and small) but low value: one run per profile. The
-**boss discovery order is the larger gap**: it applies to every standard run on a profile that has not seen all
-bosses, and the engine would pick the boss by its usual roll. A follow-up for the engine: read E9's seen encounters
-and apply `ApplyDiscoveryOrderModifications`.
+- the Overgrowth discovery order (fixed first normal fights, events and elites) in a standard, non-custom run;
+- the first `?` rooms: Event, Event, Monster, before the usual odds;
+- the Ironclad tutorial rewards (fixed gold, potion, relic and cards) with no revealed epochs;
+- Gorget in the first single-player chest, after the rarity roll; no Lasting Candy on an Ironclad first run.
+
+With `NEOW_EPOCH` locked the run starts without Neow (the locked-epoch content work), and `TotalFloor`, which seeds
+each fight's roster, then counts no Neow room. Both first-run tapes run to their end in cairn-sim: 43WDGAJ4A22B
+(v0.113.1, Fool, 3 floors) and VA5WX19WNGX0 (v0.114.0, Ironclad, every epoch locked, 8 floors), so Playback no
+longer refuses seek by simulation for a first-run tape. Not modelled: `TryGetRoomTypeForTutorial` (an unassigned map
+point is an Event once on a first run), which a normal map does not reach.
+
+The boss discovery order (every standard run on a profile that has not seen all bosses) is modelled too: cairn-sim
+reads the run's unseen encounters (key 105) and applies `ApplyDiscoveryOrderModifications`.
 
 ## 5. Spec wording
 

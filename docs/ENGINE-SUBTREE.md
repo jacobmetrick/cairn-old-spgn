@@ -15,6 +15,10 @@ its maintainer reimplements changes rather than merging pull requests, so the fo
 Keep `engine/` a plain copy of the fork: put Cairn notes about it here or in `playback/`, not in new files under
 `engine/` (they would travel upstream with every split, and they change `engine/`'s tree, see below). The fork's
 `.github/workflows` stay in `engine/.github/` unchanged; GitHub runs only the root copies in `.github/workflows/engine-*.yml`.
+Cairn uses only the Rust workspace (`engine/sts2-rs`), so those cover only it: `engine-ci.yml` is the fork's `rust` job
+(fmt, clippy, nextest, doc tests, wasm check) and `engine-cairn-sim-native.yml` builds and load-checks `cairn_sim`. The
+fork's Python (`sts2-pycli`), web app, `sts2-wiki`, Windows and Pages jobs are not run here; those folders come along
+in the subtree but nothing in Cairn uses them.
 
 ## How Playback uses it
 

@@ -201,8 +201,8 @@ Instead of archiving `spgn-spec` in B6, keep it as a mirror of `spec/` updated o
   the old `main` before turning it on; if it does not fast-forward, the first mirror push is a force-push (or goes to
   a new branch).
 
-The spec walkthrough website (later) can be the monorepo's GitHub Pages; `engine-pages.yml` is manual-only so it
-cannot overwrite it.
+The spec walkthrough website (later) can be the monorepo's GitHub Pages; the engine's own Pages workflow is not
+carried over (removed 2026-12-07 with the engine's non-Rust CI jobs).
 
 ## T0 results (Phase A, 2026-12-07)
 

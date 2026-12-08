@@ -306,7 +306,8 @@ tree, so `engine-id.ps1` names the engine by that fork commit again and the fork
   RUST-DRIVER.md, EMBEDDING.md).
 - Into sts2-envs `sim\`, with history: `common.ps1`, `sim-check.ps1`, `tape-run-all.ps1`, `tape-results.json/.md`,
   `triage.json`, `sweep-results.md`. They build tape-convert and `cairn-sim` from this repository; the tape corpus
-  stays in `mentor-accuracy\work\tapes` (CAIRN_TAPES) until the user moves it.
+  moved on 2026-12-08 from `mentor-accuracy\work\tapes` to `<Development>\cairn-tapes`, outside every repository (939 MB,
+  1,654 files). `CAIRN_TAPES` is set to it as a user variable, and `sim\common.ps1` falls back to it.
 - The engine patches in mentor-accuracy are all covered by `engine/`: hand-enchantment and crystal-sphere-clicks are
   in; save-parts only exposed `cairn-sim`'s `debug_save_parts` to Python; dual-wield-choice is superseded by
   upstream's own Dual Wield pick (GH #1609, with tests).

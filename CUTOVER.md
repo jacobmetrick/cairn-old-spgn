@@ -274,7 +274,9 @@ nextest for `cairn-sim` and `sts2-content` 4677 passed, `build-cairn-sim.ps1` bu
   at it.
 - **Privacy:** tapes are the user's play data (Steam IDs among them). Keep them out of this public repository and
   out of GitHub Actions artifacts and logs; game-needing checks belong on the private repo's self-hosted runners.
-- **Backup:** today the regression set exists on one disk only. Back up `regression\tapes\` (for example to the
-  solomon archive) before relying on it; ask the user where.
+- **Backup (done 2026-12-07):** solomon, `/mnt/array/data/Games/Slay the Spire 2/cairn-tapes/regression/`,
+  jacob-only (`drwx------`): 327 files, 721 MB, an exact copy of `sts2-envs\regression\tapes\` (SHA-256 checksums
+  match file by file). It is the read-only tape store the later runners mount, with `Test.ps1`'s `$TapeDir` pointed
+  at it. It is not kept in sync automatically: new tapes need copying, or a sync step.
 - **B4 merge:** rebase sts2-envs `claude/monorepo-paths` onto `origin/master` first and keep the manifest as it is
   there (B4 does not touch it).

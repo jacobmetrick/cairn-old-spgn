@@ -15,10 +15,20 @@ its maintainer reimplements changes rather than merging pull requests, so the fo
 Keep `engine/` a plain copy of the fork: put Cairn notes about it here or in `playback/`, not in new files under
 `engine/` (they would travel upstream with every split, and they change `engine/`'s tree, see below). The fork's
 `.github/workflows` stay in `engine/.github/` unchanged; GitHub runs only the root copies in `.github/workflows/engine-*.yml`.
-Cairn uses only the Rust workspace (`engine/sts2-rs`), so those cover only it: `engine-ci.yml` is the fork's `rust` job
-(fmt, clippy, nextest, doc tests, wasm check) and `engine-cairn-sim-native.yml` builds and load-checks `cairn_sim`. The
-fork's Python (`sts2-pycli`), web app, `sts2-wiki`, Windows and Pages jobs are not run here; those folders come along
-in the subtree but nothing in Cairn uses them.
+### What CI checks (narrowed 2026-12-07)
+
+Cairn uses one crate of the engine, `cairn-sim` (Playback ships it as `cairn_sim`), and the engine crates it depends
+on. `engine-ci.yml` checks only those: `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and
+`cargo nextest run` on `cairn-sim`, `sts2-core`, `sts2-content`, `sts2-wire`, `sts2-mcts`, `sts2-vocab` and
+`sts2-srchash` (from `cargo tree -p cairn-sim -e normal,build,dev`, path crates only; update the workflow's `CRATES`
+when that changes). It runs on pushes to main and pull requests that change `engine/**`. `engine-cairn-sim-native.yml`
+is unchanged: it builds and load-checks `cairn_sim` on Windows, Linux and macOS.
+
+Not checked: the fork's Python (`sts2-pycli`, and the `sts2-py` crate), the web app, the wasm workbench, `sts2-wiki`,
+the CLI and training crates, and its Windows and Pages jobs. They come along in the subtree, but nothing in Cairn uses
+them, and fixing upstream code there would only make subtree pulls conflict. The fixes made to pass the check
+(formatting, and clippy fixes in `cairn-sim`, `sts2-content`, `sts2-core`, `sts2-wire`) are all inside the checked
+crates. Send them to the fork (`git subtree split`, below) so the next pull from the fork doesn't conflict with them.
 
 ## How Playback uses it
 

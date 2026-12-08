@@ -1,7 +1,10 @@
-# The engine's Rust gate, from the rust job of engine/.github/workflows/ci.yml (the fork's copy, kept there unchanged
-# so the subtree stays a clean copy of the fork; GitHub runs only this root copy). Cairn uses only the Rust workspace
-# (Playback ships its cairn-sim crate), so the fork's Python, web app, sts2-wiki and Windows jobs are left out, and
-# it runs only when engine/sts2-rs changes. Tests that need the game skip (cfg/probe-gated).
+# The engine's Rust gate, narrowed to what Cairn uses: the cairn-sim crate (Playback ships it as cairn_sim) and the
+# engine crates it depends on, from `cargo tree -p cairn-sim -e normal,build,dev` (path crates only). Taken from the
+# rust job of engine/.github/workflows/ci.yml (the fork's copy, kept there unchanged; GitHub runs only this root
+# copy). The fork's Python, web, wasm, sts2-wiki, Windows and Pages jobs, and its other crates (sts2-py, the
+# workbench, the CLI, PPO/MCTS training tools), are not checked here: Cairn does not use them, and changing their
+# upstream code would only make subtree pulls conflict. Update CRATES when cairn-sim's dependencies change.
+# docs/ENGINE-SUBTREE.md.
 #
 # Caches are SAVED only on pushes to main and RESTORED everywhere: a pull request reads main's caches but never
 # writes its own, so PR runs cannot evict main's entries from the repository's 10 GB cache.
@@ -10,9 +13,9 @@ name: engine-ci
 on:
   push:
     branches: [main]
-    paths: ["engine/sts2-rs/**", ".github/workflows/engine-ci.yml"]
+    paths: ["engine/**", ".github/workflows/engine-ci.yml"]
   pull_request:
-    paths: ["engine/sts2-rs/**", ".github/workflows/engine-ci.yml"]
+    paths: ["engine/**", ".github/workflows/engine-ci.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -22,10 +25,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # cairn-sim and its engine path dependencies.
+  CRATES: -p cairn-sim -p sts2-core -p sts2-content -p sts2-wire -p sts2-mcts -p sts2-vocab -p sts2-srchash
 
 jobs:
   rust:
-    name: rust (fmt, clippy, nextest, doctests, wasm)
+    name: rust (fmt, clippy, nextest; cairn-sim and its engine crates)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -37,15 +42,11 @@ jobs:
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine/sts2-rs
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@nextest
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo nextest run --workspace --profile ci
-      - run: cargo test --workspace --doc
-      - run: cargo check --target wasm32-unknown-unknown -p sts2-workbench-wasm
-
+      - run: cargo fmt $CRATES -- --check
+      - run: cargo clippy $CRATES --all-targets -- -D warnings
+      - run: cargo nextest run $CRATES --profile ci

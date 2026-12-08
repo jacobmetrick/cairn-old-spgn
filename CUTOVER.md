@@ -261,3 +261,20 @@ then `git subtree pull --prefix engine <fork> cairn/modifiers --squash` to `8e74
 `HEAD:engine` equals its tree `05d8df2…`, now the lock's `tree=`). Checks: Playback T0 OK (302–307 passed), spec OK,
 nextest for `cairn-sim` and `sts2-content` 4677 passed, `build-cairn-sim.ps1` builds `cairn_sim.dll` named `8e745feb`.
 `playback/claude/loader-swipe` is gone from the local import (merged); its copy on GitHub here is stale.
+
+## For the later CI and solomon work: the regression tapes (noted 2026-12-07)
+
+- **Where they are:** `sts2-envs\regression\tapes\<set>\` on the user's Windows machine only. `.gitignore` excludes
+  them (line 8), and most were copied from local env folders and `smoke-tapes\` (also ignored). Tracked:
+  `regression\manifest.json` (175 entries at sts2-envs `2e2d9d4`; its `file` paths are relative to the tape folder),
+  `regression\mod-configs\`, baselines and results, and the played originals in `played-tapes\`.
+- **Consequence:** a fresh clone, a worktree on another machine, solomon or GitHub CI has the manifest but no tapes,
+  so `Test.ps1` cannot replay there. Before game-needing checks run on solomon, give the runners a tape store,
+  mounted read-only like the game archive (copy `regression\tapes\` as it is), and point `Test.ps1`'s `$TapeDir`
+  at it.
+- **Privacy:** tapes are the user's play data (Steam IDs among them). Keep them out of this public repository and
+  out of GitHub Actions artifacts and logs; game-needing checks belong on the private repo's self-hosted runners.
+- **Backup:** today the regression set exists on one disk only. Back up `regression\tapes\` (for example to the
+  solomon archive) before relying on it; ask the user where.
+- **B4 merge:** rebase sts2-envs `claude/monorepo-paths` onto `origin/master` first and keep the manifest as it is
+  there (B4 does not touch it).

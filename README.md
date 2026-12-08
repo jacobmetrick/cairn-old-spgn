@@ -9,6 +9,7 @@ fast-forwards a replay.
 | [`playback/`](playback/README.md) | **Cairn Playback**, the mod that replays them, steps back and seeks | [jacobmetrick/cairn-playback](https://github.com/jacobmetrick/cairn-playback) |
 | [`spec/`](spec/README.md) | **SPGN**, the tape format: specification, schemas, golden vectors, `spgn-dump` | [jacobmetrick/spgn-spec](https://github.com/jacobmetrick/spgn-spec) |
 | [`engine/`](docs/ENGINE-SUBTREE.md) | **Spire Mentor**'s engine; Playback builds its `cairn-sim` crate as `cairn_sim` for seek by simulation | squashed subtree of [jacobmetrick/spire-mentor](https://github.com/jacobmetrick/spire-mentor) (upstream [tfriedel/spire-mentor](https://github.com/tfriedel/spire-mentor)) |
+| [`tape-convert/`](tape-convert/tape-convert.csproj) | converts `.spgn` tapes to the JSONL rows `cairn-sim` replays (and lists tape headers); compiles Playback's reader from `playback/`. Used by sts2-envs' simulator checks; notes on the engine and its tape driver are in [`docs/engine/`](docs/engine/RUST-DRIVER.md) | the local mentor-accuracy repository (history kept) |
 
 The three Cairn repositories were merged here on 2026-12-07 with their full history: each one's commits are under its
 folder (`git log --follow recorder/README.md` reaches back to the first commit). They changed together (a spec
@@ -33,6 +34,11 @@ game targets. `playback\tools\build-cairn-sim.ps1` builds the engine library fro
 `playback\tools\check-all-targets.ps1`, `spec\tools\check-vectors.ps1`, and `cargo nextest` for touched engine crates.
 `git config core.hooksPath .githooks` makes it run before every push to main. The checks compile against copies of the
 game in `sts2-envs\builds` beside this checkout (or `STS2_BUILDS`), never the Steam install.
+
+On GitHub, `engine-ci.yml` and `engine-cairn-sim-native.yml` run the game-free engine checks. Checks that need the game
+run on a self-hosted runner on solomon, attached to the private sts2-envs repository: each push to main that touches a
+mod, the spec or the engine asks it (`solomon-dispatch.yml`) to build, `dotnet test` and replay the premerge tapes on the
+native Linux game, and it runs the full regression nightly. See `ci/solomon/README.md` in sts2-envs.
 
 ## Licences
 

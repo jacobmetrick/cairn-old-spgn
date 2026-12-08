@@ -65,7 +65,7 @@ Chosen by the user on 2026-12-05 for variety in act structure; copies are kept i
 | Mod | Workshop ID | Category | Why |
 |---|---|---|---|
 | Acts from the Past 1.0.12 | 3839934327 | S [desc] | Slay the Spire 1's three acts as alternate acts; content only, by its description. Act generation and its RNG are the thing to test. |
-| Act Toggler 2 1.0.0 | 3787796638 | C [desc] | Chooses which acts can appear "with a config". The config is the mod's own file, not declared config or run save. Played tape D666EULNXUTP (Recorder 0.5.4, 2026-12-06) replays only when the replaying game has the same settings: with other settings the acts are drawn differently and the replay diverges at the run start. From Recorder 0.5.5 the tape carries the run's acts (Cairn E19, run params key 10) and Playback 0.9.85 uses them: a copy of that tape with the key added replays clean with other settings (headless, sts2-envs `acts-from-tape`). A played 0.5.5 tape is still to come. |
+| Act Toggler 2 1.0.0 | 3787796638 | C [desc] | Chooses which acts can appear "with a config". The config is the mod's own file, not declared config or run save. Played tape D666EULNXUTP (Recorder 0.5.4, 2026-12-06) replays only when the replaying game has the same settings: with other settings the acts are drawn differently and the replay diverges at the run start. From Recorder 0.5.5 the tape carries the run's acts (Cairn E19, run params key 10) and Playback 0.9.85 uses them: a copy of that tape with the key added replays clean with other settings (headless, sts2-envs `acts-from-tape`). Played tape F575183ZBYHX (Recorder 0.5.8, 2026-12-07) carries its acts and replays clean 75/75 (Playback 0.9.96) with no Act Toggler 2 settings file. |
 
 ## The list
 

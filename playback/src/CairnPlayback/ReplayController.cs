@@ -46,7 +46,7 @@ internal sealed class ReplayController
     /// <summary>Choices handed to the game per teammate: the next one's live choice ID (see <see cref="TeammateChoice"/>).</summary>
     private readonly Dictionary<ulong, uint> _teammateChoices = new();
     private readonly Dictionary<ulong, int> _liveResumes = new();
-    private readonly ChoiceBroker _broker = new();
+    private readonly ChoiceBroker _broker;
     internal ChoiceBroker Broker => _broker;
     private IDisposable? _selectorScope;
     private bool _stepRequested;
@@ -63,6 +63,10 @@ internal sealed class ReplayController
         _actions = actions.ToDictionary(a => a.Record.Index);
         _choices = choices.ToDictionary(c => c.Record.Index);
         Log = new ReplayLog(tapePath, script.Source);
+        _broker = new ChoiceBroker(() => CombatManager.Instance.DebugOnlyGetState(),
+            r => Log.Line($"Choice request dropped unanswered ({r.Description}: " +
+                $"{string.Join(", ", r.Options.Select(c => c.Id.Entry))}): it was asked in a combat that has ended, " +
+                "which abandons it in the game; the recording made no choice for it"));
     }
 
     public string TapePath { get; }
@@ -757,6 +761,30 @@ internal sealed class ReplayController
 
     private bool _loopStarted;
 
+    /// <summary>The last decision taken in the current room while nothing of an option was under way, and its floor.</summary>
+    private (int Record, int Floor)? _roomOpener;
+
+    /// <summary>
+    /// The decision whose option <paramref name="step"/> is inside, or null: in a rest site, a shop or an event, a
+    /// decision reached while the option of the room's last decision is still under way, waiting for it (a card choice
+    /// it asks for, the rewards screen it offered, a screen of its own such as a mini-game). The room's exit (a map
+    /// vote) never is. Otherwise this decision becomes the room's last.
+    /// </summary>
+    private async Task<int?> InsideOptionAsync(ReplayStep step)
+    {
+        int floor = RunManager.Instance.DebugOnlyGetState()?.TotalFloor ?? -1;
+        if (RoomScreens.Kind() is not CopyKind kind) { _roomOpener = null; return null; }
+        // The option's effects may still be ending (an event's next page comes after its task): wait for either.
+        if (_roomOpener is { } o && o.Floor == floor && o.Record < step.Record.Index
+            && step.Record is not ActionRecord { TypeName: "NetVoteForMapCoordAction" }
+            && RoomScreens.OptionUnderWay(kind)
+            && await WaitUntilAsync(() => !RoomScreens.OptionUnderWay(kind) || _broker.HasPending || MegaCrit.Sts2.Core.Nodes.Screens.Overlays.NOverlayStack.Instance?.Peek() != null, 3)
+            && RoomScreens.OptionUnderWay(kind))
+            return o.Record;
+        _roomOpener = (step.Record.Index, floor);
+        return null;
+    }
+
     private async Task RunAsync()
     {
         _loopStarted = true;
@@ -805,14 +833,36 @@ internal sealed class ReplayController
                     continue;
                 }
             }
-            if (step.IsDecision && !_preExecuted.Contains(step.Record.Index))
+            // A card choice an event's or a rest site's option asks for while it runs: one decision with the option (no
+            // pause of its own; a step back after it goes to the option), as a Smith and its card are (§8.28).
+            // A resume's reset of the ID counters, before the decision's copy: a copy taken before it and written back
+            // by a step back would hold the counters from before the reset, which runs only once (29NTCMDF6R1Q #815: a
+            // Smith's Back at the rest site a resume starts in, then the state checksum leaving it differed).
+            if (step.IsDecision) _resumeReload?.BeforeRecord(step.Record.Index, Log.Line);
+            int? insideOption = null;
+            bool joined = false;
+            if (step.IsDecision && !_preExecuted.Contains(step.Record.Index) && FightCopies.On(this) && !Restarting
+                && !CombatManager.Instance.IsInProgress)
+            {
+                insideOption = await InsideOptionAsync(step);
+                if (insideOption is int o)
+                {
+                    joined = step.Record is ChoiceRecord && _broker.HasPending && RewardScreen.Offered() == null;
+                    StepBack.InsideOption(TapePath, step.Record.Index, o, joined);
+                    if (joined) Log.Line($"#{step.Record.Index}: a choice inside the option at #{o}; one decision with it.");
+                }
+            }
+            if (step.IsDecision && !_preExecuted.Contains(step.Record.Index) && !joined)
             {
                 // Outside a fight (a won fight's reward screen, a rest site, a shop, an event): a copy of the run first,
                 // for a step back to this decision (§8.18, §8.21).
                 if (FightCopies.On(this) && !Restarting && !CombatManager.Instance.IsInProgress && Tape is { } tape
                     && (StepBack.OnRewardScreen(tape, step.Record.Index) || RoomScreens.Kind() != null))
                 {
-                    await FightCopies.CaptureInRoomAsync(this, step.Record.Index, step.Record is RewardClaimRecord or ChoiceRecord);
+                    // Inside an option, only a rewards screen it offered can take a copy (a screen of the option's own, a
+                    // mini-game, holds the option's progress in its nodes).
+                    if (insideOption == null || RewardScreen.Offered() != null)
+                        await FightCopies.CaptureInRoomAsync(this, step.Record.Index, step.Record is RewardClaimRecord or ChoiceRecord, insideOption != null);
                     if (StepBack.MeasureStartInRoom(this, step))
                     {
                         await WaitUntilAsync(() => !Restarting, 60);
@@ -1011,7 +1061,7 @@ internal sealed class ReplayController
             case StepRole.Checkpoint:
                 return step.Record switch
                 {
-                    BoundaryRecord b => await CheckBoundaryAsync(step, b),
+                    BoundaryRecord b => await CheckBoundaryAfterConsoleAsync(step, b),
                     AuxRecord { AuxType: AuxRecord.CrystalSphereBoard } board => await UiDriver.CheckCrystalSphereBoardAsync(this, step, board),
                     _ => true,
                 };
@@ -1643,6 +1693,8 @@ internal sealed class ReplayController
             if (started)
             {
                 _preExecuted.Add(s.Record.Index);
+                // One decision with the claim, for a step back (§8.28: Tiny Mailbox's HEAL and its potions).
+                StepBack.StartedEarly(TapePath, s.Record.Index, claimStep.Record.Index);
                 Log.Line($"#{s.Record.Index}: started early because claim #{claimStep.Record.Index} comes from it.");
             }
             return;
@@ -1945,8 +1997,23 @@ internal sealed class ReplayController
 
     // ---------------------------------------------------------------- helpers used by UiDriver
 
+    /// <summary>
+    /// The last console command the game refused in the replay (E14 keeps no outcome, so the replay went on), until a
+    /// boundary passes its checks. A divergence before then names it as the likely cause.
+    /// </summary>
+    internal string? RefusedConsole { get; set; }
+
+    private async Task<bool> CheckBoundaryAfterConsoleAsync(ReplayStep step, BoundaryRecord boundary)
+    {
+        int before = Divergences.Count;
+        bool ok = await CheckBoundaryAsync(step, boundary);
+        if (ok && Divergences.Count == before) RefusedConsole = null;
+        return ok;
+    }
+
     internal void Diverge(ReplayStep step, string where, string what, bool pause = true)
     {
+        if (RefusedConsole != null) what += $" (earlier, {RefusedConsole})";
         var damage = Source.Damage;
         var d = new Divergence(step.Record.Index, step.Number, where, what) { Flag = damage?.DivergenceNote(DamagePosition(step.Record)) };
         Divergences.Add(d);

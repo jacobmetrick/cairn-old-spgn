@@ -37,3 +37,44 @@ public class ConsoleTests
         Assert.Null(ConsoleUse.FromHeader(SpgnTape.Load(Vector("cairn-custom-branch")).Header));
     }
 }
+
+/// <summary>
+/// A command the game refuses or that throws is taken as refused in the recording too (E14 keeps no outcome): the
+/// played custom run L865GRZWSP5A typed `card THE_HUNT+` (refused: no such card ID) and `card SURVIVOR` out of combat
+/// (the game threw), and the run went on.
+/// </summary>
+public class ConsoleRefusalTests
+{
+    private static ConsoleCommandRecord Command(string line)
+    {
+        var tape = SpgnTape.Load(Path.Combine(AppContext.BaseDirectory, "Vectors", "cairn-console.spgn"));
+        return tape.Records.OfType<ConsoleCommandRecord>().First(c => c.Line == line);
+    }
+
+    [Fact]
+    public void AnUnsuccessfulResultIsARefusal()
+    {
+        var refusal = CairnPlayback.ConsoleReplay.Refusal(Command("gold 99"), null, false, "Card 'THE_HUNT+' not found", null);
+        Assert.Equal("console `gold 99` was refused: Card 'THE_HUNT+' not found", refusal);
+    }
+
+    [Fact]
+    public void AThrownExceptionIsARefusal()
+    {
+        var refusal = CairnPlayback.ConsoleReplay.Refusal(Command("gold 99"), new NullReferenceException("boom"), true, "", null);
+        Assert.Equal("console `gold 99` threw NullReferenceException: boom", refusal);
+    }
+
+    [Fact]
+    public void AFailedTaskIsARefusal()
+    {
+        var refusal = CairnPlayback.ConsoleReplay.Refusal(Command("gold 99"), null, true, "", Task.FromException(new InvalidOperationException("no pile")));
+        Assert.Equal("console `gold 99` failed: no pile", refusal);
+    }
+
+    [Fact]
+    public void ACommandThatWorkedIsNoRefusal()
+    {
+        Assert.Null(CairnPlayback.ConsoleReplay.Refusal(Command("gold 99"), null, true, "Added 99 gold", Task.CompletedTask));
+    }
+}

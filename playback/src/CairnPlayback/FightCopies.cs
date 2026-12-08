@@ -67,13 +67,22 @@ internal static class FightCopies
     /// event (§8.21) what the room's screen needs noted is kept with it. Kept with the room's other copies until the room
     /// is left.
     /// </summary>
-    public static async Task CaptureInRoomAsync(ReplayController rc, int record, bool rewardDecision)
+    public static async Task CaptureInRoomAsync(ReplayController rc, int record, bool rewardDecision, bool insideOption = false)
     {
         if (!On(rc) || Has(record) || CombatManager.Instance.IsInProgress) return;
         object? extraRoot = null;
         CopyKind kind;
         object? screenNote = null;
-        if (RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom)
+        if (insideOption)
+        {
+            // A decision on a rewards screen an option offered (an event's, a rest site's): copied as on a fight's
+            // reward screen, with the option still waiting for the screen.
+            NRewardsScreen? screen = null;
+            if (!await rc.WaitUntilAsync(() => (screen = RewardScreen.Offered()) != null && RewardScreen.Idle(screen), 5) || screen == null) return;
+            extraRoot = RewardScreen.SetOf(screen);
+            kind = CopyKind.Rewards;
+        }
+        else if (RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is MegaCrit.Sts2.Core.Rooms.CombatRoom)
         {
             NRewardsScreen? screen = null;
             // The screen comes up after the fight's victory animation, which the replay doesn't wait for. A decision that
@@ -109,7 +118,12 @@ internal static class FightCopies
     {
         if (Copies.FirstOrDefault(c => c.Record == record && c.Kind != CopyKind.Fight) is not { } copy
             || CombatManager.Instance.IsInProgress || RunManager.Instance.ActionExecutor.IsRunning) return false;
-        return copy.Kind == CopyKind.Rewards ? RewardScreenOf() != null : RoomScreens.Kind() == copy.Kind && RoomScreens.Idle(copy.Kind);
+        if (copy.Kind == CopyKind.Rewards) return RewardScreenOf() != null;
+        // Paused on a rewards screen an option offered, for a step back to the option or before it: the screen is
+        // skipped first, the option ends, then the copy is written back.
+        // A screen the option left open after it ended (a mini-game's) is closed first, too.
+        return RoomScreens.Kind() == copy.Kind
+               && (RoomScreens.Idle(copy.Kind) || RewardScreen.Offered() != null || RoomScreens.LeftOpen(copy.Kind) != null);
     }
 
     /// <summary>
@@ -125,7 +139,32 @@ internal static class FightCopies
         if (copy.Kind == CopyKind.Rewards ? (screen = RewardScreenOf()) == null : RoomScreens.Kind() != copy.Kind) return null;
         long t0 = Stopwatch.GetTimestamp();
         if (screen != null && !await RewardScreen.CloseOverAsync(rc, screen)) return null;
-        if (screen == null && !await rc.WaitUntilAsync(() => RoomScreens.Idle(copy.Kind), 3)) return null;
+        bool skipped = false;
+        if (screen == null && RewardScreen.Offered() != null)
+        {
+            if (!await RewardScreen.CloseOfferedAsync(rc))
+            {
+                ModEntry.LogError($"In-room undo: the rewards screen an option offered did not close; record #{record} not written back.");
+                return null;
+            }
+            skipped = true;
+        }
+        bool closed = false;
+        if (screen == null && await rc.WaitUntilAsync(() => RoomScreens.LeftOpen(copy.Kind) != null || RoomScreens.Idle(copy.Kind), 3)
+            && RoomScreens.LeftOpen(copy.Kind) != null)
+        {
+            if (!await RoomScreens.CloseLeftOpenAsync(rc, copy.Kind))
+            {
+                ModEntry.LogError($"In-room undo: a screen the option left open did not close; record #{record} not written back.");
+                return null;
+            }
+            closed = true;
+        }
+        if (screen == null && !await rc.WaitUntilAsync(() => RoomScreens.Idle(copy.Kind), 3))
+        {
+            if (skipped) ModEntry.LogError($"In-room undo: the option did not end after its rewards screen was skipped; record #{record} not written back.");
+            return null;
+        }
         int errors = 0, writes = 0;
         bool exact = false;
         while (writes < 4 && !exact)
@@ -147,13 +186,19 @@ internal static class FightCopies
         }
         else fails = RoomScreens.Rebuild(copy.Kind, (RoomScreens.Screen)copy.Screen!);
         double screenMs = (Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency;
-        string where = copy.Kind switch { CopyKind.Rewards => "reward screen", CopyKind.RestSite => "rest site", CopyKind.Shop => "shop", _ => "event" };
+        string where = copy.Kind switch
+        {
+            CopyKind.Rewards when RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is not MegaCrit.Sts2.Core.Rooms.CombatRoom => "rewards an option offered",
+            CopyKind.Rewards => "reward screen", CopyKind.RestSite => "rest site", CopyKind.Shop => "shop", _ => "event" };
         return $"in-memory copy of record #{record} ({where}) written back in {restoreMs:F1} ms ({writes} write(s), {errors} field errors, checksum {(exact ? "equal to the copy's" : "DIFFERS from the copy's")}"
             + (renewed > 0 ? $", {renewed} completion source(s) renewed" : "") + $"), screen in {screenMs:F0} ms"
-            + (fails.Count > 0 ? $" (screen: {string.Join(", ", fails)})" : "");
+            + (fails.Count > 0 ? $" (screen: {string.Join(", ", fails)})" : "")
+            + (skipped ? "; the option's rewards screen skipped first" : "")
+            + (closed ? "; a screen the option left open closed first" : "");
     }
 
-    /// <summary>The current combat room's reward screen, also under a card reward's pick screen.</summary>
+    /// <summary>The current room's reward screen (a won fight's, or one an option offered), also under a card reward's
+    /// pick screen.</summary>
     private static NRewardsScreen? RewardScreenOf() =>
         RewardScreen.Current() ?? (CombatManager.Instance.IsInProgress ? null
             : UiDriver.FindAll<NRewardsScreen>(MegaCrit.Sts2.Core.Nodes.NRun.Instance).FirstOrDefault(s => GodotObject.IsInstanceValid(s) && s.IsInsideTree()));

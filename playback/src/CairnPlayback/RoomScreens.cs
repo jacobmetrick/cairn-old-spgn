@@ -30,10 +30,22 @@ internal static class RoomScreens
     {
         if (CombatManager.Instance.IsInProgress || GameBuild.IsChangingRooms) return null;
         if (NRestSiteRoom.Instance is { } rest && GodotObject.IsInstanceValid(rest) && rest.IsInsideTree()) return CopyKind.RestSite;
-        if (NMerchantRoom.Instance is { } shop && GodotObject.IsInstanceValid(shop) && shop.IsInsideTree() && shop.Inventory?.Inventory != null) return CopyKind.Shop;
-        // An event shown in the game's standard layout; a custom event screen and an event's fight are not rebuilt.
+        // A shop, or a custom event screen that is a shop (it shows a merchant's stock on the game's own rug).
+        if (Rug() != null) return CopyKind.Shop;
+        // An event shown in the game's standard layout; another custom event screen and an event's fight are not rebuilt.
         if (NEventRoom.Instance is { Layout: { } layout } ev && GodotObject.IsInstanceValid(ev) && ev.IsInsideTree()
             && ev.CustomEventNode == null && layout is not NCombatEventLayout) return CopyKind.Event;
+        return null;
+    }
+
+    /// <summary>The merchant's rug of the current room with its stock: a shop's, or one on a custom event screen.</summary>
+    public static NMerchantInventory? Rug()
+    {
+        if (NMerchantRoom.Instance is { } shop && GodotObject.IsInstanceValid(shop) && shop.IsInsideTree())
+            return shop.Inventory?.Inventory != null ? shop.Inventory : null;
+        if (NEventRoom.Instance is { } ev && GodotObject.IsInstanceValid(ev) && ev.IsInsideTree() && ev.CustomEventNode is Node custom
+            && GodotObject.IsInstanceValid(custom))
+            return UiDriver.FindAll<NMerchantInventory>(custom).FirstOrDefault(r => GodotObject.IsInstanceValid(r) && r.Inventory != null);
         return null;
     }
 
@@ -53,7 +65,7 @@ internal static class RoomScreens
                 return room.ProceedButton.IsEnabled || (buttons.Count > 0 && buttons.All(b => b.IsEnabled));
             }
             case CopyKind.Shop:
-                return NMerchantRoom.Instance?.Inventory?.Inventory is { } inv && !GameBuild.PurchaseInFlight(inv);
+                return Rug()?.Inventory is { } inv && !GameBuild.PurchaseInFlight(inv);
             case CopyKind.Event:
             {
                 var sync = RunManager.Instance.EventSynchronizer;
@@ -64,6 +76,58 @@ internal static class RoomScreens
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// An option of the room is still under way (its own work, not counting a screen open over the room): an event
+    /// option's task not completed, a rest site option whose effects haven't ended, a shop purchase in flight. A decision
+    /// the replay reaches meanwhile (a card choice the option asks for, a reward the option offers) is inside it.
+    /// </summary>
+    public static bool OptionUnderWay(CopyKind kind)
+    {
+        switch (kind)
+        {
+            case CopyKind.RestSite:
+            {
+                if (NRestSiteRoom.Instance is not { } room) return false;
+                var buttons = room.GetNodeOrNull<Control>("%ChoicesContainer")?.GetChildren().OfType<MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton>()
+                    .Where(b => !b.IsQueuedForDeletion()).ToList() ?? new();
+                return !room.ProceedButton.IsEnabled && !(buttons.Count > 0 && buttons.All(b => b.IsEnabled));
+            }
+            case CopyKind.Shop:
+                return Rug()?.Inventory is { } inv && GameBuild.PurchaseInFlight(inv);
+            case CopyKind.Event:
+            {
+                var sync = RunManager.Instance.EventSynchronizer;
+                return sync.GetType().GetField("_pendingOptionTasks", Inst)?.GetValue(sync) is IEnumerable tasks
+                       && tasks.OfType<Task>().Any(t => !t.IsCompleted);
+            }
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// A screen an option opened and left open after the option ended (a mini-game's, kept until the room is left), on
+    /// top of the overlays, with nothing under way: closed before a copy from before the option is written back. Null
+    /// when there is none, or the room is still busy.
+    /// </summary>
+    public static IOverlayScreen? LeftOpen(CopyKind kind)
+    {
+        if (RunManager.Instance.ActionExecutor.IsRunning || OptionUnderWay(kind)
+            || NOverlayStack.Instance?.Peek() is not { } top || top is MegaCrit.Sts2.Core.Nodes.Screens.NRewardsScreen) return null;
+        return top is Node n && GodotObject.IsInstanceValid(n) && n.GetParent() is not null ? top : null;
+    }
+
+    /// <summary>Closes what <see cref="LeftOpen"/> finds, as the overlay stack closes a screen. False if one stays.</summary>
+    public static async Task<bool> CloseLeftOpenAsync(ReplayController rc, CopyKind kind)
+    {
+        for (int i = 0; i < 3 && LeftOpen(kind) is { } top; i++)
+        {
+            NOverlayStack.Instance!.Remove(top);
+            await rc.WaitUntilAsync(() => NOverlayStack.Instance?.Peek() != top, 2);
+        }
+        return NOverlayStack.Instance?.Peek() == null;
     }
 
     /// <summary>What of the room's screen a copy notes, besides the model: the nodes there are (to take away what a
@@ -86,7 +150,7 @@ internal static class RoomScreens
         var s = new Screen();
         if (EffectsParent(kind) is { } parent)
             foreach (var c in parent.GetChildren()) s.Children.Add(c.GetInstanceId());
-        if (kind == CopyKind.Shop && NMerchantRoom.Instance?.Inventory is { } rug)
+        if (kind == CopyKind.Shop && Rug() is { } rug)
             foreach (var slot in UiDriver.FindAll<NMerchantSlot>(rug).Where(sl => sl.Entry != null))
                 s.Slots.Add((slot, slot.Visible, slot.MouseFilter, slot.FocusMode, SlotFields(slot),
                     slot.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().ToDictionary(p => p, p => p.AssignedAnimation.ToString())));
@@ -154,6 +218,9 @@ internal static class RoomScreens
                 {
                     if (NEventRoom.Instance is not { } room || room.GetType().GetField("_event", Inst)?.GetValue(room) is not { } ev) throw new InvalidOperationException("no event");
                     RefreshEvent?.Invoke(room, new[] { ev });
+                    // A screen the option left open (a mini-game's) turned map travel on when it ended; before the
+                    // option the event isn't finished, and travel is off.
+                    if (ev is MegaCrit.Sts2.Core.Models.EventModel { IsFinished: false }) NMapScreen.Instance?.SetTravelEnabled(enabled: false);
                 });
                 break;
         }

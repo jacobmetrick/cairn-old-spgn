@@ -1687,3 +1687,64 @@ clean to the room's end, all 8 jumps equal, 206 of 206 trials equal (0.9.91: 8 o
 Photon Cut's (Q2KTXBGM3L8N f43) and Seeker Strike's (ZY3Z4DM04F41 f17), jump equal and differ later in the room; five
 rooms have no fight decision to jump to. loader-rooms 86 of 89 (was 85; LHDBKP9JATAT f46 is clean since the keywords
 are written after the powers), all 87 jumps equal; loader-more 6 of 6.
+
+### 8.28 Back over event options, offered rewards and left-open screens (2026-12-07, Playback 0.9.97)
+
+Three of §8.21's room loads now take in-memory copies. The event's fight (`NCombatEventLayout`) still loads the room,
+and so does a Back inside a mini-game (Crystal Sphere's digs).
+
+**A choice inside an option.** Some options ask for something before their task ends: Self-Help Book's card, Sealed
+Deck's pick, Grave of the Forgotten. The question goes through the replay's selector (`ChoiceBroker`), and no screen is
+shown. The task stays in `EventSynchronizer._pendingOptionTasks`, and a copy can't hold it. The replay now notes the
+decision that started the room's current option (`ReplayController.InsideOptionAsync`). A decision taken while that
+option is under way (`RoomScreens.OptionUnderWay`: a rest site's buttons not back, a purchase in flight, an event
+option task not done) belongs to it. A choice the option asked for joins the option: it gets no copy and no gate, the
+log says "a choice inside the option at #N; one decision with it", and `StepBack.InsideOption` maps a Back from after
+it to the option's own decision. That decision has the copy taken before the option started. This works like a
+Smith and its card (§8.21, `EarlyChoice`).
+
+**Offered rewards.** `RewardsCmd.OfferCustom` puts a non-terminal `NRewardsScreen` over the room (Wuppy's potion,
+Brain Leech, Tiny Mailbox's potions). The game removes it when its last reward is taken. Its proceed button skips the
+set (`RewardsSetSynchronizer.SkipLocalRewardsSet`) and removes it.
+- A decision on that screen gets a Rewards copy once the screen is up and idle (`FightCopies.CaptureInRoomAsync`,
+  `insideOption`), with the screen's set as a root. A Back between two of its rewards writes that copy back, as on a
+  fight's reward screen.
+- A Back from after the screen to a copy taken before it (the option's decision) first closes the screen
+  (`RewardScreen.CloseOfferedAsync`: a pending card reward is skipped, then its proceed button), then writes the room's
+  copy back. The log adds "the option's rewards screen skipped first".
+- Tiny Mailbox's HEAL: the tape writes the two potion claims before HEAL, and the replay starts HEAL early from the
+  first claim ("started early because claim #X comes from it"). `StepBack.StartedEarly` now maps claims as well as
+  choices, so a Back from the room's exit goes to the claim, with the rest site's copy taken before HEAL. Before, the
+  chain of Backs stopped at HEAL, which had no copy.
+
+**Screens an option leaves open.** Crystal Sphere is a standard event. Its option opens a mini-game overlay
+(`NCrystalSphereScreen`) that stays open after the option ends, until the room is left, and it turns map travel on.
+(§8.21 counted it as a custom event screen, wrongly.) A Back from the room's exit to the option closes that overlay
+first (`RoomScreens.LeftOpen`/`CloseLeftOpenAsync`: an overlay other than a rewards screen, with no action or option
+under way), then writes the event's copy back. The event rebuild turns travel off again while the event isn't
+finished. The log adds "a screen the option left open closed first".
+
+**The Fake Merchant.** A custom event node that holds the game's shop rug (`NMerchantInventory` and its slots).
+`RoomScreens.Rug()` finds the rug in the shop room or under an event's custom node, and the room counts as a shop: the
+same idle check, slot notes and rebuild as §8.21's shops.
+
+**A fix on the way.** A copy taken at the decision where a resume starts came before `ResumeReload`'s one-time ID
+counter reset, so a Back there wrote back the old counters (29NTCMDF6R1Q diverged at #820, the rest site after a
+resume). The reset now runs before the decision's copy.
+
+**Checked** (§8.21's `--cairn-measure-stepback-rooms` at each room's exit, then play on; headless):
+- The three full tapes (v0.114.0, `regress-rw`): 9 of 9 clean, 995 Backs from copies, 819 of them written back with
+  their checksums noted, all equal. Sealed Deck (#5/#6 on all three), Grave of the Forgotten (#1689/#1690) and
+  Self-Help Book (#270/#271) join their options. Brain Leech (#1041 → #1042) and Wuppy (#55 → #56) take rewards copies.
+- Crystal Sphere (29NTCMDF6R1Q, v0.114.0): clean after the resume fix. `-Back 1395:2` gave "back 2/2 to #1383, #1378",
+  clean, with the overlay closed first.
+- v0.111.0 (`rooms-o111`): 18E0P229R2SD's Fake Merchant (floor 42) wrote shop copies back over the fake relics'
+  purchases (#1660, #1657, #1654), checksum-equal. On 05_10_2026_1P, the Back from Tiny Mailbox's room went to claim
+  #1320 through the rest site's copy. 267 Backs, 2 of 2 clean.
+- v0.113.1 (`rooms-fake`, 5GAPZ7RNBG98 and FPAXP2C4XEDH): 198 Backs, 2 of 2 clean. Neither tape visits the Fake
+  Merchant.
+- The back sweep: 13 of 13. The four new cases are `event-choice`, `offered-open`, `offered-claim` and `start-event`.
+  `run-start` now lands at #5 (the run's start event), since #6 is its Sealed Deck pick.
+
+Not checked by hand in the game window: the offered screen after a Back, and Crystal Sphere's and the Fake Merchant's
+rebuilt screens. Only the checksums and the replay going on clean show them.

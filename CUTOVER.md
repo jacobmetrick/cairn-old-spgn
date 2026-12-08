@@ -201,8 +201,8 @@ Instead of archiving `spgn-spec` in B6, keep it as a mirror of `spec/` updated o
   the old `main` before turning it on; if it does not fast-forward, the first mirror push is a force-push (or goes to
   a new branch).
 
-The spec walkthrough website (later) can be the monorepo's GitHub Pages; `engine-pages.yml` is manual-only so it
-cannot overwrite it.
+The spec walkthrough website (later) can be the monorepo's GitHub Pages; the engine's own Pages workflow is not
+carried over (removed 2026-12-07 with the engine's non-Rust CI jobs).
 
 ## T0 results (Phase A, 2026-12-07)
 
@@ -261,3 +261,77 @@ then `git subtree pull --prefix engine <fork> cairn/modifiers --squash` to `8e74
 `HEAD:engine` equals its tree `05d8df2…`, now the lock's `tree=`). Checks: Playback T0 OK (302–307 passed), spec OK,
 nextest for `cairn-sim` and `sts2-content` 4677 passed, `build-cairn-sim.ps1` builds `cairn_sim.dll` named `8e745feb`.
 `playback/claude/loader-swipe` is gone from the local import (merged); its copy on GitHub here is stale.
+
+## For the later CI and solomon work: the regression tapes (noted 2026-12-07)
+
+- **Where they are:** `sts2-envs\regression\tapes\<set>\` on the user's Windows machine only. `.gitignore` excludes
+  them (line 8), and most were copied from local env folders and `smoke-tapes\` (also ignored). Tracked:
+  `regression\manifest.json` (175 entries at sts2-envs `2e2d9d4`; its `file` paths are relative to the tape folder),
+  `regression\mod-configs\`, baselines and results, and the played originals in `played-tapes\`.
+- **Consequence:** a fresh clone, a worktree on another machine, solomon or GitHub CI has the manifest but no tapes,
+  so `Test.ps1` cannot replay there. Before game-needing checks run on solomon, give the runners a tape store,
+  mounted read-only like the game archive (copy `regression\tapes\` as it is), and point `Test.ps1`'s `$TapeDir`
+  at it.
+- **Privacy:** tapes are the user's play data (Steam IDs among them). Keep them out of this public repository and
+  out of GitHub Actions artifacts and logs; game-needing checks belong on the private repo's self-hosted runners.
+- **Backup (done 2026-12-07):** solomon, `/mnt/array/data/Games/Slay the Spire 2/cairn-tapes/regression/`,
+  jacob-only (`drwx------`): 327 files, 721 MB, an exact copy of `sts2-envs\regression\tapes\` (SHA-256 checksums
+  match file by file). It is the read-only tape store the later runners mount, with `Test.ps1`'s `$TapeDir` pointed
+  at it. It is not kept in sync automatically: new tapes need copying, or a sync step.
+- **B4 merge:** rebase sts2-envs `claude/monorepo-paths` onto `origin/master` first and keep the manifest as it is
+  there (B4 does not touch it).
+
+**Fork sync, 2026-12-08 (user: "one combined sync").** Merged the no-Python engine work (`claude/cairn-sim-no-python`:
+`cairn-sim why-not`, `check`, `run-all --spgn`) into main, after the engine-ci fixes and narrowing. Checks on the
+result: fmt and clippy clean, nextest 8930 passed (cairn-sim and its six engine crates), `cairn_sim` builds. Then
+`git subtree split --prefix engine` -> `0bc71e1a` (3 commits on `8e745feb`, tree equal to `HEAD:engine`), pushed to
+the fork's `cairn/modifiers` as a fast-forward (`8e745feb..0bc71e1a`, no force). The lock now pins `0bc71e1a` with its
+tree, so `engine-id.ps1` names the engine by that fork commit again and the fork's CI libraries match it.
+
+**B4 and B5 merged: the switch-over, 2026-12-08 (user: "yes, both").**
+- sts2-envs: `claude/monorepo-paths` rebased onto master (`01318b3`), the no-Python commit cherry-picked on top
+  (`0d383b4`; the only conflict was the step-3 comment in `tools\Smoke-Check.ps1`), master fast-forwarded and pushed
+  (`2e2d9d4..0d383b4`, private repo; it also carried another session's `cc7f043`). sts2-envs now builds and tests
+  from `cairn\`, and its simulator steps call mentor-accuracy's `sim-check.ps1` / `tape-run-all.ps1` (no Python).
+- mentor-accuracy (local only, no remote): `claude/monorepo-paths` rebased onto main after the no-Python merge and
+  fast-forwarded (`834c2af`); `.cache\tape-convert` rebuilt from `cairn\playback`.
+- Checked: `sts2env.ps1 sim reg-cairn114` (20 to the end, 15 skipped, as before) and `Test.ps1 fast` finding `cairn\`
+  on its own. Not run: a full `Smoke-Check` / `Test.ps1 full`.
+- Left: B3 (move or finish the sessions still in the old checkouts, freeze them) and B6 (README pointers, archive the
+  three old repositories).
+
+**mentor-accuracy split up, 2026-12-08 (the user, through the coordinator session).**
+- Into this repository, with history (21 commits): `tape-convert/` (builds Playback's reader from `../playback`;
+  `tools\check-touched.ps1` builds it when `tape-convert/` or `playback/` changes) and `docs/engine/` (RESEARCH.md,
+  RUST-DRIVER.md, EMBEDDING.md).
+- Into sts2-envs `sim\`, with history: `common.ps1`, `sim-check.ps1`, `tape-run-all.ps1`, `tape-results.json/.md`,
+  `triage.json`, `sweep-results.md`. They build tape-convert and `cairn-sim` from this repository; the tape corpus
+  moved on 2026-12-08 from `mentor-accuracy\work\tapes` to `<Development>\cairn-tapes`, outside every repository (939 MB,
+  1,654 files). `CAIRN_TAPES` is set to it as a user variable, and `sim\common.ps1` falls back to it.
+- The engine patches in mentor-accuracy are all covered by `engine/`: hand-enchantment and crystal-sphere-clicks are
+  in; save-parts only exposed `cairn-sim`'s `debug_save_parts` to Python; dual-wield-choice is superseded by
+  upstream's own Dual Wield pick (GH #1609, with tests).
+- Checked: the golden test with `CAIRN_TAPES` on the real tapes (69/69, `run_all_matches_golden` included),
+  `sim-check` on reg-cairn114 (same verdicts), `tape-run-all` on a work copy.
+
+**B6 done, 2026-12-08 (user: "after this finishes, run B6 as well").** README pointers pushed to each old repository's
+main as a fast-forward (cairn-recorder `48af0df`, cairn-playback `c938ae2`, spgn-spec `b7a3b02`), descriptions set to
+"Moved to jacobmetrick/cairn (<folder>/) …", then `gh repo archive` on all three: archived, read-only, URLs and
+history kept. No issues or pull requests existed to move. The local checkouts stay frozen (B3); rename or delete them
+when nothing needs them.
+
+**mentor-accuracy retired, 2026-12-08 (user: "Yes, all three").** The tape corpus moved first to
+`<Development>\cairn-tapes` (`CAIRN_TAPES`; sim-check on reg-cairn114 20 end / 15 skipped, golden test 69/69). The fork
+clone `.cache\spire-mentor` and its 29 worktrees (5 `.cache\spire-mentor-*`, 5 under cairn-playback `.scratch`, the
+rest in mentor-accuracy's own worktrees) were deleted after checking that nothing was uncommitted, every branch was on
+the fork and there were no stashes. mentor-accuracy `a8d644c` adds a README pointer and drops the engine patches and
+`setup-worktree.ps1`; it is local only, so archiving means freezing: `core.hooksPath` points at `.git\frozen-hooks`
+(all 20 worktrees refuse commits; undo in `.git\frozen-hooks\restore.txt`). `work\`, `discussion-draft.md`, the built
+`.cache\tape-convert*` and the uncommitted `tape-results.*` changes from 12-07 were left as they are.
+
+**main ruleset, 2026-12-08 (user: "Post it without linear history").** Ruleset `main: no force push, no deletion`
+(id 29017541, active, targets the default branch) blocks force pushes (`non_fast_forward`) and deleting `main`. No
+linear-history rule (the engine `git subtree pull --squash` makes a merge commit) and no required status check
+(`engine-ci` is filtered to `engine/**`). The repository admin role has `always` bypass, so the owner's own pushes,
+including force pushes, are not blocked. Change it in Settings → Rules → Rulesets, or with
+`gh api repos/jacobmetrick/cairn/rulesets/29017541` (`-X PUT` to edit, `-X DELETE` to remove).

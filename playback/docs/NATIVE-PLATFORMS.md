@@ -146,6 +146,14 @@ The dylib is not signed with a Developer ID and not notarized. Inferences, none 
 `build.ps1` makes on Windows stores no Unix permissions; unzip tools then use the default file mode (0644), which is
 enough.
 
+## Linux: a game null dereference is fatal
+
+On native Linux, a modded game dies with signal 11 at the first NullReferenceException that comes from a fault
+(a member used on null), because the game's Sentry shutdown leaves SIGSEGV at its default action. On Windows the same
+exception is only logged. Seen with Playback on the co-op host tape `0HMKWXD21573_host_cairn` (the game's own
+`NPingButton` race). Cause, evidence and the test-env workaround (`override.cfg` with an empty Sentry DSN):
+[LINUX-NULL-DEREF-CRASH.md](LINUX-NULL-DEREF-CRASH.md).
+
 ## Not verified
 
 - No run of the game on Linux, under Proton or on macOS: the libraries were loaded and called by test programs (C and

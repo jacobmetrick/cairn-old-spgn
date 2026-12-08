@@ -1681,3 +1681,9 @@ gaps, all fixed (engine 5b8f109b):
   and goes with it (it was made the card's own, and outlived Hex).
 
 ST60VAQ1W5RV f45: 43 of 43 trials, the jump equal, clean to the room's end.
+
+**Sweeps on Playback 0.9.96 (engine 8e745feb, with §8.26), headless.** loader-v0111 with `-Trials`: 11 of 13 rooms
+clean to the room's end, all 8 jumps equal, 206 of 206 trials equal (0.9.91: 8 of 13, 130 of 206). The two not clean,
+Photon Cut's (Q2KTXBGM3L8N f43) and Seeker Strike's (ZY3Z4DM04F41 f17), jump equal and differ later in the room; five
+rooms have no fight decision to jump to. loader-rooms 86 of 89 (was 85; LHDBKP9JATAT f46 is clean since the keywords
+are written after the powers), all 87 jumps equal; loader-more 6 of 6.

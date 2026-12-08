@@ -1,4 +1,4 @@
-# Playback 0.9.92 built for v0111, engine 8e745feb, game v0.111.0 (sweep-v0111t, 2026-12-07), with -Trials: 11/13 clean; trials 206/206 equal (0.9.91: 130/206; docs 8.26). Q2KT f43 and ZY3Z f17 jump equal and differ later; five rooms never jump.
+# Playback 0.9.96 built for v0111, engine 8e745feb, game v0.111.0 (sweep-v0111t, 2026-12-07), with -Trials: 11/13 clean; trials 206/206 equal (0.9.91: 130/206; docs 8.27). Q2KT f43 and ZY3Z f17 jump equal and differ later; five rooms never jump.
 room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
 14_10_2026_1P_floor11	14_10_2026_1	360	364	398	1	jump, clean to room end	clean	137/950		0	4.19	18	18	
 26_10_2026_1P_floor38	26_10_2026_1	1574				no jump, clean	clean	613/838		0				

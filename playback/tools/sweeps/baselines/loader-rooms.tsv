@@ -1,4 +1,4 @@
-# Playback 0.9.92, engine 8e745feb (sweep-hist114, 2026-12-07): 86/89 clean, 87 jumps all checksum-equal, 31 guard writes (LHDBKP9JATAT f46 clean since the loader writes keywords after the powers). 0.9.90: 85/89.
+# Playback 0.9.96, engine 8e745feb (sweep-hist114, 2026-12-07): 86/89 clean, 87 jumps all checksum-equal, 31 guard writes (LHDBKP9JATAT f46 clean since the loader writes keywords after the powers). 0.9.90: 85/89.
 room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
 0VSKKWZQY9D2_floor11	0VSKKWZQY9D2	263	267	269	1	jump, clean to room end	clean	91/701		0	41.60			
 0VSKKWZQY9D2_floor12	0VSKKWZQY9D2	281	285	310	1	jump, clean to room end	clean	113/701		0	12.06			

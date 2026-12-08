@@ -31,7 +31,9 @@ tiers are in `sts2-envs\TESTING.md`.
 
 - Never install into the real game's `mods` folder unless the user asks; tests use the copies in `sts2-envs\builds`.
 - Tapes, saves and run files are the user's data: copy them into `recorder/tapes/` or `playback/tapes/` (git-ignored)
-  for tests, never commit them. Don't print Steam IDs or tokens.
+  for tests, never commit them. Don't print Steam IDs or tokens. After adding tapes there (main checkout), run
+  `bash ci/solomon/sync-inputs.sh tapes` in sts2-envs (Git Bash, SSH agent unlocked) so the solomon CI's tests have them
+  too; otherwise those tests skip there.
 - Each mod is packaged for the Workshop from its own folder (`recorder/build.ps1`, `playback/build.ps1`). Don't
   publish to the Workshop without an explicit request.
 

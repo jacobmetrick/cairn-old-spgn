@@ -3,5 +3,5 @@
 # (tools\fetch-cairn-sim.ps1) are this engine; tools\build-cairn-sim.ps1 builds engine/ itself (tools\engine-id.ps1).
 # Update both lines with every `git subtree pull` (docs\ENGINE-SUBTREE.md).
 repository=https://github.com/jacobmetrick/spire-mentor.git
-commit=0bc71e1a2f588632d3f3d089d9a8d6002e105037
-tree=68fb045dd9ea76de1df3ea57aa48c40e4fd79f86
+commit=9f5a33ac1dbb2462aba8af8b6a7c2f7cae3d5d47
+tree=997f8f10416d8825f0d6ab7a93921302eab58c7d

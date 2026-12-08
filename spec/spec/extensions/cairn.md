@@ -859,13 +859,16 @@ tape alone whether mods changed the run, and refuses the tape when they may have
   (session key 30). Mods that declare `false` (libraries, stats and recording tools, the recorder and replayer
   themselves) do not count. The patch summary's non-UI count is not used: libraries patch gameplay code without
   changing a run by themselves.
-- **Mod records.** Any record of kind 14 (ModState) or 16 (ModChoice): a mod kept state in the run or showed its own
-  screen.
+- **Mod records.** Any record of kind 16 (ModChoice): a mod showed its own screen, and its picks can move the run's
+  RNG. A record of kind 14 (ModState) refuses the tape only when there is no key 30 to say what its mods did. With
+  key 30 and no mod affecting gameplay (in the preamble or a resumed session), the state belongs to mods that declare
+  `affects_gameplay: false`, which never block a replay (`design/mod-declared-data.md` 7.1): a library's own saved
+  properties, for example.
 
 A tape without key 30 (another producer, or Cairn Recorder before 0.4.0) lists its mods by ID only (header key 3),
 which says nothing about what they did; such a tape is not refused on that ground, and a mod that changed the run
 shows as a divergence. `affects_gameplay` is the mod author's claim: a mod that declares `false` and still changes
-the run is caught only by its records or as a divergence.
+the run is caught only by its mod choice records or as a divergence.
 
 **Where.** Cairn's simulator, `cairn-sim` (Spire Mentor fork), applies this in its tape check and in seek by
 simulation, reporting "modded run (N mods affect gameplay: …)"; Cairn Playback then fast-forwards in the game.

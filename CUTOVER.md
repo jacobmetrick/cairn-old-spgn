@@ -280,3 +280,10 @@ nextest for `cairn-sim` and `sts2-content` 4677 passed, `build-cairn-sim.ps1` bu
   at it. It is not kept in sync automatically: new tapes need copying, or a sync step.
 - **B4 merge:** rebase sts2-envs `claude/monorepo-paths` onto `origin/master` first and keep the manifest as it is
   there (B4 does not touch it).
+
+**Fork sync, 2026-12-08 (user: "one combined sync").** Merged the no-Python engine work (`claude/cairn-sim-no-python`:
+`cairn-sim why-not`, `check`, `run-all --spgn`) into main, after the engine-ci fixes and narrowing. Checks on the
+result: fmt and clippy clean, nextest 8930 passed (cairn-sim and its six engine crates), `cairn_sim` builds. Then
+`git subtree split --prefix engine` -> `0bc71e1a` (3 commits on `8e745feb`, tree equal to `HEAD:engine`), pushed to
+the fork's `cairn/modifiers` as a fast-forward (`8e745feb..0bc71e1a`, no force). The lock now pins `0bc71e1a` with its
+tree, so `engine-id.ps1` names the engine by that fork commit again and the fork's CI libraries match it.

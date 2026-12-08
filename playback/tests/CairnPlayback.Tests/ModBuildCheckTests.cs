@@ -107,6 +107,32 @@ public class ModBuildCheckTests
         finally { _headerCopiesOnly = false; }
     }
 
+    /// <summary>
+    /// The simulator's header row counts mod state (kind 14) and mod choices (kind 16) apart, and says whether the tape
+    /// has a build inventory that can say which mods affect gameplay: cairn-sim lets mod state from mods that declare
+    /// <c>affects_gameplay: false</c> through, never a mod's own screen.
+    /// </summary>
+    [Fact]
+    public void TheHeaderRowCountsModStateAndModChoicesApart()
+    {
+        Dictionary<object, object?> State() => new() { [0L] = 14L, [2L] = 1L };
+        var choice = new Dictionary<object, object?> { [0L] = 16L };
+        var tape = Tape("cairn-recorder", new List<object?> { Mod("Lib", "1") },
+            new List<object?> { BuildMap(1, affects: false) }, null, State(), State(), choice);
+        var row = TapeRows.HeaderOf(tape, "t.spgn");
+        Assert.Equal(3, row["mod_records"]);
+        Assert.Equal(2, row["mod_state_records"]);
+        Assert.Equal(1, row["mod_choice_records"]);
+        Assert.Equal(true, row["mod_inventory"]);
+        Assert.Equal(false, ((List<Dictionary<string, object?>>)row["mods"]!)[0]["affects_gameplay"]);
+
+        // A Cairn tape without preamble key 30 lists mods but no builds, so nothing says what they did.
+        var noBuilds = TapeRows.HeaderOf(Tape("cairn-recorder", new List<object?> { Mod("Lib", "1") }, null, null, State()), "t.spgn");
+        Assert.Equal(false, noBuilds["mod_inventory"]);
+        Assert.Equal(1, noBuilds["mod_state_records"]);
+        Assert.Equal(false, TapeRows.HeaderOf(Tape("spirebird-recorder", new List<object?>(), null), "t.spgn")["mod_inventory"]);
+    }
+
     [Fact]
     public void ATapeWithoutKey30HasModsButNoBuilds()
     {

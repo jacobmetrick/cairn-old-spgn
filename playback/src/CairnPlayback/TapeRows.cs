@@ -27,6 +27,7 @@ public static class TapeRows
     {
         var h = t.Header;
         var rp = h.RunParams;
+        var inv = TapeModInventory.From(t);
         return new()
         {
             ["t"] = "tape_header",
@@ -53,9 +54,15 @@ public static class TapeRows
             ["producer"] = h.RecorderName,
             ["producer_version"] = h.RecorderVersion,
             ["mods"] = ModsOf(t),
-            ["later_mods_affecting_gameplay"] = TapeModInventory.From(t)?.SessionChanges
+            ["later_mods_affecting_gameplay"] = inv?.SessionChanges
                 .Select(s => s.Builds.Count(b => b.AffectsGameplay)).DefaultIfEmpty(0).Max() ?? 0,
+            // The total stays for older cairn-sim builds. Split, a simulator can tell a mod's own screen (kind 16,
+            // which can move RNG) from mod state (kind 14). With an E13 build inventory (mod_inventory) that has no
+            // mod affecting gameplay, mod state never blocks a replay (spgn-spec design/mod-declared-data.md 7.1).
             ["mod_records"] = t.Records.Count(r => r.KindValue is ModStateKind or (int)RecordKind.ModChoice),
+            ["mod_state_records"] = t.Records.Count(r => r.KindValue == ModStateKind),
+            ["mod_choice_records"] = t.Records.Count(r => r.KindValue == (int)RecordKind.ModChoice),
+            ["mod_inventory"] = inv?.HasBuilds == true,
             ["first_run"] = IsFirstRun(h),
             // Header key 104, the run's merged locked epochs (core 4.5): in single player the player's own, so a
             // simulator can take the same epochs' cards, relics and potions out of its pools.

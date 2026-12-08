@@ -3,6 +3,10 @@
 # playback/ and spec/ run their own scripts, engine/ runs cargo nextest for the touched crates.
 # Pushes to other branches go straight through. Enable once per clone: git config core.hooksPath .githooks
 # Note: it checks the working tree, so commit everything before pushing.
+# Git runs hooks with GIT_DIR (and sometimes GIT_WORK_TREE, GIT_INDEX_FILE) set. With GIT_DIR set, a check's own
+# `git -C <folder>` takes that folder as the work tree root (spec's check-vectors then sees every vector as untracked).
+# Hooks start in the work tree root, so plain git calls find the repository without them.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 zero=0000000000000000000000000000000000000000
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do

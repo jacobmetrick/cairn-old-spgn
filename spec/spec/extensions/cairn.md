@@ -1140,7 +1140,10 @@ that no Action, `hook_action` or resume accounts for is a cancelled action's, bu
 **What.** Array of text: the run's act model IDs in act order (`RunState.Acts`, e.g. `["ACT.OVERGROWTH", "ACT.HIVE",
 "ACT.GLORY"]`), as the game holds them when recording starts. In header key 5 and preamble key 5 (run params key 10),
 and in each Session record (session key 10), read from the resumed run. Left out when the producer cannot read them.
-Cairn Recorder 0.5.5. **[source]**, **[tests]**; **not yet seen in a played run.**
+Cairn Recorder 0.5.5. **[source]**, **[tests]**; **seen in a played run**: tape F575183ZBYHX (v0.114.0, Cairn Recorder
+0.5.8, 2026-12-07; acts changed by two mods, one save and quit) has the three acts in run params key 10 and the same
+list in its Session record's key 10, and replays clean in Cairn Playback 0.9.96 with the mods' act settings left at
+their defaults.
 
 **Where the data comes from.** The lobby draws the acts once at embark (`ActModel.GetRandomList` with the
 `act_selection` RNG, every player's unlocks merged, and in single player the profile's discovered acts) and passes

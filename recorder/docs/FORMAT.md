@@ -241,7 +241,8 @@ and mods can change the draw with settings from their own config files; a contin
 Before this a replayer had only the run-history file, which exists only for a finished run. **Confirmed** from the
 v0.111.0 and v0.114.0 game code (`ActModel.GetRandomList`, `RunState.CreateForNewRun`, `ActModel.FromSave`). Cost:
 about 15 bytes per act, some 50 bytes each in the preamble, the header and each Session record. Tested (`ActsTests`);
-**not yet checked in a played run.**
+**checked in a played run**: tape F575183ZBYHX (0.5.8, 2026-12-07, one save and quit) has the acts in the header and
+in its Session record, and replays clean without the act-changing mod's settings file.
 
 **Extension (0.5.8):** preamble key 36 = {1 = the platform, Godot's `OS.GetName()` (`"Windows"`, `"Linux"`, ...),
 2 = `main_assembly_hash` from the game's `release_info.json`} (spgn-spec E20); either is left out when it cannot be

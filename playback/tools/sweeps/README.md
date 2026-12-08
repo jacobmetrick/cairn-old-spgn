@@ -35,6 +35,14 @@ to move the numbers, copy the new `rows.tsv` over the baseline (keep the `#` lin
 
 A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -PlaybackArgs --cairn-engine-states`.
 
+### On Linux (the solomon CI)
+
+The solomon CI's full tier (nightly) runs the same six sets as `Test.ps1 full` on the native Linux game, with no
+PowerShell: sts2-envs `ci/solomon/cairnci.py sweep` is the Python counterpart of `Invoke-Sweep.ps1` (same switches,
+inputs, order and baselines) and runs this folder's `summarize.py` from the checkout it tests. To change a sweep's
+switches or sets, change both. Setup, results and the Linux-only differences are in sts2-envs `ci/solomon/README.md`
+(step 6); on 2026-12-08 (Playback 0.9.98) every set equalled its baseline there.
+
 ## Kinds and sets
 
 - **loader** (`--cairn-measure-undo-load-jump=mid -notrials -guard`, stopping at the next room): each room's fight

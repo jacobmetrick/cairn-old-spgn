@@ -253,3 +253,11 @@ ran only `engine`, for `cairn-sim`); Smoke-Check's new functions made `cairn\.cl
 reused the engine build; tape-convert builds against `cairn\playback`. Not run: a full Smoke-Check (game launches,
 about 30 min). Side fix in `Test.ps1`: the engine T0 never found a touched crate (root-relative paths vs `^crates/`).
 Merging both branches is the switch-over: after it, sts2-envs builds and tests from `cairn\`, not the old checkouts.
+
+**Sync, 2026-12-07 evening: Playback 0.9.96 and engine `8e745feb`.** `claude/loader-swipe` was merged in the old repo
+(GitHub main `fe119ea`; the local main checkout was left alone, and the import took GitHub's main as a fast-forward of
+it). Merged "Sync playback/ … fe119ea" (5 commits; the lock conflict resolved to the new pin in this repo's format),
+then `git subtree pull --prefix engine <fork> cairn/modifiers --squash` to `8e745feb` (descends from `8ea2672`;
+`HEAD:engine` equals its tree `05d8df2…`, now the lock's `tree=`). Checks: Playback T0 OK (302–307 passed), spec OK,
+nextest for `cairn-sim` and `sts2-content` 4677 passed, `build-cairn-sim.ps1` builds `cairn_sim.dll` named `8e745feb`.
+`playback/claude/loader-swipe` is gone from the local import (merged); its copy on GitHub here is stale.

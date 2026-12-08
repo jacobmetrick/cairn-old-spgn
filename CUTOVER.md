@@ -287,3 +287,15 @@ result: fmt and clippy clean, nextest 8930 passed (cairn-sim and its six engine 
 `git subtree split --prefix engine` -> `0bc71e1a` (3 commits on `8e745feb`, tree equal to `HEAD:engine`), pushed to
 the fork's `cairn/modifiers` as a fast-forward (`8e745feb..0bc71e1a`, no force). The lock now pins `0bc71e1a` with its
 tree, so `engine-id.ps1` names the engine by that fork commit again and the fork's CI libraries match it.
+
+**B4 and B5 merged: the switch-over, 2026-12-08 (user: "yes, both").**
+- sts2-envs: `claude/monorepo-paths` rebased onto master (`01318b3`), the no-Python commit cherry-picked on top
+  (`0d383b4`; the only conflict was the step-3 comment in `tools\Smoke-Check.ps1`), master fast-forwarded and pushed
+  (`2e2d9d4..0d383b4`, private repo; it also carried another session's `cc7f043`). sts2-envs now builds and tests
+  from `cairn\`, and its simulator steps call mentor-accuracy's `sim-check.ps1` / `tape-run-all.ps1` (no Python).
+- mentor-accuracy (local only, no remote): `claude/monorepo-paths` rebased onto main after the no-Python merge and
+  fast-forwarded (`834c2af`); `.cache\tape-convert` rebuilt from `cairn\playback`.
+- Checked: `sts2env.ps1 sim reg-cairn114` (20 to the end, 15 skipped, as before) and `Test.ps1 fast` finding `cairn\`
+  on its own. Not run: a full `Smoke-Check` / `Test.ps1 full`.
+- Left: B3 (move or finish the sessions still in the old checkouts, freeze them) and B6 (README pointers, archive the
+  three old repositories).

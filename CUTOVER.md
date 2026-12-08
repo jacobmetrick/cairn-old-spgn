@@ -299,3 +299,16 @@ tree, so `engine-id.ps1` names the engine by that fork commit again and the fork
   on its own. Not run: a full `Smoke-Check` / `Test.ps1 full`.
 - Left: B3 (move or finish the sessions still in the old checkouts, freeze them) and B6 (README pointers, archive the
   three old repositories).
+
+**mentor-accuracy split up, 2026-12-08 (the user, through the coordinator session).**
+- Into this repository, with history (21 commits): `tape-convert/` (builds Playback's reader from `../playback`;
+  `tools\check-touched.ps1` builds it when `tape-convert/` or `playback/` changes) and `docs/engine/` (RESEARCH.md,
+  RUST-DRIVER.md, EMBEDDING.md).
+- Into sts2-envs `sim\`, with history: `common.ps1`, `sim-check.ps1`, `tape-run-all.ps1`, `tape-results.json/.md`,
+  `triage.json`, `sweep-results.md`. They build tape-convert and `cairn-sim` from this repository; the tape corpus
+  stays in `mentor-accuracy\work\tapes` (CAIRN_TAPES) until the user moves it.
+- The engine patches in mentor-accuracy are all covered by `engine/`: hand-enchantment and crystal-sphere-clicks are
+  in; save-parts only exposed `cairn-sim`'s `debug_save_parts` to Python; dual-wield-choice is superseded by
+  upstream's own Dual Wield pick (GH #1609, with tests).
+- Checked: the golden test with `CAIRN_TAPES` on the real tapes (69/69, `run_all_matches_golden` included),
+  `sim-check` on reg-cairn114 (same verdicts), `tape-run-all` on a work copy.

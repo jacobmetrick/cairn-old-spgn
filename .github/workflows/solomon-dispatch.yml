@@ -1,0 +1,28 @@
+# Asks the solomon runner (private jacobmetrick/sts2-envs, workflow solomon.yml) to build, test and replay this commit
+# on the native Linux game. Only pushes to main trigger it; pull requests, including forks', never do, and never see
+# the token. SOLOMON_DISPATCH_TOKEN is a fine-grained token for jacobmetrick/sts2-envs only, with Actions read/write
+# and nothing else: it can start that workflow but cannot change any code. Without the secret this job does nothing.
+# solomon refuses any commit that is not on main (sts2-envs ci/solomon/cairnci.py verify).
+name: solomon-dispatch
+
+on:
+  push:
+    branches: [main]
+    paths: ['playback/**', 'recorder/**', 'spec/**', 'engine/**']
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: github.repository == 'jacobmetrick/cairn'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask solomon to test this commit
+        env:
+          GH_TOKEN: ${{ secrets.SOLOMON_DISPATCH_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::No SOLOMON_DISPATCH_TOKEN secret; solomon not asked."; exit 0; fi
+          gh workflow run solomon.yml -R jacobmetrick/sts2-envs --ref master -f sha="$SHA" -f tier=premerge
+          echo "Asked solomon to test $SHA (premerge): https://github.com/jacobmetrick/sts2-envs/actions/workflows/solomon.yml"

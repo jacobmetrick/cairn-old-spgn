@@ -35,6 +35,11 @@ game targets. `playback\tools\build-cairn-sim.ps1` builds the engine library fro
 `git config core.hooksPath .githooks` makes it run before every push to main. The checks compile against copies of the
 game in `sts2-envs\builds` beside this checkout (or `STS2_BUILDS`), never the Steam install.
 
+On GitHub, `engine-ci.yml` and `engine-cairn-sim-native.yml` run the game-free engine checks. Checks that need the game
+run on a self-hosted runner on solomon, attached to the private sts2-envs repository: each push to main that touches a
+mod, the spec or the engine asks it (`solomon-dispatch.yml`) to build, `dotnet test` and replay the premerge tapes on the
+native Linux game, and it runs the full regression nightly. See `ci/solomon/README.md` in sts2-envs.
+
 ## Licences
 
 By folder; [`LICENSE`](LICENSE) at the root lists them. `recorder/` and `playback/` are MIT (added 2026-12-07,

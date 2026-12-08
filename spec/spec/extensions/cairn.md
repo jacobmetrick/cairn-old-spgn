@@ -940,14 +940,14 @@ command and arguments. A replayer:
 - SHOULD show every record to the viewer, run or not.
 
 **Refused commands.** The record keeps no outcome. The game refuses some commands while recording too, and the run
-goes on: a card ID that does not exist (`card THE_HUNT+`: "Card 'THE_HUNT+' not found"), a pile there is none of
-out of combat (`remove_card X` with no pile), or a command that throws (`card SURVIVOR` out of combat threw a
+goes on: a card ID that does not exist (`card THE_HUNT+`: "Card 'THE_HUNT+' not found"), a pile the command does not
+support (`remove_card HEADBUTT discard`: "Unsupported pile."), or a command that throws (`card SURVIVOR` out of combat threw a
 `NullReferenceException` in the game's `CardConsoleCmd.Process`). A replayer SHOULD therefore take a command the game
 refuses, or that throws or whose task fails, as having done the same when it was recorded: note it and go on. The
 game refuses before it acts and a command that throws does the same part of its work both times, so the state
 checksums still catch a command that worked when recorded and not in the replay; the replayer SHOULD name the refused
 command in a divergence that follows it before the next boundary passes. **[source]** Cairn Playback 0.9.98;
-**[tests]**; seen on a played custom run (2026-12-08, L865GRZWSP5A, 546 steps, 201 commands, at least 14 refused).
+**[tests]**; seen on a played custom run (2026-12-08, L865GRZWSP5A, 546 steps, 201 commands: 5 refused, 4 of them refusals and 1 a throw, and the replay went on past all 5 with no state checksum differing).
 
 A record between a room's entry and a later save and quit is undone by the reload like any other input (core 6.5, Session).
 

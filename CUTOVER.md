@@ -319,3 +319,12 @@ main as a fast-forward (cairn-recorder `48af0df`, cairn-playback `c938ae2`, spgn
 "Moved to jacobmetrick/cairn (<folder>/) …", then `gh repo archive` on all three: archived, read-only, URLs and
 history kept. No issues or pull requests existed to move. The local checkouts stay frozen (B3); rename or delete them
 when nothing needs them.
+
+**mentor-accuracy retired, 2026-12-08 (user: "Yes, all three").** The tape corpus moved first to
+`<Development>\cairn-tapes` (`CAIRN_TAPES`; sim-check on reg-cairn114 20 end / 15 skipped, golden test 69/69). The fork
+clone `.cache\spire-mentor` and its 29 worktrees (5 `.cache\spire-mentor-*`, 5 under cairn-playback `.scratch`, the
+rest in mentor-accuracy's own worktrees) were deleted after checking that nothing was uncommitted, every branch was on
+the fork and there were no stashes. mentor-accuracy `a8d644c` adds a README pointer and drops the engine patches and
+`setup-worktree.ps1`; it is local only, so archiving means freezing: `core.hooksPath` points at `.git\frozen-hooks`
+(all 20 worktrees refuse commits; undo in `.git\frozen-hooks\restore.txt`). `work\`, `discussion-draft.md`, the built
+`.cache\tape-convert*` and the uncommitted `tape-results.*` changes from 12-07 were left as they are.

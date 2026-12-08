@@ -328,3 +328,10 @@ the fork and there were no stashes. mentor-accuracy `a8d644c` adds a README poin
 `setup-worktree.ps1`; it is local only, so archiving means freezing: `core.hooksPath` points at `.git\frozen-hooks`
 (all 20 worktrees refuse commits; undo in `.git\frozen-hooks\restore.txt`). `work\`, `discussion-draft.md`, the built
 `.cache\tape-convert*` and the uncommitted `tape-results.*` changes from 12-07 were left as they are.
+
+**main ruleset, 2026-12-08 (user: "Post it without linear history").** Ruleset `main: no force push, no deletion`
+(id 29017541, active, targets the default branch) blocks force pushes (`non_fast_forward`) and deleting `main`. No
+linear-history rule (the engine `git subtree pull --squash` makes a merge commit) and no required status check
+(`engine-ci` is filtered to `engine/**`). The repository admin role has `always` bypass, so the owner's own pushes,
+including force pushes, are not blocked. Change it in Settings → Rules → Rulesets, or with
+`gh api repos/jacobmetrick/cairn/rulesets/29017541` (`-X PUT` to edit, `-X DELETE` to remove).

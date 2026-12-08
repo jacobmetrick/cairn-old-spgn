@@ -60,6 +60,8 @@ internal static class CombatLoader
     [ThreadStatic] private static Creature? PlayerCreature;
     /// <summary>The engine's power uids at the decision the game is at now (<c>liveRow</c>), if given.</summary>
     [ThreadStatic] private static JsonObject? LivePowerUids;
+    /// <summary>The loaded powers with their engine uids, for their appliers once the monsters are loaded.</summary>
+    private static readonly List<(PowerModel Power, int Uid)> PendingAppliers = new();
 
     /// <summary>Upper-case letters and digits only: the engine's and the game's spellings of one name meet here.</summary>
     public static string Norm(string? s) => Regex.Replace((s ?? "").ToUpperInvariant(), "[^A-Z0-9]", "");
@@ -161,10 +163,12 @@ internal static class CombatLoader
 
         PendingFits.Clear();
         PendingEntered.Clear();
+        PendingAppliers.Clear();
         LoadCards(state, load, player, cs, res.Gaps);
         LoadPlayer(state, player, pcs, cs, res.Gaps);
         PlayerCreature = player.Creature;
         LoadMonsters(state, cs, moves, res);
+        SetAppliers(load, res.Gaps);
         CombatLoadRoomState.Write(load, state, player, cs, MonstersByUid, Canonical, res.Gaps);
         LoadImpaled(load, state, pcs, res);
         LoadRngs(load, run, player);
@@ -175,7 +179,13 @@ internal static class CombatLoader
             res.HistoryRows = CombatLoadHistory.Write(load, player, cs, Canonical, MonstersByUid, moves, res.Gaps);
         foreach (var card in PendingEntered) CardEntered(cs, card, res.Gaps);
         PendingEntered.Clear();
-        foreach (var (card, c) in PendingFits) FitCost(card, c, res.Gaps);
+        foreach (var (card, c) in PendingFits)
+        {
+            // After the powers: a keyword a power gives while it lasts (HexPower's Ethereal on Hexed cards) is
+            // already there, and is not made the card's own.
+            SetKeywords(card, c["flags"] as JsonArray, res.Gaps);
+            FitCost(card, c, res.Gaps);
+        }
         PendingFits.Clear();
         try { pcs.RecalculateCardValues(); } catch (Exception ex) { res.Gaps.Add("recalc:" + ex.GetType().Name); }
         res.Ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
@@ -310,6 +320,8 @@ internal static class CombatLoader
                         cardToId[card] = (uint)k2;
                     }
                     else gaps.Add("card-no-number:" + id);
+                    // generated_in_combat 2: a clone (the engine's GENERATED_AS_CLONE, C# IsClone); 1: generated fresh.
+                    if (c["combat_vars"]?["generated_in_combat"] is JsonNode g && I(g) == 2) CloneFloor(card, player, gaps);
                 }
                 int level = c["upgrade_level"] is JsonNode ul ? I(ul) : (B(c["upgraded"]) ? 1 : 0);
                 if (level > card.CurrentUpgradeLevel)
@@ -317,11 +329,17 @@ internal static class CombatLoader
                     while (card.CurrentUpgradeLevel < level) GameBuild.UpgradeSilently(card);
                     card.FinalizeUpgradeInternal();
                 }
-                else if (level < card.CurrentUpgradeLevel) gaps.Add("card-downgrade:" + id);
+                else if (level < card.CurrentUpgradeLevel)
+                {
+                    // Downgraded in the fight (DampenPower: CardCmd.Downgrade -> DowngradeInternal, to level 0).
+                    card.DowngradeInternal();
+                    while (card.CurrentUpgradeLevel < level) GameBuild.UpgradeSilently(card);
+                    if (level > 0) card.FinalizeUpgradeInternal();
+                }
                 SetEnchantment(card, S(c["enchantment"]), I(c["enchantment_amount"]), gaps);
-                SetKeywords(card, c["flags"] as JsonArray, gaps);
                 SetAffliction(card, S(c["affliction"]), I(c["affliction_stacks"]), gaps);
                 SetCostMods(card, c["cost_mods"] as JsonObject, gaps);
+                SetSavedProps(card, load["card_props"]?[sid.ToString()] as JsonObject, gaps);
                 PendingFits.Add((card, c));
                 used.Add(card);
                 list.Add(card);
@@ -342,7 +360,45 @@ internal static class CombatLoader
         if (load["next_card_id"] is JsonNode next) DbNextId?.SetValue(db, (uint)I(next));
     }
 
-    private static readonly FieldInfo? LocalCostMods = typeof(CardEnergyCost).GetField("_localModifiers", Any);
+    /// <summary>
+    /// A card's saved properties as the engine's save writes them (<c>load.card_props</c>, by stable_idx; the
+    /// <c>ints</c> of a <c>SerializableCard.Props</c>: Genetic Algorithm's CurrentBlock and IncreasedBlock, The
+    /// Scythe's damage...), set by name on the combat card and on its deck card, which a play grows alike
+    /// (GeneticAlgorithm.OnPlay buffs its DeckVersion too).
+    /// </summary>
+    private static void SetSavedProps(CardModel card, JsonObject? props, List<string> gaps)
+    {
+        if (props?["ints"] is not JsonArray ints) return;
+        foreach (var target in new[] { card, card.DeckVersion })
+        {
+            if (target == null) continue;
+            foreach (var node in ints)
+            {
+                string? name = S(node?["name"]);
+                if (name == null) continue;
+                var prop = target.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (prop?.SetMethod == null || prop.PropertyType != typeof(int)) { gaps.Add($"card-prop:{card.Id.Entry}.{name}"); continue; }
+                int v = I(node?["value"]);
+                if ((int)prop.GetValue(target)! != v) prop.SetValue(target, v);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A card made in the fight that the loader creates again. The game's copies (CardModel.CreateClone: Anger, Dual
+    /// Wield, Heirloom Hammer, Adaptive Strike, Undeath) keep their source's floor added to deck. The engine marks a
+    /// clone but doesn't say which card it came from, so the floor is taken from the deck's cards with that id when
+    /// they all agree (a gap when they don't). Cards generated fresh keep no floor, as the game's (a generated Punch of
+    /// Joy took the deck's one's floor when every generated card was treated as a copy: 0VSKKWZQY9D2 f46).
+    /// </summary>
+    private static void CloneFloor(CardModel card, Player player, List<string> gaps)
+    {
+        var floors = player.Deck.Cards.Where(d => d.Id == card.Id).Select(d => d.FloorAddedToDeck).Distinct().ToList();
+        if (floors.Count == 1) { if (card.FloorAddedToDeck != floors[0]) card.FloorAddedToDeck = floors[0]; }
+        else if (floors.Count > 1) gaps.Add("card-clone-floor-ambiguous:" + card.Id.Entry);
+    }
+
+    private static readonly FieldInfo? LocalCostMods =typeof(CardEnergyCost).GetField("_localModifiers", Any);
 
     /// <summary>
     /// The card's own cost modifiers (engine <c>cost_mods</c>: [amount, flags], flags 1 absolute, 2 reduce-only,
@@ -713,6 +769,7 @@ internal static class CombatLoader
                 kept.Add(match);
                 if (match.Amount != amount) match.SetAmount(amount, silent: true);
                 CombatLoadPowerData.Write(match, po, uid, gaps);
+                PendingAppliers.Add((match, uid));
                 order.Add(match);
             }
             else if (amount != 0)
@@ -729,6 +786,7 @@ internal static class CombatLoader
                     p.Target = PlayerCreature;
                 p.ApplyInternal(cr, amount, silent: true);
                 CombatLoadPowerData.Write(p, po, uid, gaps);
+                PendingAppliers.Add((p, uid));
                 order.Add(p);
             }
             else gaps.Add("power-zero:" + canon.Id.Entry);
@@ -738,6 +796,24 @@ internal static class CombatLoader
         {
             list.Clear();
             foreach (var p in order) list.Add(p);
+        }
+    }
+
+    /// <summary>
+    /// Each power's applier (<c>load.power_appliers</c>: power uid -> the applier's creature uid, or "player"), which
+    /// the game reads: HexPower ends when its applier dies (<c>HexPower.AfterDeath</c>), and a power the loader made
+    /// had none. Powers the engine gives no applier keep theirs.
+    /// </summary>
+    private static void SetAppliers(JsonObject load, List<string> gaps)
+    {
+        if (load["power_appliers"] is not JsonObject ap) return;
+        foreach (var (p, uid) in PendingAppliers)
+        {
+            if (ap[uid.ToString()] is not JsonNode a) continue;
+            Creature? who = S(a) == "player" ? PlayerCreature
+                : a is JsonValue v && v.TryGetValue<int>(out int cu) && MonstersByUid.TryGetValue(cu, out var m) ? m : null;
+            if (who == null) { gaps.Add("power-applier-unknown:" + p.Id.Entry); continue; }
+            if (!ReferenceEquals(p.Applier, who)) p.Applier = who;
         }
     }
 

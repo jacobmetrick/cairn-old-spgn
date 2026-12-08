@@ -24,6 +24,11 @@ test:
 .\sts2env.ps1 sweep sweep-v0111 -Kind loader -Set loader-v0111   # a v0.111.0 env with Playback built for v0111
 ```
 
+`-Trials` (Invoke-Sweep.ps1 itself: `.\tools\sweeps\Invoke-Sweep.ps1 -Env NAME -Kind loader -Set SET -Trials`) also
+loads the engine state at each of a fight's decisions from its first and compares each with the reference checksum:
+the `trials` and `trials_equal` columns, against `baselines\SET-trials.tsv`. A room with fewer equal trials than its
+baseline row counts as worse. `loader-v0111-trials` is the one baseline with them (The Hunt's and Armaments' rooms).
+
 `-Playback DIR` runs the sweep scripts of another checkout (a worktree). Results go to
 `envs\NAME\results\sweep\SET-TIME\` (`rows.tsv`, `summary.txt`, the check's own files). After a change that is meant
 to move the numbers, copy the new `rows.tsv` over the baseline (keep the `#` line saying where it came from).
@@ -52,10 +57,10 @@ A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -Playb
 
 | Set | Result | Against the last hand-run numbers |
 |---|---|---|
-| loader-rooms | 85/89 clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 31 guard writes | 0.9.72's 77/89 (`guard-fwd`, 84 equal); the combat-loader session's latest by hand, 82/87 (0.9.76). On 0.9.85 the sweep gave 82/89: the 3 Exoskeleton rooms hung because the measurement read the move table only from the work folder (fixed in 0.9.89) |
+| loader-rooms | 85/89 (0.9.96: 86/89) clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 31 guard writes | 0.9.72's 77/89 (`guard-fwd`, 84 equal); the combat-loader session's latest by hand, 82/87 (0.9.76). On 0.9.85 the sweep gave 82/89: the 3 Exoskeleton rooms hung because the measurement read the move table only from the work folder (fixed in 0.9.89) |
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
-| loader-v0111 | 8/13 | `o111-mid`: 8/13 |
+| loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27) | `o111-mid`: 8/13 |
 | back-cases | 9/9 | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon

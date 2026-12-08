@@ -79,6 +79,9 @@ internal static class CombatLoadPowerData
     /// </summary>
     private static readonly HashSet<string> SkipLatchOnly = ["MonologuePower", "SkittishPower"];
 
+    /// <summary>Powers whose AfterApplied does nothing but give cards a keyword, run again after a load.</summary>
+    private static readonly HashSet<string> KeywordOnApply = ["PhantomBladesPower"];
+
     /// <summary>Writes the engine power <paramref name="po"/>'s internal data (power uid <paramref name="uid"/>) into
     /// the game power <paramref name="p"/>.</summary>
     internal static void Write(PowerModel p, JsonObject po, int uid, List<string> gaps)
@@ -92,6 +95,15 @@ internal static class CombatLoadPowerData
             if (cls == "RitualPower") { if (!Set(p, "field:_wasJustAppliedByEnemy", skip ? 1 : 0)) gaps.Add("power-data:RitualPower"); }
             else if (p.SkipNextDurationTick != skip) p.SkipNextDurationTick = skip;
         }
+        // A power whose AfterApplied only gives cards a keyword (PhantomBladesPower: Retain on every Shiv, the exhausted
+        // ones too). The engine keeps no such keyword on its cards, so the game's own hook writes it; the cards are
+        // already loaded.
+        if (KeywordOnApply.Contains(cls))
+        {
+            try { p.AfterApplied(null, null); }
+            catch (Exception ex) { gaps.Add($"power-keywords:{cls}:{ex.GetType().Name}"); }
+        }
+        if (cls == "DampenPower") DampenData(p, gaps);
         if (!Rules.TryGetValue(cls, out var rules)) return;
         int counter = po["counter"] is JsonValue cv && cv.TryGetValue<long>(out long c) ? (int)c : 0;
         int amount = p.Amount;
@@ -125,6 +137,29 @@ internal static class CombatLoadPowerData
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// DampenPower's internal data: the monsters that cast it (MagiKnight's DampenMove adds itself; the loader knows
+    /// the Applier) and each card it downgraded with its old upgrade level, which it gives back when removed. A
+    /// player card that is not upgraded while its deck card is was downgraded by it (the loader downgraded it as the
+    /// engine has it); a card made upgraded in the fight and downgraded is not known.
+    /// </summary>
+    private static void DampenData(PowerModel p, List<string> gaps)
+    {
+        var data = InternalDataField?.GetValue(p);
+        if (data?.GetType().GetField("casters", Any)?.GetValue(data) is HashSet<MegaCrit.Sts2.Core.Entities.Creatures.Creature> casters
+            && data.GetType().GetField("downgradedCardsToOldUpgradeLevels", Any)?.GetValue(data) is Dictionary<CardModel, int> levels
+            && p.Owner?.Player?.PlayerCombatState is { } pcs)
+        {
+            casters.Clear();
+            if (p.Applier is { IsDead: false } applier) casters.Add(applier);
+            else gaps.Add("power-data:DampenPower.casters");
+            levels.Clear();
+            foreach (var card in pcs.AllCards)
+                if (!card.IsUpgraded && card.DeckVersion is { CurrentUpgradeLevel: > 0 } deck) levels[card] = deck.CurrentUpgradeLevel;
+        }
+        else gaps.Add("power-data:DampenPower");
     }
 
     private static FieldInfo? FindField(Type? t, string name)

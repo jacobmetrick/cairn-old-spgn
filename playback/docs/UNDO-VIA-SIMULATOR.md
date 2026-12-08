@@ -1628,3 +1628,62 @@ checksum-equal up to #489 and differed at every decision from #491 on (21 of 31)
 - The three full tapes: 3/3 clean.
 - `check-all-targets`: v0111, v0113, v0114 OK.
 - No unit test covers the hook call, which needs a live combat. The daily tape is the check.
+
+### 8.27 The v0.111.0 trials: Phantom Blades' Retain and a copied card's floor (2026-12-07, Playback 0.9.96)
+
+The two open trial cases of §8.22. (§8.26, the hook for cards the loader makes, was written alongside; both are in.) The loader sweep now has `-Trials` (`tools/sweeps/README.md`): a load at each of the
+fight's decisions, compared with the reference checksum, with its own baseline (`baselines/loader-v0111-trials.tsv`,
+first recorded on 0.9.91 as it stood: 130 of 206 trials equal).
+
+- **The Hunt's room (NMNC7U0MFERB f24), 10 of 18 → 18 of 18.** `PhantomBladesPower.AfterApplied` gives every Shiv the
+  player has the Retain keyword (`AfterCardEnteredCombat` gives it to the new ones), so Shivs in the exhaust pile still
+  have it. The engine keeps no keyword on its cards for it. The loader now runs the power's own `AfterApplied` after the
+  cards are loaded, for powers whose `AfterApplied` only gives cards a keyword (`CombatLoadPowerData.KeywordOnApply`:
+  Phantom Blades; Call of the Void and Master Planner give keywords at other times).
+- **Armaments' room (P8XD0G5B7FMD f31), 21 of 36 → 36 of 36.** Not Armaments: Anger's copy of itself.
+  `CardModel.CreateClone` keeps the source's floor added to deck, and the loader made the copy again without one. The
+  engine marks a clone (`generated_in_combat` 2) but doesn't say which card it came from, so a clone the loader creates
+  again takes the floor of the deck's cards with its id when they all agree (`CombatLoader.CloneFloor`; a gap when
+  they disagree); the game's copies keep their id (Anger, Dual Wield, Heirloom Hammer, Adaptive Strike, Undeath). The
+  engine made Anger's and Outrage's copies as plain generated cards; they are clones now (engine 8e745feb). Taking the
+  floor for every generated card instead gave a generated Punch of Joy its deck namesake's floor (0VSKKWZQY9D2 f46's
+  jump differed).
+
+The sweep with both, on v0.111.0: 153 of 206 trials equal, 0 rooms worse. The 53 left are the two rooms whose start
+differs before any load (LB8XDS1UKDKM f20, ST60VAQ1W5RV f45: 0 of 10 and 0 of 43, as every load there is compared with
+a replay that already differs).
+
+The three v0.111.0 start files that differed before any load (§8.20) were the engine's room save (engine 8b6ab750):
+
+- **LB8XDS1UKDKM f20 and ST60VAQ1W5RV f45:** Pael's Wing's `RewardsSacrificed` and Sea Glass's `CharacterId`
+  were in the engine's list of relic props it doesn't write, though it keeps both (the Pael sacrifice count; the
+  character Orobas stamps on Sea Glass). The save now writes them.
+- **96Q473680MAC f42:** Lord's Parasol's free shop. The engine buys it on the map move row, which still carries the
+  floor being left, so the cards and relics took floor 36. The game buys on entering the shop, after adding the shop
+  to its map history: floor 37. The save's tracking now counts a map move row's changes on the next floor.
+
+Made again with that engine, all three replay clean to the tape's end on v0.111.0, and the sweep's
+`loader-v0111` inputs hold the new ones.
+
+With its start file right, ST60VAQ1W5RV f45 measured the loader for the first time: 17 of 43 trials equal. Three more
+gaps, all fixed (engine 5b8f109b):
+
+- **A card's saved properties.** Genetic Algorithm grows its block when played (`CurrentBlock`, `IncreasedBlock`, on
+  the combat card and its deck card). The engine's save already maps such fields (`save::card_props`: Genetic
+  Algorithm, The Scythe, Show Off, Mad Science, Dowsing, Guilty); the combat rows now carry them (`load.card_props`,
+  by stable_idx) and the loader sets them by name on the card and its deck card.
+- **Dampen.** The Magi Knight's `DampenPower` downgrades every upgraded card and gives the levels back when removed.
+  The loader now downgrades a card the engine has lower (`DowngradeInternal`, was a `card-downgrade` gap), and writes
+  Dampen's internal data: its casters (the Applier) and each downgraded card's old level (its deck card's).
+- **Hex.** `HexPower` gives Hexed cards Ethereal while it lasts and ends when its applier dies. The rows now carry each
+  power's applier (`load.power_appliers`: creature uid or "player"), which the loader sets after the monsters are
+  loaded; and the engine's `ethereal` card flag is written after the powers, so a Hexed card's Ethereal stays Hex's
+  and goes with it (it was made the card's own, and outlived Hex).
+
+ST60VAQ1W5RV f45: 43 of 43 trials, the jump equal, clean to the room's end.
+
+**Sweeps on Playback 0.9.96 (engine 8e745feb, with §8.26), headless.** loader-v0111 with `-Trials`: 11 of 13 rooms
+clean to the room's end, all 8 jumps equal, 206 of 206 trials equal (0.9.91: 8 of 13, 130 of 206). The two not clean,
+Photon Cut's (Q2KTXBGM3L8N f43) and Seeker Strike's (ZY3Z4DM04F41 f17), jump equal and differ later in the room; five
+rooms have no fight decision to jump to. loader-rooms 86 of 89 (was 85; LHDBKP9JATAT f46 is clean since the keywords
+are written after the powers), all 87 jumps equal; loader-more 6 of 6.

@@ -12,3 +12,7 @@ act-boundary-game	0VSKKWZQY9D2	1264:6	-	4. the same without engine states
 autoplay	LHDBKP9JATAT	121:1:auto	--cairn-engine-states	5. Back pressed while the replay runs (floor 4), as during autoplay
 card-choice	LHDBKP9JATAT	152:1	--cairn-engine-states	6. Back while the game waits on a hand choice inside an action (floor 4, the plan's step 43)
 run-start	LHDBKP9JATAT	7:1	--cairn-engine-states	7. Back at one of the first decisions (from the run's start)
+event-choice	0VSKKWZQY9D2	1691:2	-	8. from the map vote over an event option and the card choice it asked (Grave of the Forgotten): one Back, the event's in-memory copy
+offered-open	0VSKKWZQY9D2	1042:2	-	9. Back while the rewards screen an event option offered is open (Brain Leech's card reward): skipped, then the event's copy
+offered-claim	ER0ZY92QYFGU	56:2	-	10. the same at a reward claim (Wuppy's potion)
+start-event	ER0ZY92QYFGU	7:1	-	11. from the first map vote over the starting event and its 10-card choice

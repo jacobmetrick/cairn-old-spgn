@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>CairnPlayback</AssemblyName>
     <RootNamespace>CairnPlayback</RootNamespace>
-    <Version>0.9.96</Version>
+    <Version>0.9.97</Version>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <!-- The game: Steam's default install folder, and the data folder of the game's build for this OS (the native
          Linux build names it data_sts2_linuxbsd_x86_64). Pass -p:Sts2Path=... for another copy of the game, and

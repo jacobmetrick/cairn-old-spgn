@@ -19,7 +19,7 @@ test:
 .\sts2env.ps1 new sweep-loader -Lean -ModsFrom C:\path\to\mods-with-CairnPlayback
 .\sts2env.ps1 sweep sweep-loader -Kind loader          # 89 rooms, ~10 min
 .\sts2env.ps1 sweep sweep-loader -Kind stepback        # 19 rooms, two passes, ~15 min
-.\sts2env.ps1 sweep sweep-loader -Kind back            # 9 cases, one whole tape each
+.\sts2env.ps1 sweep sweep-loader -Kind back            # 13 cases, one whole tape each
 .\sts2env.ps1 sweep sweep-loader -Kind loader -Set loader-more
 .\sts2env.ps1 sweep sweep-v0111 -Kind loader -Set loader-v0111   # a v0.111.0 env with Playback built for v0111
 ```
@@ -50,7 +50,7 @@ A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -Playb
 - **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.
-- **back** (`back-cases.tsv`, on `loader-rooms\full`): each case replays a whole tape, steps back at a record, and plays
+- **back** (`back-cases.tsv`, 13 cases, on `loader-rooms\full`): each case replays a whole tape, steps back at a record, and plays
   on to the tape's end. Pass: clean, with every Back landed.
 
 ## Numbers (2026-12-07, Playback 0.9.90, engine 8ea26722)
@@ -61,7 +61,7 @@ A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -Playb
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
 | loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27) | `o111-mid`: 8/13 |
-| back-cases | 9/9 | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
+| back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon
 Cut and Seeker Strike jump equal and differ later. The Hopper flee (LB8XDS1UKDKM f20) and Charge at ST60VAQ1W5RV f45

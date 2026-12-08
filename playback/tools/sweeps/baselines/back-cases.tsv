@@ -1,4 +1,4 @@
-# Playback 0.9.90 (sweep-back, 2026-12-07): 9/9.
+# Playback 0.9.92 + §8.28 (sweep-rw, 2026-12-07): 13/13. run-start lands at #5 (was #6, now joined to the start event's option).
 case	tape	back	landed	result	steps	detail
 fight-copies	0VSKKWZQY9D2	3	3	clean	701/701	back 3/3 to #295, #293, #291
 fight-game	0VSKKWZQY9D2	3	3	clean	701/701	back 3/3 to #295, #293, #291
@@ -8,4 +8,8 @@ act-boundary	0VSKKWZQY9D2	6	6	clean	701/701	back 6/6 to #1256, #1255, #1251, #12
 act-boundary-game	0VSKKWZQY9D2	6	6	clean	701/701	back 6/6 to #1256, #1255, #1251, #1247, #1246, #1245
 autoplay	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 (the first during autoplay) to #123
 card-choice	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 to #151
-run-start	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 to #6
+run-start	LHDBKP9JATAT	1	1	clean	948/948	back 1/1 to #5
+event-choice	0VSKKWZQY9D2	2	2	clean	701/701	back 2/2 to #1689, #1685
+offered-open	0VSKKWZQY9D2	2	2	clean	701/701	back 2/2 to #1041, #1036
+offered-claim	ER0ZY92QYFGU	2	2	clean	1354/1354	back 2/2 to #55, #51
+start-event	ER0ZY92QYFGU	1	1	clean	1354/1354	back 1/1 to #5

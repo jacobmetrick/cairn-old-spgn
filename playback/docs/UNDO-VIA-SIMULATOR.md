@@ -1642,10 +1642,12 @@ first recorded on 0.9.91 as it stood: 130 of 206 trials equal).
   Phantom Blades; Call of the Void and Master Planner give keywords at other times).
 - **Armaments' room (P8XD0G5B7FMD f31), 21 of 36 → 36 of 36.** Not Armaments: Anger's copy of itself.
   `CardModel.CreateClone` keeps the source's floor added to deck, and the loader made the copy again without one. The
-  engine doesn't say which card a copy came from, so a card made in the fight that the loader creates again takes the
-  floor of the deck's cards with its id when they all agree (`CombatLoader.CloneFloor`; a gap when they disagree). The
-  game's copies keep their id (Anger, Dual Wield, Heirloom Hammer, Adaptive Strike, Undeath). A card generated with a
-  deck card's id that is not a copy would get the floor wrongly.
+  engine marks a clone (`generated_in_combat` 2) but doesn't say which card it came from, so a clone the loader creates
+  again takes the floor of the deck's cards with its id when they all agree (`CombatLoader.CloneFloor`; a gap when
+  they disagree); the game's copies keep their id (Anger, Dual Wield, Heirloom Hammer, Adaptive Strike, Undeath). The
+  engine made Anger's and Outrage's copies as plain generated cards; they are clones now (engine 8e745feb). Taking the
+  floor for every generated card instead gave a generated Punch of Joy its deck namesake's floor (0VSKKWZQY9D2 f46's
+  jump differed).
 
 The sweep with both, on v0.111.0: 153 of 206 trials equal, 0 rooms worse. The 53 left are the two rooms whose start
 differs before any load (LB8XDS1UKDKM f20, ST60VAQ1W5RV f45: 0 of 10 and 0 of 43, as every load there is compared with

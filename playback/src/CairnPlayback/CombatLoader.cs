@@ -320,7 +320,8 @@ internal static class CombatLoader
                         cardToId[card] = (uint)k2;
                     }
                     else gaps.Add("card-no-number:" + id);
-                    if (c["combat_vars"]?["generated_in_combat"] is JsonNode g && I(g) != 0) CloneFloor(card, player, gaps);
+                    // generated_in_combat 2: a clone (the engine's GENERATED_AS_CLONE, C# IsClone); 1: generated fresh.
+                    if (c["combat_vars"]?["generated_in_combat"] is JsonNode g && I(g) == 2) CloneFloor(card, player, gaps);
                 }
                 int level = c["upgrade_level"] is JsonNode ul ? I(ul) : (B(c["upgraded"]) ? 1 : 0);
                 if (level > card.CurrentUpgradeLevel)
@@ -385,10 +386,10 @@ internal static class CombatLoader
 
     /// <summary>
     /// A card made in the fight that the loader creates again. The game's copies (CardModel.CreateClone: Anger, Dual
-    /// Wield, Heirloom Hammer, Adaptive Strike, Undeath) keep their source's floor added to deck, and the engine doesn't
-    /// say which card a copy came from. So the floor is taken from the deck's cards with that id when they all agree
-    /// (none: a generated card with no floor, as the game's). A card generated with the id of a deck card but not
-    /// copied from it gets the floor wrongly.
+    /// Wield, Heirloom Hammer, Adaptive Strike, Undeath) keep their source's floor added to deck. The engine marks a
+    /// clone but doesn't say which card it came from, so the floor is taken from the deck's cards with that id when
+    /// they all agree (a gap when they don't). Cards generated fresh keep no floor, as the game's (a generated Punch of
+    /// Joy took the deck's one's floor when every generated card was treated as a copy: 0VSKKWZQY9D2 f46).
     /// </summary>
     private static void CloneFloor(CardModel card, Player player, List<string> gaps)
     {

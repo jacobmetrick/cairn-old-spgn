@@ -1,15 +1,15 @@
-# Playback 0.9.92 built for v0111, game v0.111.0 (sweep-v0111t, 2026-12-07), with -Trials: 8/13 clean; trials 153/206 equal (0.9.91: 130/206; The Hunt NMNC f24 10/18 -> 18/18, Armaments P8XD f31 21/36 -> 36/36, docs 8.26). LB8X f20 and ST60 f45 differ before the jump (the engine's v0.111 room save), so their trials are 0.
+# Playback 0.9.92 built for v0111, engine 8e745feb, game v0.111.0 (sweep-v0111t, 2026-12-07), with -Trials: 11/13 clean; trials 206/206 equal (0.9.91: 130/206; docs 8.26). Q2KT f43 and ZY3Z f17 jump equal and differ later; five rooms never jump.
 room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
-14_10_2026_1P_floor11	14_10_2026_1	360	364	398	1	jump, clean to room end	clean	137/950		0	6.68	18	18	
+14_10_2026_1P_floor11	14_10_2026_1	360	364	398	1	jump, clean to room end	clean	137/950		0	4.19	18	18	
 26_10_2026_1P_floor38	26_10_2026_1	1574				no jump, clean	clean	613/838		0				
-5BQ4H4HN08VR_floor28	5BQ4H4HN08VR	1777	1781	1813	1	jump, clean to room end	clean	647/1207		0	9.69	22	22	
-96Q473680MAC_floor42	96Q473680MAC	2543				no jump, not clean	1-divergences	785/985	2547	0				record #2547 (step 785) state checksum: after Exiting event room EVENT.RANWID_THE_ELDER the game's state differs from the recording (checksum 3001243753, rec...
-LB8XDS1UKDKM_floor20	LB8XDS1UKDKM	673	677	689	0	diverged before the jump target	9-divergences	311/765	675	4	4.34	10	0	record #675 (step 292) state checksum: after After player turn start the game's state differs from the recording (checksum 3218729077, recorded 2783422256, r...
-NMNC7U0MFERB_floor24	NMNC7U0MFERB	1332	1336	1367	1	jump, clean to room end	clean	552/1181		0	5.41	18	18	
-P8XD0G5B7FMD_floor31	P8XD0G5B7FMD	2038	2042	2104	1	jump, clean to room end	clean	744/1095		0	9.55	36	36	
-Q2KTXBGM3L8N_floor43	Q2KTXBGM3L8N	2176	2180	2231	1	jump equal, diverged later	3-divergences	729/872	2268	8	5.20	28	28	record #2268 (step 724) state checksum: after finished action execution PlayCardAction card: CARD.ROYAL_GAMBLE  index: 20 targetid: the game's state differs ...
+5BQ4H4HN08VR_floor28	5BQ4H4HN08VR	1777	1781	1813	1	jump, clean to room end	clean	647/1207		0	4.46	22	22	
+96Q473680MAC_floor42	96Q473680MAC	2543				no jump, clean	clean	785/985		0				
+LB8XDS1UKDKM_floor20	LB8XDS1UKDKM	673	677	689	1	jump, clean to room end	clean	311/765		0	0.83	10	10	
+NMNC7U0MFERB_floor24	NMNC7U0MFERB	1332	1336	1367	1	jump, clean to room end	clean	552/1181		0	1.40	18	18	
+P8XD0G5B7FMD_floor31	P8XD0G5B7FMD	2038	2042	2104	1	jump, clean to room end	clean	744/1095		0	2.47	36	36	
+Q2KTXBGM3L8N_floor43	Q2KTXBGM3L8N	2176	2180	2231	1	jump equal, diverged later	3-divergences	729/872	2268	8	1.40	28	28	record #2268 (step 724) state checksum: after finished action execution PlayCardAction card: CARD.ROYAL_GAMBLE  index: 20 targetid: the game's state differs ...
 ST60VAQ1W5RV_floor11	ST60VAQ1W5RV	464				no jump, clean	clean	155/1073		0				
-ST60VAQ1W5RV_floor45	ST60VAQ1W5RV	2537	2541	2592	0	diverged before the jump target	3-divergences	997/1073	2539	8	16.06	43	0	record #2539 (step 951) state checksum: after After player turn start the game's state differs from the recording (checksum 3057615245, recorded 3300754188, ...
+ST60VAQ1W5RV_floor45	ST60VAQ1W5RV	2537	2541	2592	1	jump, clean to room end	clean	1002/1073		3	6.19	43	43	
 ST60VAQ1W5RV_floor8	ST60VAQ1W5RV	337				no jump, clean	clean	111/1073		0				
 YFP3NGN47W5D_floor34	YFP3NGN47W5D	1457				no jump, clean	clean	496/838		0				
-ZY3Z4DM04F41_floor17	ZY3Z4DM04F41	650	654	715	1	jump equal, diverged later	2-divergences	241/868	764	1	7.71	31	31	record #764 (step 241) state checksum: after finished action execution PlayCardAction card: CARD.SOVEREIGN_BLADE  index: 19 targetid: 1 the game's state diff...
+ZY3Z4DM04F41_floor17	ZY3Z4DM04F41	650	654	715	1	jump equal, diverged later	2-divergences	241/868	764	1	2.08	31	31	record #764 (step 241) state checksum: after finished action execution PlayCardAction card: CARD.SOVEREIGN_BLADE  index: 19 targetid: 1 the game's state diff...

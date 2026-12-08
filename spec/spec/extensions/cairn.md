@@ -12,7 +12,7 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
 | Producer version | `0.5.8` added E20; `0.5.5` added E19; `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E20 from 0.9.95; E19 from 0.9.85; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`); E1 keys 7 and 8 from 0.9.28 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E20 from 0.9.95; E19 from 0.9.85; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`; refused commands go on from 0.9.98); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -938,6 +938,16 @@ command and arguments. A replayer:
 - MUST NOT run a record with key 6 false or absent: those commands act on the replaying machine (they could unlock its
   profile, upload scores or delete its cloud saves) and do not change the run;
 - SHOULD show every record to the viewer, run or not.
+
+**Refused commands.** The record keeps no outcome. The game refuses some commands while recording too, and the run
+goes on: a card ID that does not exist (`card THE_HUNT+`: "Card 'THE_HUNT+' not found"), a pile there is none of
+out of combat (`remove_card X` with no pile), or a command that throws (`card SURVIVOR` out of combat threw a
+`NullReferenceException` in the game's `CardConsoleCmd.Process`). A replayer SHOULD therefore take a command the game
+refuses, or that throws or whose task fails, as having done the same when it was recorded: note it and go on. The
+game refuses before it acts and a command that throws does the same part of its work both times, so the state
+checksums still catch a command that worked when recorded and not in the replay; the replayer SHOULD name the refused
+command in a divergence that follows it before the next boundary passes. **[source]** Cairn Playback 0.9.98;
+**[tests]**; seen on a played custom run (2026-12-08, L865GRZWSP5A, 546 steps, 201 commands, at least 14 refused).
 
 A record between a room's entry and a later save and quit is undone by the reload like any other input (core 6.5, Session).
 

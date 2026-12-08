@@ -59,36 +59,39 @@ internal static class ConsoleReplay
             idleFrames = RunManager.Instance.ActionExecutor.IsRunning ? 0 : idleFrames + 1;
         }
         c.Log.Line($"#{step.Record.Index} step {step.Number}: console `{record.Line}`");
-        object? result;
+        Exception? thrown = null;
+        object? result = null;
         try { result = method.Invoke(console, new object?[] { player, record.Line }); }
-        catch (Exception ex)
+        catch (Exception ex) { thrown = ex.InnerException ?? ex; }
+        var r = result == null ? null : Traverse.Create(result);
+        Task? task = r?.Field("task").GetValue() as Task;
+        if (task != null && !await c.WaitUntilAsync(() => task.IsCompleted, 30))
         {
-            c.Diverge(step, "console", $"`{record.Line}` threw {(ex.InnerException ?? ex).GetType().Name}: {(ex.InnerException ?? ex).Message}");
+            c.Diverge(step, "console", $"`{record.Line}` did not finish within 30 s");
             return false;
         }
-        if (result == null) return true;
-        var r = Traverse.Create(result);
-        bool success = r.Field("success").GetValue() as bool? ?? true;
-        string message = (r.Field("msg").GetValue() as string ?? "").Trim();
-        if (r.Field("task").GetValue() is Task task)
-        {
-            if (!await c.WaitUntilAsync(() => task.IsCompleted, 30))
-            {
-                c.Diverge(step, "console", $"`{record.Line}` did not finish within 30 s");
-                return false;
-            }
-            if (task.IsFaulted)
-            {
-                c.Diverge(step, "console", $"`{record.Line}` failed: {task.Exception?.GetBaseException().Message}");
-                return false;
-            }
-        }
-        if (!success)
-        {
-            c.Diverge(step, "console", $"`{record.Line}` was refused: {message}");
-            return false;
-        }
+        bool success = r?.Field("success").GetValue() as bool? ?? true;
+        string message = (r?.Field("msg").GetValue() as string ?? "").Trim();
+        if (Refusal(record, thrown, success, message, task) is not { } refusal) return true;
+        // E14 keeps no outcome, and the game refuses commands while recording too (a card ID that does not exist, a
+        // pile there is none of out of combat), after which the recorded run went on. The game refuses before it acts,
+        // so the replay takes a refusal as one the recording had too and goes on. The state checksums check that: if
+        // the command worked when it was recorded, the next checksum differs, and that divergence names this command.
+        c.Log.Line($"Note: #{step.Record.Index} step {step.Number}: {refusal}; taken as refused in the recording too (E14 keeps no outcome), the replay goes on");
+        c.RefusedConsole = $"console `{record.Line}` (#{step.Record.Index}) was refused in the replay and may have worked in the recording";
         return true;
+    }
+
+    /// <summary>
+    /// Why the game did not run a console command, or null when it did: it threw, its task failed, or it returned an
+    /// unsuccessful result (the game's refusal, e.g. "Card 'THE_HUNT+' not found").
+    /// </summary>
+    internal static string? Refusal(ConsoleCommandRecord record, Exception? thrown, bool success, string message, Task? task)
+    {
+        if (thrown != null) return $"console `{record.Line}` threw {thrown.GetType().Name}: {thrown.Message}";
+        if (task is { IsFaulted: true }) return $"console `{record.Line}` failed: {task.Exception?.GetBaseException().Message}";
+        if (!success) return $"console `{record.Line}` was refused: {message}";
+        return null;
     }
 
     /// <summary>A log line for a console record the replay does not run, saying why.</summary>

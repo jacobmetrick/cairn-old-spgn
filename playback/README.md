@@ -111,7 +111,9 @@ Both found on v0.111.0 Spirebird tapes (Q2KTXBGM3L8N, WY8S4RELNUH2); see `docs/P
 **Dev console commands (0.9.18, Cairn E14):** Cairn Recorder 0.4.0 writes each console command as a kind-15 record
 before its effects. A command that changes the run (the game's `IsNetworked` commands: gold, card, relic, act, …) is
 run at its place through the game's own console, `DevConsole.ProcessNetCommand(player, line)`, for the recorded
-player; a refused or failing command is a divergence. Other commands (unlock, achievement, cloud, leaderboard, log, …)
+player. A command the game refuses or that throws is noted and the replay goes on (0.9.98): the tape keeps no
+outcome, players mistype card IDs while recording too, and the next state checksum catches a command that worked
+when recorded; a divergence before the next boundary passes names the refused command. Other commands (unlock, achievement, cloud, leaderboard, log, …)
 act on the machine, not the run, and are never run: the log shows them as "not replayed". In co-op the
 `ConsoleCmdGameAction` record replays the command and the console record is only shown. When the tape's header says
 the run used the console, the log opens with a note. A command waits until the game has finished the queued actions

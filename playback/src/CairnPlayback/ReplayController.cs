@@ -1057,7 +1057,7 @@ internal sealed class ReplayController
             case StepRole.Checkpoint:
                 return step.Record switch
                 {
-                    BoundaryRecord b => await CheckBoundaryAsync(step, b),
+                    BoundaryRecord b => await CheckBoundaryAfterConsoleAsync(step, b),
                     AuxRecord { AuxType: AuxRecord.CrystalSphereBoard } board => await UiDriver.CheckCrystalSphereBoardAsync(this, step, board),
                     _ => true,
                 };
@@ -1993,8 +1993,23 @@ internal sealed class ReplayController
 
     // ---------------------------------------------------------------- helpers used by UiDriver
 
+    /// <summary>
+    /// The last console command the game refused in the replay (E14 keeps no outcome, so the replay went on), until a
+    /// boundary passes its checks. A divergence before then names it as the likely cause.
+    /// </summary>
+    internal string? RefusedConsole { get; set; }
+
+    private async Task<bool> CheckBoundaryAfterConsoleAsync(ReplayStep step, BoundaryRecord boundary)
+    {
+        int before = Divergences.Count;
+        bool ok = await CheckBoundaryAsync(step, boundary);
+        if (ok && Divergences.Count == before) RefusedConsole = null;
+        return ok;
+    }
+
     internal void Diverge(ReplayStep step, string where, string what, bool pause = true)
     {
+        if (RefusedConsole != null) what += $" (earlier, {RefusedConsole})";
         var damage = Source.Damage;
         var d = new Divergence(step.Record.Index, step.Number, where, what) { Flag = damage?.DivergenceNote(DamagePosition(step.Record)) };
         Divergences.Add(d);

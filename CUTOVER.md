@@ -245,3 +245,11 @@ choice: Playback `sweep-trials` (superseded; its session was not allowed to push
 `gh repo create jacobmetrick/cairn --public --disable-wiki`; pushed `main` (`c96123b`; the pre-push hook ran every
 T0 and `cairn-sim`'s nextest, all OK, 62 s) and the 6 `playback/claude/*` branches. Default branch `main`. No tags exist.
 No workflow ran on the first push.
+
+**B4 and B5, 2026-12-07: on branches, not merged.** sts2-envs `claude/monorepo-paths` (`ec241e6`) and mentor-accuracy
+`claude/monorepo-paths` (`6b7bca8`), each in a worktree under its `.claude\worktrees\monorepo-paths`. Checked:
+`Test.ps1 fast -Path <monorepo>` runs each folder's T0 (all ok) and finds changes per folder (a file in one engine crate
+ran only `engine`, for `cairn-sim`); Smoke-Check's new functions made `cairn\.claude\worktrees\smoke-playback` and
+reused the engine build; tape-convert builds against `cairn\playback`. Not run: a full Smoke-Check (game launches,
+about 30 min). Side fix in `Test.ps1`: the engine T0 never found a touched crate (root-relative paths vs `^crates/`).
+Merging both branches is the switch-over: after it, sts2-envs builds and tests from `cairn\`, not the old checkouts.

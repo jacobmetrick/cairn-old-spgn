@@ -50,6 +50,47 @@ public class CardRewardPlanTests
     }
 
     [Fact]
+    public void SacrificeCompletesTheRewardWithoutAClaim()
+    {
+        // 04_10_2026_1P floor 19 (v0.111.0, Pael's Wing): choice 34 [4], choice 35 [2], claim SIDESTEP. [4] is
+        // reward 1's Sacrifice (Skip, then Sacrifice), which writes no claim; SIDESTEP comes from reward 2. The replay
+        // opened reward 2 for [4] (it holds the claimed card) and then took SNAKEBITE from reward 1.
+        var alts = new[] { CardRewardAltKind.Close, CardRewardAltKind.Complete };
+        var a = new CardRewardOffer(new[] { "CARD.X", "CARD.Y", "CARD.SNAKEBITE" }, alts);
+        var b = new CardRewardOffer(new[] { "CARD.P", "CARD.Q", "CARD.SIDESTEP" }, alts);
+        var events = new[] { CardRewardEvent.Choice(4), CardRewardEvent.Choice(2), CardRewardEvent.Claim("CARD.SIDESTEP") };
+        Assert.Equal(0, CardRewardPlan.RewardToOpen(new[] { a, b }, events));
+        Assert.Equal(1, CardRewardPlan.RewardToOpen(new[] { a, b }, events[1..]));
+        // A claim written for the Sacrifice is accepted too.
+        var claimed = new[] { CardRewardEvent.Choice(4), CardRewardEvent.Claim(null), CardRewardEvent.Choice(2), CardRewardEvent.Claim("CARD.SIDESTEP") };
+        Assert.Equal(0, CardRewardPlan.RewardToOpen(new[] { a, b }, claimed));
+    }
+
+    [Fact]
+    public void RewardsLeftOpenAtTheExitDecideBetweenSkipAndSacrifice()
+    {
+        // 04_10_2026_1P floor 35 (v0.111.0, Pael's Wing): a four-card reward (Skip [4], Sacrifice [5]) and two
+        // three-card rewards (Skip [3], Sacrifice [4]); choices [4] [3] [4] [3] [5] [4], no card claim and no skipped
+        // claim after the map vote, so all three rewards were sacrificed.
+        var alts = new[] { CardRewardAltKind.Close, CardRewardAltKind.Complete };
+        var four = new CardRewardOffer(new[] { "CARD.A", "CARD.B", "CARD.C", "CARD.D" }, alts);
+        var three = new CardRewardOffer(new[] { "CARD.E", "CARD.F", "CARD.G" }, alts);
+        var other = new CardRewardOffer(new[] { "CARD.H", "CARD.I", "CARD.J" }, alts);
+        var offers = new[] { four, three, other };
+        CardRewardEvent C(int i) => CardRewardEvent.Choice(i);
+        // The replay's third choice ([4]), after Skips of the four-card reward and a three-card one.
+        var rest = new[] { C(4), C(3), C(5), C(4) };
+        // Without the count, [4] as the four-card reward's Skip fits first; the last [4] then sacrifices one
+        // three-card reward and the other stays open (two sacrifices, where the recording had three).
+        Assert.Equal(0, CardRewardPlan.RewardToOpen(offers, rest));
+        // With none left open, this [4] must sacrifice a three-card reward, and the last [4] the other one.
+        Assert.Equal(1, CardRewardPlan.RewardToOpen(offers, rest, leftOpen: 0));
+        Assert.Equal(0, CardRewardPlan.RewardToOpen(offers, new[] { C(4), C(3), C(4), C(3), C(5), C(4) }, leftOpen: 0));
+        // A count no assignment meets falls back on any fit.
+        Assert.Equal(0, CardRewardPlan.RewardToOpen(offers, rest, leftOpen: 3));
+    }
+
+    [Fact]
     public void NoFitGivesNull()
     {
         var a = new CardRewardOffer(new[] { "CARD.X", "CARD.Y", "CARD.Z" }, SkipOnly);

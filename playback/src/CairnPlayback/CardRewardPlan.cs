@@ -37,16 +37,27 @@ public static class CardRewardPlan
     /// The offer to open for <paramref name="events"/>' first event (a choice): the first, in priority order, from
     /// which every event can be explained. Offers that hold the next claimed card come first, then screen order.
     /// Null when no assignment explains them (the caller then falls back on the claimed card).
+    /// <paramref name="leftOpen"/>, when known, is how many card rewards were still incomplete when the player left
+    /// the room: the game writes a skipped claim for each after the map vote, and none for a reward completed by a
+    /// card or a Sacrifice. An assignment that leaves that many incomplete comes first; when none does, any fit is
+    /// taken. 04_10_2026_1P floor 35 (v0.111.0, Pael's Wing): three card rewards, choices [4] [3] [4] [3] [5] [4], no
+    /// card claim and no skipped claim, so all three were sacrificed; without the count the plan sacrificed two.
     /// </summary>
-    public static int? RewardToOpen(IReadOnlyList<CardRewardOffer> offers, IReadOnlyList<CardRewardEvent> events)
+    public static int? RewardToOpen(IReadOnlyList<CardRewardOffer> offers, IReadOnlyList<CardRewardEvent> events, int? leftOpen = null)
     {
         if (events.Count == 0 || events[0].IsClaim || offers.Count == 0) return null;
+        if (leftOpen != null && Plan(offers, events, leftOpen) is { } counted) return counted;
+        return Plan(offers, events, null);
+    }
+
+    private static int? Plan(IReadOnlyList<CardRewardOffer> offers, IReadOnlyList<CardRewardEvent> events, int? leftOpen)
+    {
         string? nextClaim = events.FirstOrDefault(e => e.IsClaim && !e.Skipped)?.Model;
         var order = Enumerable.Range(0, offers.Count)
             .OrderBy(i => nextClaim != null && offers[i].Cards.Contains(nextClaim) ? 0 : 1).ToList();
         foreach (int first in order)
         {
-            var state = new State(offers.Count);
+            var state = new State(offers.Count, leftOpen);
             if (Explains(offers, events, 0, first, state)) return first;
         }
         return null;
@@ -54,10 +65,12 @@ public static class CardRewardPlan
 
     private sealed class State
     {
-        public State(int n) { Done = new bool[n]; Rerolled = new bool[n]; }
-        private State(State s) { Done = (bool[])s.Done.Clone(); Rerolled = (bool[])s.Rerolled.Clone(); Pending = new List<string?>(s.Pending); }
+        public State(int n, int? leftOpen) { Done = new bool[n]; Rerolled = new bool[n]; LeftOpen = leftOpen; }
+        private State(State s) { Done = (bool[])s.Done.Clone(); Rerolled = (bool[])s.Rerolled.Clone(); Pending = new List<string?>(s.Pending); LeftOpen = s.LeftOpen; }
         public bool[] Done { get; }
         public bool[] Rerolled { get; }
+        /// <summary>Card rewards incomplete at the room's exit, when known.</summary>
+        public int? LeftOpen { get; }
         /// <summary>Completed rewards whose claim is still to come: the card taken (null when not known).</summary>
         public List<string?> Pending { get; } = new();
         public State Copy() => new(this);
@@ -66,7 +79,7 @@ public static class CardRewardPlan
     // open: the reward whose screen is up, or -1 when the rewards screen is showing.
     private static bool Explains(IReadOnlyList<CardRewardOffer> offers, IReadOnlyList<CardRewardEvent> events, int pos, int open, State s)
     {
-        if (pos == events.Count) return true;
+        if (pos == events.Count) return s.LeftOpen is not { } left || s.Done.Count(d => !d) == left;
         var e = events[pos];
         if (e.IsClaim)
         {
@@ -108,9 +121,15 @@ public static class CardRewardPlan
             case CardRewardAltKind.Close:
                 return Explains(offers, events, pos + 1, -1, next);
             case CardRewardAltKind.Complete:
+                // Pael's Wing's Sacrifice completes the reward without taking a card, and the tapes have no claim for
+                // it: LB8XDS1UKDKM (v0.111.0) sacrifices with [4] nine times and never writes one, and 04_10_2026_1P
+                // floor 19 sacrifices one of two card rewards ([4]), then takes SIDESTEP from the other. A claim after
+                // it is still accepted, for a recorder that writes one.
                 next.Done[r] = true;
-                next.Pending.Add(null);
-                return Explains(offers, events, pos + 1, -1, next);
+                if (Explains(offers, events, pos + 1, -1, next)) return true;
+                var claimed = next.Copy();
+                claimed.Pending.Add(null);
+                return Explains(offers, events, pos + 1, -1, claimed);
             default:
                 next.Rerolled[r] = true;
                 return Explains(offers, events, pos + 1, r, next);

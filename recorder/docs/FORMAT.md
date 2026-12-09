@@ -624,7 +624,7 @@ the game has no command of that name (a typo, or `help`, which the game answers 
   (`ModManager.IsRunningModded()`), on a dev branch, or with `SettingsSave.FullConsole`. Cairn Recorder is a mod, so
   on a recording machine every command is available whatever the setting.
 
-**Record kind 17, ConsoleResult (extension, 0.5.9; spgn-spec E21):** the game's answer to the command, written right
+**Record kind 17, ConsoleResult (extension, 0.5.9; spgn-spec E14 part B):** the game's answer to the command, written right
 after each kind-15 record's command returns or throws (the same hook, a finalizer). Key 2 = `CmdResult.success`
 (absent when the command threw); key 3 = `CmdResult.msg`, trimmed, at most 200 characters (absent when empty); key 4 =
 the seed the command gave an encounter's RNG; key 5 = the full type name of the exception when it threw. Records of

@@ -80,7 +80,7 @@ public class ConsoleRefusalTests
 }
 
 /// <summary>
-/// The game's answer to each command (Cairn E21, kind 17), read from the spgn-spec vector cairn-console-result: the
+/// The game's answer to each command (Cairn E14 part B, kind 17), read from the spgn-spec vector cairn-console-result: the
 /// seed a seedless `fight` rolled, and refusals recorded rather than inferred.
 /// </summary>
 public class ConsoleResultTests

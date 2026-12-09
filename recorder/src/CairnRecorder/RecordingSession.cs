@@ -1499,7 +1499,7 @@ internal sealed partial class RecordingSession
         Emit(TapeRecords.ConsoleCommand(NextAnchor(), command, args, issuer, gameActionId, networked, debugOnly)));
 
     /// <summary>
-    /// The game's answer to the console command recorded last (E21), when <c>DevConsole.ProcessCommand</c> returned
+    /// The game's answer to the console command recorded last (E14 part B), when <c>DevConsole.ProcessCommand</c> returned
     /// or threw: <paramref name="success"/> is null when it threw.
     /// </summary>
     public void RecordConsoleResult(bool? success, string? message, ulong? encounterSeed, string? threw) =>

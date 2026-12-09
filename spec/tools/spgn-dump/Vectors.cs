@@ -359,7 +359,7 @@ public static class Vectors
 
 
     /// <summary>
-    /// Console command results (E21), single player: after each kind-15 record a kind-17 record with the game's answer.
+    /// Console command results (E14 part B), single player: after each kind-15 record a kind-17 record with the game's answer.
     /// A command that threw, one the game refused, a seedless <c>fight</c> whose seed (above 2^63) is recorded, with
     /// the room exit between the command and its result, and a command run in the fight.
     /// </summary>

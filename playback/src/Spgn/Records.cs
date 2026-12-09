@@ -22,7 +22,7 @@ public enum RecordKind
     ConsoleCommand = 15,
     /// <summary>Cairn extension E13 part E: the result of a screen a mod showed itself.</summary>
     ModChoice = 16,
-    /// <summary>Cairn extension E21: the game's answer to the console command before it.</summary>
+    /// <summary>Cairn extension E14 part B: the game's answer to the console command before it.</summary>
     ConsoleResult = 17,
 }
 

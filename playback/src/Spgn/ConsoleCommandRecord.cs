@@ -36,17 +36,17 @@ public sealed class ConsoleCommandRecord : TapeRecord
     public bool ChangesRun => Networked == true;
 
     /// <summary>
-    /// The game's answer to this command (E21, the kind-17 record after it); null on tapes without one (Cairn before
+    /// The game's answer to this command (E14 part B, the kind-17 record after it); null on tapes without one (Cairn before
     /// 0.5.9, or the recorder could not write it).
     /// </summary>
     public ConsoleResultRecord? Result { get; internal set; }
-    /// <summary>The game's <c>CmdResult.success</c> (E21); null without a result, or when the command threw.</summary>
+    /// <summary>The game's <c>CmdResult.success</c> (E14 part B); null without a result, or when the command threw.</summary>
     public bool? Succeeded => Result?.Success;
-    /// <summary>The seed the command gave an encounter's RNG (E21 key 4): a seedless <c>fight</c>'s roll.</summary>
+    /// <summary>The seed the command gave an encounter's RNG (E14 part B, key 4): a seedless <c>fight</c>'s roll.</summary>
     public ulong? EncounterSeed => Result?.EncounterSeed;
-    /// <summary>The game's message for the command (E21 key 3), trimmed and cut to 200 characters.</summary>
+    /// <summary>The game's message for the command (E14 part B, key 3), trimmed and cut to 200 characters.</summary>
     public string? Message => Result?.Message;
-    /// <summary>The exception the command threw, when it threw (E21 key 5).</summary>
+    /// <summary>The exception the command threw, when it threw (E14 part B, key 5).</summary>
     public string? Threw => Result?.Threw;
     /// <summary>
     /// True when the tape says the game refused the command or it threw; false when it ran; null when the tape has no
@@ -61,7 +61,7 @@ public sealed class ConsoleCommandRecord : TapeRecord
 }
 
 /// <summary>
-/// Cairn extension E21 (kind 17): the game's answer to the console command (kind 15) before it, written when
+/// Cairn extension E14 part B (kind 17): the game's answer to the console command (kind 15) before it, written when
 /// <c>DevConsole.ProcessCommand(Player, string, string[])</c> returns or throws. Records of the command's own effects
 /// can come between the two.
 /// </summary>

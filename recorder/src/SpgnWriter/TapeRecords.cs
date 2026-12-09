@@ -523,11 +523,11 @@ public static class TapeRecords
         return map;
     }
 
-    /// <summary>The longest message kept in a kind-17 record (E21 key 3), in characters.</summary>
+    /// <summary>The longest message kept in a kind-17 record (E14 part B, key 3), in characters.</summary>
     public const int ConsoleMessageLimit = 200;
 
     /// <summary>
-    /// Kind 17, an extension (E21): the game's answer to the console command before it. Key 2 is
+    /// Kind 17, an extension (E14 part B): the game's answer to the console command before it. Key 2 is
     /// <c>CmdResult.success</c> (absent when the command threw), key 3 its message (trimmed, cut to
     /// <see cref="ConsoleMessageLimit"/> characters, absent when empty), key 4 the seed the command gave an encounter's
     /// RNG, key 5 the full type name of the exception it threw.

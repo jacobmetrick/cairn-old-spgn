@@ -61,7 +61,7 @@ internal static class ConsoleReplay
         c.Log.Line($"#{step.Record.Index} step {step.Number}: console `{record.Line}`");
         Exception? thrown = null;
         object? result = null;
-        // E21: a seedless `fight` rolled its encounter's seed from the OS's random source; give it the recorded one.
+        // E14 part B: a seedless `fight` rolled its encounter's seed from the OS's random source; give it the recorded one.
         if (record.EncounterSeed is { } seed && !EncounterSeedReplay.Available)
             c.Log.Line($"Note: #{step.Record.Index} step {step.Number}: this game build cannot be given the recorded encounter seed {seed}; the fight may differ");
         EncounterSeedReplay.Pinned = record.EncounterSeed;
@@ -90,7 +90,7 @@ internal static class ConsoleReplay
     }
 
     /// <summary>
-    /// The replay's outcome of a command against the recorded one. With a recorded result (E21) the two must agree:
+    /// The replay's outcome of a command against the recorded one. With a recorded result (E14 part B) the two must agree:
     /// refused both times goes on, otherwise it is a divergence at the command. Without one (an E14-only tape), the game
     /// refuses commands while recording too (a card ID that does not exist, a pile there is none of out of combat) and
     /// the recorded run went on; the game refuses before it acts, so a refusal is taken as one the recording had too
@@ -132,7 +132,7 @@ internal static class ConsoleReplay
 }
 
 /// <summary>
-/// Cairn E21 key 4: while a replayed console command runs, <c>EncounterModel.DebugRandomizeRng</c> sets the recorded
+/// Cairn E14 part B, key 4: while a replayed console command runs, <c>EncounterModel.DebugRandomizeRng</c> sets the recorded
 /// seed (through <c>DebugSetRng</c>) and returns it, in place of a seed from the operating system's random source. Game
 /// v0.113.0 on; v0.111.0's <c>DebugRandomizeRng</c> returns nothing and has no <c>DebugSetRng</c>, so it is left alone.
 /// </summary>

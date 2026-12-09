@@ -484,7 +484,7 @@ console-command = {
 
 ; cairn: kind 17, only when header key 6 names cairn-recorder (0.5.9 and later). From any other producer, kind 17 is
 ; an unknown-record. The game's answer to the nearest kind-15 record before it, written when the command returns or
-; throws. See spec/extensions/cairn.md E21.
+; throws. See spec/extensions/cairn.md E14 part B.
 console-result = {
   0 => 17, 1 => anchor,
   ? 2 => bool,                  ; CmdResult.success; absent when the command threw

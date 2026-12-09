@@ -60,7 +60,7 @@ internal static class ConsoleCommandPatch
     }
 
     /// <summary>
-    /// E21: the game's answer, once the command has returned (or thrown), into the session that recorded the command.
+    /// E14 part B: the game's answer, once the command has returned (or thrown), into the session that recorded the command.
     /// A command with a task has run up to its first wait; how the task ends is not recorded.
     /// </summary>
     private static Exception? Finalizer(Exception? __exception, CmdResult __result, RecordingSession? __state)
@@ -83,7 +83,7 @@ internal static class ConsoleCommandPatch
 }
 
 /// <summary>
-/// E21 key 4: the seed a console command gives an encounter's RNG. <c>EncounterModel.DebugRandomizeRng</c> rolls one
+/// E14 part B, key 4: the seed a console command gives an encounter's RNG. <c>EncounterModel.DebugRandomizeRng</c> rolls one
 /// from the operating system's random source and returns it (game v0.113.0 on; v0.111.0 returns nothing and the seed
 /// is not recorded); <c>DebugSetRng(ulong)</c> sets a given one. Only seeds set while a command runs are kept.
 /// </summary>
@@ -125,7 +125,7 @@ internal static class EncounterSeedPatch
     private static void Postfix(ulong __result) => Note(__result);
 }
 
-/// <summary>E21 key 4 for <c>fight &lt;id&gt; &lt;seed&gt;</c>: the seed <c>EncounterModel.DebugSetRng(ulong)</c> sets.</summary>
+/// <summary>E14 part B, key 4 for <c>fight &lt;id&gt; &lt;seed&gt;</c>: the seed <c>EncounterModel.DebugSetRng(ulong)</c> sets.</summary>
 [HarmonyPatch]
 internal static class EncounterSetSeedPatch
 {

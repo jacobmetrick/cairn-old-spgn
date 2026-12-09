@@ -97,6 +97,79 @@ public class ConsoleTests
     }
 
     [Fact]
+    public void ResultsPairWithTheCommandBeforeThem()
+    {
+        const ulong seed = 12345678901234567890UL;
+        var journal = Journal(
+            Preamble(),
+            TapeRecords.Boundary(1, BoundaryType.RunStart, Rng, Players, 0, 0, ""),
+            TapeRecords.ConsoleCommand(2, "card", new[] { "THE_HUNT+" }, Me, null, networked: true, debugOnly: true),
+            TapeRecords.ConsoleResult(3, false, "  Card 'THE_HUNT+' not found\n", null, null),
+            TapeRecords.ConsoleCommand(4, "fight", new[] { "SLIMES_WEAK" }, Me, null, networked: true, debugOnly: true),
+            // The command's own effects come before its result.
+            TapeRecords.Boundary(5, BoundaryType.RoomExit, Rng, Players, 1, 1, "EventRoom"),
+            TapeRecords.ConsoleResult(6, true, $"Jumped to encounter: 'SLIMES_WEAK' (rng seed {seed})", seed, null),
+            TapeRecords.ConsoleCommand(7, "card", new[] { "SURVIVOR" }, Me, null, networked: true, debugOnly: true),
+            TapeRecords.ConsoleResult(8, null, null, null, "System.NullReferenceException"),
+            TapeRecords.ConsoleCommand(9, "help", Array.Empty<string>(), Me, null, networked: null, debugOnly: null),
+            TapeRecords.ConsoleResult(10, true, new string('x', 500), null, null));
+        var (bytes, tape) = Finish(journal);
+
+        Assert.True(SpgnTape.Parse(bytes).CrcValid);
+        var commands = tape.Records.OfType<ConsoleCommandRecord>().ToList();
+        Assert.Equal(4, tape.Records.OfType<ConsoleResultRecord>().Count());
+        Assert.All(commands, c => Assert.NotNull(c.Result));
+
+        Assert.True(commands[0].Refused);
+        Assert.False(commands[0].Succeeded);
+        Assert.Equal("Card 'THE_HUNT+' not found", commands[0].Message);
+        Assert.Null(commands[0].EncounterSeed);
+
+        Assert.False(commands[1].Refused);
+        Assert.Equal(seed, commands[1].EncounterSeed);
+        Assert.Equal(6, commands[1].Result!.Anchor);
+
+        Assert.True(commands[2].Refused);
+        Assert.Null(commands[2].Succeeded);
+        Assert.Equal("System.NullReferenceException", commands[2].Threw);
+
+        Assert.Equal(TapeRecords.ConsoleMessageLimit, commands[3].Message!.Length);
+
+        // A result is information, never an input; the header counts commands, not results.
+        Assert.All(tape.Records.OfType<ConsoleResultRecord>(), r => Assert.Equal(StepRole.Info, ReplayScript.Classify(r)));
+        Assert.Equal(new ConsoleUse(false, true, 4, 3), ConsoleUse.FromHeader(tape.Header));
+    }
+
+    [Fact]
+    public void ACommandWithoutAResultSaysNothingOfItsOutcome()
+    {
+        var journal = Journal(
+            Preamble(),
+            TapeRecords.ConsoleCommand(1, "gold", new[] { "99" }, Me, null, networked: true, debugOnly: true),
+            TapeRecords.ConsoleCommand(2, "fight", new[] { "SLIMES_WEAK" }, Me, null, networked: true, debugOnly: true),
+            TapeRecords.ConsoleResult(3, true, null, 7, null));
+        var (_, tape) = Finish(journal);
+        var commands = tape.Records.OfType<ConsoleCommandRecord>().ToList();
+        Assert.Null(commands[0].Result);
+        Assert.Null(commands[0].Refused);
+        Assert.Equal(7UL, commands[1].EncounterSeed);
+        Assert.Null(commands[1].Message);
+        Assert.False(((ConsoleResultRecord)tape.Records[3]).Raw.Has(3));
+    }
+
+    [Fact]
+    public void AnotherProducersKind17IsUnknown()
+    {
+        var header = new CMap { { 1, "S" }, { 6, new object[] { "example-recorder", "1.0" } } };
+        var tape = SpgnTape.Parse(TapeBuilder.Build(header, new[]
+        {
+            CborEncoder.Encode(TapeRecords.ConsoleResult(1, true, "ok", 5, null)),
+        }));
+        Assert.IsNotType<ConsoleResultRecord>(tape.Records[0]);
+        Assert.Null(tape.Records[0].Kind);
+    }
+
+    [Fact]
     public void AnotherProducersKind15IsUnknown()
     {
         var header = new CMap { { 1, "S" }, { 6, new object[] { "example-recorder", "1.0" } } };

@@ -11,8 +11,8 @@ The key words MUST, SHOULD and MAY are used as in [`../core.md`](../core.md).
 | | |
 |---|---|
 | Producer names (header key 6, preamble key 6) | `cairn-recorder` (current), `spgn-recorder` (former, tapes written before 2026-11-29) |
-| Producer version | `0.5.8` added E20; `0.5.5` added E19; `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
-| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E20 from 0.9.95; E19 from 0.9.85; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`; refused commands go on from 0.9.98); E1 keys 7 and 8 from 0.9.28 |
+| Producer version | `0.5.9` added E21; `0.5.8` added E20; `0.5.5` added E19; `0.5.4` added E18; `0.5.1` added E17 (`0.5.0` wrote it as keys 34 and 35; it was never released); `0.4.6` added E16; `0.4.4` added built-in E13 part C declarations for popular mods; `0.4.3` added E13 part C (ModState key 4) and excluded mods in key 6; `0.4.2` added E1 keys 7 and 8 (mods' messages); `0.4.0` (E14 added); `0.3.0` added E12; `0.2.0` added E9–E11; `0.1.0` wrote E1–E8 |
+| Reader | Cairn Playback (`cairn-playback`, formerly `spgn-replay`): E21 from 0.9.100; E20 from 0.9.95; E19 from 0.9.85; E18 from 0.9.73; E17 from 0.9.47 (0.9.44–0.9.46 read keys 34 and 35) (option "Show attention"); E1–E6 from branch `claude/v0114-codex-v9-826ae1` commit `f6dbae2`; E9 from 0.9.x; E10 from branch `claude/modifier-props`; E14 from 0.9.18 (branch `claude/console-commands`; refused commands go on from 0.9.98); E1 keys 7 and 8 from 0.9.28 |
 | Source checked | Cairn Recorder (`cairn-recorder`), E1–E8 at `915dbc8`; E9–E11 on branch `claude/recorder-0.2.0`: `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `TapeBranch.cs`, `src/CairnRecorder/GameFacts.cs`, `RecordingSession.cs`; E12 on branch `claude/distracted-fermi-fdccff`: `src/SpgnWriter/TapeClock.cs`, `src/Spgn/TapeTiming.cs`, `src/CairnRecorder/RecordingSession.cs`, `Patches.cs`, `FocusWatch.cs`; E14 on branch `claude/console-commands`: `src/CairnRecorder/ConsolePatches.cs`, `GameFacts.cs`, `src/SpgnWriter/TapeRecords.cs`, `TapeBuilder.cs`, `src/Spgn/ConsoleCommandRecord.cs` |
 
 Both names mean the same producer. A reader that knows Cairn MUST accept both.
@@ -55,6 +55,7 @@ name is part of the format. The old name stays recognised for the tapes already 
 | E18 | aux **`action_cancelled`** | Aux | an action the game gave an ID and cancelled before it ran | ignores it; a replayer's action IDs run low after the cancellation |
 | E19 | run params key **10**, session key **10** | header, preamble, Session | the run's act IDs in order | takes the acts from the run-history file or draws them again; a replay can get other acts |
 | E20 | preamble key **36**, header key **122** | preamble, header | the platform the game ran on and its `main_assembly_hash`, which differs between platforms of one release | ignores it; compares game versions by header key 2, as it must anyway |
+| E21 | kind **17** | record | each console command's result: whether the game ran it, its message, the seed it gave an encounter (a seedless `fight`), the exception it threw | skips it (unknown kind): a seedless `fight` in 14 encounters cannot be replayed exactly, and refused commands are inferred |
 
 In every case a reader without the extension still reads the core of the tape correctly. That is the design rule
 Cairn followed: **add, never repurpose** (the one change of meaning, E2's aux key 3, makes the value correct where it
@@ -906,7 +907,7 @@ looks like a clean run. Before E14 nothing on a Cairn tape showed it.
   logs.
 - **RNG.** Read in the command files only: `act` generates its rooms from `Rng.UpFront`, a run stream that replaying
   the command through the game reproduces; `fight` without a seed argument seeds its encounter from
-  `Rng.CreateChaoticSeed()`, which cannot be reproduced. **[inferred]** Commands that add cards, relics, potions or
+  `Rng.CreateChaoticSeed()`, which cannot be reproduced; E21 records it. **[inferred]** Commands that add cards, relics, potions or
   powers may use run RNG through the hooks those items trigger, as the same items do in normal play.
 - **What enables the commands.** Only `cloud`, `getlogs`, `log` and `open` are not `DebugOnly`. The others are
   available when the game runs modded (`ModManager.IsRunningModded()`), on a development branch, or with the setting
@@ -942,7 +943,7 @@ command and arguments. A replayer:
   profile, upload scores or delete its cloud saves) and do not change the run;
 - SHOULD show every record to the viewer, run or not.
 
-**Refused commands.** The record keeps no outcome. The game refuses some commands while recording too, and the run
+**Refused commands.** The record keeps no outcome; E21 (kind 17) adds it, and where a tape has it a replayer follows E21 instead. The game refuses some commands while recording too, and the run
 goes on: a card ID that does not exist (`card THE_HUNT+`: "Card 'THE_HUNT+' not found"), a pile the command does not
 support (`remove_card HEADBUTT discard`: "Unsupported pile."), or a command that throws (`card SURVIVOR` out of combat threw a
 `NullReferenceException` in the game's `CardConsoleCmd.Process`). A replayer SHOULD therefore take a command the game
@@ -1223,6 +1224,93 @@ versions by key 2, as before.
 **Test vector.** `vectors/cairn-linux-build.spgn`: single player, Cairn 0.5.8, v0.114.0, preamble key 36 and header key 122 =
 {1: `"Linux"`, 2: −18123171}. A conforming reader MUST read 5 records with a valid CRC and treat the tape as from game
 v0.114.0, the same version as a Windows tape of v0.114.0.
+
+---
+
+## E21. Console command results: record kind 17
+
+**What.** After each dev console command (E14), what the game answered: whether it ran the command, its message, the
+RNG seed it gave an encounter, and the exception when the command threw. One kind-17 record follows each kind-15
+record. Cairn Recorder 0.5.9. **[source]**, **[tests]**; **not yet seen in a played run.**
+
+**Why.** An E14 record says what was typed, not what the game did. Two things a replayer needs are only in the game's
+answer:
+
+- **The seed of `fight <id>` without a seed.** The command gives the encounter a seed from
+  `Rng.CreateChaoticSeed()`, which reads the operating system's cryptographic random source
+  (`RandomNumberGenerator.GetBytes(8)`, v0.114.0). No game state predicts it, so a replayer cannot work it out from
+  the run, however faithfully it replays. The game shows it only in its answer ("Jumped to encounter: 'X' (rng seed N)").
+  It is the only run-changing command that draws randomness outside the run's own RNG streams (checked in every
+  `DevConsole.ConsoleCommands/*ConsoleCmd.cs` of v0.114.0: `act` uses `Rng.UpFront`; `leaderboard` also uses
+  `Rng.Chaotic` but does not change the run).
+- **Refused commands.** Without the answer a replayer cannot tell a command the game refused (a bad ID, a full hand,
+  a command out of combat) from one that ran. It has to re-derive the game's refusal rules, and E14 tells it to take
+  every refusal in the replay as a refusal in the recording.
+
+### How the seed is used (v0.114.0, from the decompile)
+
+A normal fight seeds its encounter's RNG from the run: `Seed + TotalFloor + GetDeterministicHashCode(Id.Entry)`
+(`EncounterModel.GenerateMonstersWithSlots`). `fight` sets the RNG first (`DebugRandomizeRng`, or `DebugSetRng` with a
+seed argument), so the run's seed is not used. Only 14 of the 91 encounters draw from that RNG when they build their
+monsters (`GenerateMonsters`): BOWLBUGS_NORMAL, BOWLBUGS_WEAK, CORPSE_SLUGS_NORMAL, CORPSE_SLUGS_WEAK,
+DECIMILLIPEDE_ELITE, FLYCONID_NORMAL, PUNCH_OFF_EVENT_ENCOUNTER, RUBY_RAIDERS_NORMAL, SCROLLS_OF_BITING_NORMAL,
+SCROLLS_OF_BITING_WEAK, SLIMES_NORMAL, SLIMES_WEAK, SLITHERING_STRANGLER_NORMAL and TWO_TAILED_RATS_NORMAL (which
+monsters, a starting move, starting HP). In the others the RNG picks only the combat's background. So a seedless
+`fight` on a tape without E21 replays exactly when its encounter is not one of the 14, and any seed does.
+**[decompile]**
+
+### Record kind 17: ConsoleResult
+
+| Key | Type | Meaning |
+|---|---|---|
+| 2 | bool | The command's `CmdResult.success`: false when the game refused it. Absent when the command threw. |
+| 3 | tstr | The command's `CmdResult.msg`, trimmed, at most 200 characters (a longer message is cut). Absent when empty. |
+| 4 | uint | The seed the command gave an encounter's RNG (`EncounterModel.DebugRandomizeRng`'s result or `DebugSetRng`'s argument), the last one when it gave several. Absent when it gave none. In v0.114.0 only `fight` does. |
+| 5 | tstr | The full type name of the exception, when the command threw (key 2 is then absent). |
+
+The record answers the nearest kind-15 record before it. The recorder writes it when the game's
+`DevConsole.ProcessCommand(Player, string, string[])` returns or throws, so records of the command's own effects can
+come between the two (a `fight` leaves the room and enters the fight). A command with a task (`fight`, `room`, `event`,
+`act`, …) has done the part before its first wait; the record says nothing of how the task ends. Its anchor is the
+next anchor, like the command record's. In co-op every peer's tape gets one, after the command record; in a co-op run a
+seedless `fight` rolls its seed on each machine. **[source]**
+
+A tape from a recorder with E14 and E21 has one kind-17 record after each kind-15 record. A kind-15 record with no
+kind-17 record after it (before the next kind-15 record) has no recorded result: the tape is older, or the recorder
+could not write it.
+
+**Replaying.** A replayer that runs a command (E14):
+
+- SHOULD give the encounter the seed in key 4 when there is one, in place of the one the game would roll. Cairn
+  Playback runs the command through the game's console as before and, while it runs, makes `DebugRandomizeRng` set the
+  recorded seed and return it;
+- SHOULD take a refusal in the replay as matching when key 2 is false or key 5 is present, and report a divergence at
+  the command when the game refuses or throws in the replay and key 2 is true, or runs it when key 2 is false;
+- falls back to E14's rule (a refusal in the replay is taken as one in the recording) when there is no kind-17 record.
+
+A simulator SHOULD take a command with key 2 false as having done nothing; with key 5 present the command did the part
+of its work before the throw.
+
+### Size
+
+About 15 bytes plus the message: `gold 99` answers "Gold added: 99"-like messages of 20–60 bytes; a `fight` result
+with its seed is about 70 bytes. A tape without console use pays nothing. **[source]** (counted from the encoding).
+
+### Without it
+
+A reader skips kind 17 as an unknown kind (core 9.1). The tape reads as an E14 tape: a seedless `fight` in one of the
+14 encounters above cannot be replayed exactly, and refusals are inferred.
+
+### Test vector
+
+`vectors/cairn-console-result.spgn`: single player, Cairn 0.5.9. In the floor-1 event room: `card SURVIVOR`, which
+threw (kind 17 {5: "System.NullReferenceException"}); `card THE_HUNT+`, refused ({2: false, 3: "Card 'THE_HUNT+' not
+found"}); `fight SLIMES_WEAK`, followed by the room exit, then its result ({2: true, 3: "Jumped to encounter:
+'SLIMES_WEAK' (rng seed 12345678901234567890)", 4: 12345678901234567890}), then the floor-2 room entry; in the fight,
+`energy 3` ({2: true, 3: "Added '3' energy."}). Header key 132 = {1: false, 2: true, 3: 4, 4: 4}. A conforming reader
+MUST read 14 records with a valid CRC, pair each kind-17 record with the kind-15 record before it, read the `fight`
+seed as 12345678901234567890 (above 2^63: an unsigned integer), and take `card SURVIVOR` and `card THE_HUNT+` as
+refused in the recording and the other two as run.
 
 ---
 

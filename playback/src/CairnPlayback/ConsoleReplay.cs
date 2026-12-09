@@ -61,8 +61,13 @@ internal static class ConsoleReplay
         c.Log.Line($"#{step.Record.Index} step {step.Number}: console `{record.Line}`");
         Exception? thrown = null;
         object? result = null;
+        // E21: a seedless `fight` rolled its encounter's seed from the OS's random source; give it the recorded one.
+        if (record.EncounterSeed is { } seed && !EncounterSeedReplay.Available)
+            c.Log.Line($"Note: #{step.Record.Index} step {step.Number}: this game build cannot be given the recorded encounter seed {seed}; the fight may differ");
+        EncounterSeedReplay.Pinned = record.EncounterSeed;
         try { result = method.Invoke(console, new object?[] { player, record.Line }); }
         catch (Exception ex) { thrown = ex.InnerException ?? ex; }
+        finally { EncounterSeedReplay.Pinned = null; }
         var r = result == null ? null : Traverse.Create(result);
         Task? task = r?.Field("task").GetValue() as Task;
         if (task != null && !await c.WaitUntilAsync(() => task.IsCompleted, 30))
@@ -72,14 +77,39 @@ internal static class ConsoleReplay
         }
         bool success = r?.Field("success").GetValue() as bool? ?? true;
         string message = (r?.Field("msg").GetValue() as string ?? "").Trim();
-        if (Refusal(record, thrown, success, message, task) is not { } refusal) return true;
-        // E14 keeps no outcome, and the game refuses commands while recording too (a card ID that does not exist, a
-        // pile there is none of out of combat), after which the recorded run went on. The game refuses before it acts,
-        // so the replay takes a refusal as one the recording had too and goes on. The state checksums check that: if
-        // the command worked when it was recorded, the next checksum differs, and that divergence names this command.
-        c.Log.Line($"Note: #{step.Record.Index} step {step.Number}: {refusal}; taken as refused in the recording too (E14 keeps no outcome), the replay goes on");
-        c.RefusedConsole = $"console `{record.Line}` (#{step.Record.Index}) was refused in the replay and may have worked in the recording";
+        var outcome = Judge(record, Refusal(record, thrown, success, message, task));
+        if (outcome.Divergence != null)
+        {
+            c.Diverge(step, "console", outcome.Divergence);
+            return false;
+        }
+        if (outcome.Note != null) c.Log.Line($"Note: #{step.Record.Index} step {step.Number}: {outcome.Note}");
+        if (outcome.Inferred)
+            c.RefusedConsole = $"console `{record.Line}` (#{step.Record.Index}) was refused in the replay and may have worked in the recording";
         return true;
+    }
+
+    /// <summary>
+    /// The replay's outcome of a command against the recorded one. With a recorded result (E21) the two must agree:
+    /// refused both times goes on, otherwise it is a divergence at the command. Without one (an E14-only tape), the game
+    /// refuses commands while recording too (a card ID that does not exist, a pile there is none of out of combat) and
+    /// the recorded run went on; the game refuses before it acts, so a refusal is taken as one the recording had too
+    /// (<see cref="Inferred"/>), and the state checksums check it: if the command worked when it was recorded, the next
+    /// checksum differs, and that divergence names this command.
+    /// </summary>
+    /// <param name="refusal">Why the replay's game did not run the command (<see cref="Refusal"/>), or null.</param>
+    internal static (string? Divergence, string? Note, bool Inferred) Judge(ConsoleCommandRecord record, string? refusal)
+    {
+        string recorded = record.Threw != null ? $"threw {record.Threw}"
+            : record.Message is { Length: > 0 } m ? $"\"{m}\"" : "no message";
+        return (refusal, record.Refused) switch
+        {
+            (null, true) => ($"console `{record.Line}` ran in the replay, but the game did not run it when it was recorded ({recorded})", null, false),
+            (null, _) => (null, null, false),
+            (_, true) => (null, $"{refusal}; refused when it was recorded too ({recorded}), the replay goes on", false),
+            (_, false) => ($"{refusal}; it ran when it was recorded ({recorded})", null, false),
+            (_, null) => (null, $"{refusal}; taken as refused in the recording too (the tape keeps no result), the replay goes on", true),
+        };
     }
 
     /// <summary>
@@ -99,4 +129,41 @@ internal static class ConsoleReplay
         !record.Known ? $"console `{record.Line}` (no such command, did nothing)"
         : record.GameActionId != null ? $"console `{record.Line}` (run by its co-op action)"
         : $"console `{record.Line}` (not replayed: it does not change the run)";
+}
+
+/// <summary>
+/// Cairn E21 key 4: while a replayed console command runs, <c>EncounterModel.DebugRandomizeRng</c> sets the recorded
+/// seed (through <c>DebugSetRng</c>) and returns it, in place of a seed from the operating system's random source. Game
+/// v0.113.0 on; v0.111.0's <c>DebugRandomizeRng</c> returns nothing and has no <c>DebugSetRng</c>, so it is left alone.
+/// </summary>
+[HarmonyPatch]
+internal static class EncounterSeedReplay
+{
+    /// <summary>The seed to give the next randomized encounter, set only while a replayed command runs.</summary>
+    [ThreadStatic] internal static ulong? Pinned;
+
+    private static readonly Type? EncounterType = AccessTools.TypeByName("MegaCrit.Sts2.Core.Models.EncounterModel");
+
+    private static readonly MethodInfo? SetRng = EncounterType == null ? null
+        : AccessTools.DeclaredMethod(EncounterType, "DebugSetRng", new[] { typeof(ulong) });
+
+    private static MethodInfo? Target() => EncounterType == null || SetRng == null ? null
+        : AccessTools.DeclaredMethod(EncounterType, "DebugRandomizeRng", Type.EmptyTypes) is { ReturnType: var r } m
+          && r == typeof(ulong) ? m : null;
+
+    /// <summary>True when this game build can be given a recorded encounter seed.</summary>
+    internal static bool Available => Target() != null;
+
+    private static bool Prepare() => Target() != null;
+
+    private static MethodBase TargetMethod() => Target()!;
+
+    private static bool Prefix(object __instance, ref ulong __result)
+    {
+        if (Pinned is not { } seed) return true;
+        Pinned = null;
+        SetRng!.Invoke(__instance, new object[] { seed });
+        __result = seed;
+        return false;
+    }
 }

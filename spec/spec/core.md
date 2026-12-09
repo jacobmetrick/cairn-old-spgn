@@ -292,8 +292,8 @@ An anchor is a counter the producer increments for each record it writes, starti
 | 12 | PlayResolved | 6.12 | when a card is auto-played |
 | 13 and up | not defined by the core | | |
 
-Kinds 13 to 16 are used by Cairn Recorder ([`extensions/cairn.md`](extensions/cairn.md)): 13 NetMessage (E1),
-14 ModState and 16 ModChoice (E13), 15 ConsoleCommand (E14). They are meaningful only on tapes whose producer is Cairn
+Kinds 13 to 17 are used by Cairn Recorder ([`extensions/cairn.md`](extensions/cairn.md)): 13 NetMessage (E1),
+14 ModState and 16 ModChoice (E13), 15 ConsoleCommand (E14), 17 ConsoleResult (E21). They are meaningful only on tapes whose producer is Cairn
 (section 9.3).
 
 Order: the preamble MUST be the first record. Spirebird writes the net-ID table second and the run-start boundary

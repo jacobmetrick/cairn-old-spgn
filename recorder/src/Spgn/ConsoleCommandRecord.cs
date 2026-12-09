@@ -35,10 +35,74 @@ public sealed class ConsoleCommandRecord : TapeRecord
     /// <summary>True for a command that changes the run: a known, networked command.</summary>
     public bool ChangesRun => Networked == true;
 
+    /// <summary>
+    /// The game's answer to this command (E21, the kind-17 record after it); null on tapes without one (Cairn before
+    /// 0.5.9, or the recorder could not write it).
+    /// </summary>
+    public ConsoleResultRecord? Result { get; internal set; }
+    /// <summary>The game's <c>CmdResult.success</c> (E21); null without a result, or when the command threw.</summary>
+    public bool? Succeeded => Result?.Success;
+    /// <summary>The seed the command gave an encounter's RNG (E21 key 4): a seedless <c>fight</c>'s roll.</summary>
+    public ulong? EncounterSeed => Result?.EncounterSeed;
+    /// <summary>The game's message for the command (E21 key 3), trimmed and cut to 200 characters.</summary>
+    public string? Message => Result?.Message;
+    /// <summary>The exception the command threw, when it threw (E21 key 5).</summary>
+    public string? Threw => Result?.Threw;
+    /// <summary>
+    /// True when the tape says the game refused the command or it threw; false when it ran; null when the tape has no
+    /// result (E14 only).
+    /// </summary>
+    public bool? Refused => Result == null ? null : Result.Success != true;
+
     /// <summary>The line to hand back to the game's console: the name and arguments joined by spaces.</summary>
     public string Line => Args.Count == 0 ? Command : Command + " " + string.Join(" ", Args);
 
     public override string Describe() => $"Console `{Line}`" + (Known ? "" : " (no such command)");
+}
+
+/// <summary>
+/// Cairn extension E21 (kind 17): the game's answer to the console command (kind 15) before it, written when
+/// <c>DevConsole.ProcessCommand(Player, string, string[])</c> returns or throws. Records of the command's own effects
+/// can come between the two.
+/// </summary>
+public sealed class ConsoleResultRecord : TapeRecord
+{
+    internal ConsoleResultRecord(int index, int offset, CborMap raw) : base(index, offset, raw)
+    {
+        Success = raw.Bool(2);
+        Message = raw.String(3);
+        EncounterSeed = raw.Long(4) is { } seed ? unchecked((ulong)seed) : null;
+        Threw = raw.String(5);
+    }
+
+    /// <summary>The game's <c>CmdResult.success</c>; null when the command threw.</summary>
+    public bool? Success { get; }
+    /// <summary>The game's <c>CmdResult.msg</c>, trimmed, at most 200 characters; null when empty.</summary>
+    public string? Message { get; }
+    /// <summary>The seed the command gave an encounter's RNG (a seedless <c>fight</c>); null when it gave none.</summary>
+    public ulong? EncounterSeed { get; }
+    /// <summary>The full type name of the exception the command threw; null when it did not throw.</summary>
+    public string? Threw { get; }
+
+    /// <summary>
+    /// Gives each console command its result: the first kind-17 record after it, before the next kind-15 record.
+    /// </summary>
+    public static void Link(IEnumerable<TapeRecord> records)
+    {
+        ConsoleCommandRecord? open = null;
+        foreach (var record in records)
+        {
+            switch (record)
+            {
+                case ConsoleCommandRecord command: open = command; break;
+                case ConsoleResultRecord result when open != null: open.Result = result; open = null; break;
+            }
+        }
+    }
+
+    public override string Describe() =>
+        Threw != null ? $"Console result: threw {Threw}"
+        : $"Console result: {(Success == true ? "ran" : "refused")}" + (Message is { Length: > 0 } m ? $" ({m})" : "");
 }
 
 /// <summary>

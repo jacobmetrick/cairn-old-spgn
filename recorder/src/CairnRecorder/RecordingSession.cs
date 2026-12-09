@@ -1499,6 +1499,13 @@ internal sealed partial class RecordingSession
         Emit(TapeRecords.ConsoleCommand(NextAnchor(), command, args, issuer, gameActionId, networked, debugOnly)));
 
     /// <summary>
+    /// The game's answer to the console command recorded last (E21), when <c>DevConsole.ProcessCommand</c> returned
+    /// or threw: <paramref name="success"/> is null when it threw.
+    /// </summary>
+    public void RecordConsoleResult(bool? success, string? message, ulong? encounterSeed, string? threw) =>
+        Guarded("console result", () => Emit(TapeRecords.ConsoleResult(NextAnchor(), success, message, encounterSeed, threw)));
+
+    /// <summary>
     /// A card the game plays by itself from a blocking choice (auto-play). It is written as the play-card action the
     /// player would have sent, followed by a PlayResolved record once the play finishes.
     /// </summary>

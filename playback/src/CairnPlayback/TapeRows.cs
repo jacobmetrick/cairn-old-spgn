@@ -179,7 +179,7 @@ public static class TapeRows
                     row["type"] = m.TypeName; row["sender"] = Owner(m.Sender);
                     break;
                 default:
-                    row["fields"] = Plain(r, 0, skip: new() { "Raw", "Index", "Offset", "KindValue", "Kind", "Anchor", "Owner", "Sender", "PlayerUnlocks", "Table", "Text" });
+                    row["fields"] = Plain(r, 0, skip: new() { "Raw", "Index", "Offset", "KindValue", "Kind", "Anchor", "Owner", "Sender", "PlayerUnlocks", "Table", "Text", "Result" });
                     if (r.GetType().GetProperty("Owner")?.GetValue(r) is ulong o) row["owner"] = Owner(o);
                     break;
             }

@@ -116,6 +116,7 @@ public sealed class SpgnTape
             records.Add(TapeRecord.Create(i, offset, new CborMap(map), header.Producer));
         }
 
+        ConsoleResultRecord.Link(records);
         return new SpgnTape(header, records, crcValid, major, minor);
     }
 }

@@ -22,6 +22,8 @@ public enum RecordKind
     ConsoleCommand = 15,
     /// <summary>Cairn extension E13 part E: the result of a screen a mod showed itself.</summary>
     ModChoice = 16,
+    /// <summary>Cairn extension E21: the game's answer to the console command before it.</summary>
+    ConsoleResult = 17,
 }
 
 /// <summary>One body record. Subclasses expose typed fields for the known kinds.</summary>
@@ -59,7 +61,7 @@ public class TapeRecord
     /// <summary>The kind, or null for a kind this reader does not know from the tape's producer (kind 13 is ours only).</summary>
     public RecordKind? Kind =>
         !Enum.IsDefined(typeof(RecordKind), KindValue) ? null
-        : KindValue is (int)RecordKind.NetMessage or (int)RecordKind.ConsoleCommand or (int)RecordKind.ModChoice && Producer != TapeProducer.Ours ? null
+        : KindValue is (int)RecordKind.NetMessage or (int)RecordKind.ConsoleCommand or (int)RecordKind.ModChoice or (int)RecordKind.ConsoleResult && Producer != TapeProducer.Ours ? null
         : (RecordKind)KindValue;
 
     /// <summary>
@@ -103,6 +105,7 @@ public class TapeRecord
         RecordKind.NetMessage when producer == TapeProducer.Ours => new NetMessageRecord(index, offset, raw),
         RecordKind.ConsoleCommand when producer == TapeProducer.Ours => new ConsoleCommandRecord(index, offset, raw),
         RecordKind.ModChoice when producer == TapeProducer.Ours => new ModChoiceRecord(index, offset, raw),
+        RecordKind.ConsoleResult when producer == TapeProducer.Ours => new ConsoleResultRecord(index, offset, raw),
         _ => new TapeRecord(index, offset, raw),
     };
 }

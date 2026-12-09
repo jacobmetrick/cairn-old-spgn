@@ -95,7 +95,7 @@ spgn-body = [* record]
 
 record = preamble / action / choice / boundary / session / aux / fault / checksum
        / reward-claim / shop-buy / rest-option / net-id-table / play-resolved
-       / net-message / mod-state / console-command / mod-choice / unknown-record
+       / net-message / mod-state / console-command / mod-choice / console-result / unknown-record
 
 anchor = uint
 net-id = uint .size 8           ; player net ID (1 in single player)
@@ -479,6 +479,19 @@ console-command = {
   ? 7 ^ => bool,                  ; the command's DebugOnly
   record-timing,                ; cairn (E12)
   record-side,                  ; cairn (E17)
+  * int => any
+}
+
+; cairn: kind 17, only when header key 6 names cairn-recorder (0.5.9 and later). From any other producer, kind 17 is
+; an unknown-record. The game's answer to the nearest kind-15 record before it, written when the command returns or
+; throws. See spec/extensions/cairn.md E21.
+console-result = {
+  0 => 17, 1 => anchor,
+  ? 2 => bool,                  ; CmdResult.success; absent when the command threw
+  ? 3 => tstr,                  ; CmdResult.msg, trimmed, at most 200 characters
+  ? 4 => uint,                  ; the seed the command gave an encounter's RNG (a seedless `fight`)
+  ? 5 => tstr,                  ; the exception's full type name, when the command threw
+  record-timing,                ; cairn (E12)
   * int => any
 }
 

@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>CairnRecorder</AssemblyName>
     <RootNamespace>CairnRecorder</RootNamespace>
-    <Version>0.5.8</Version>
+    <Version>0.5.9</Version>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <!-- The game: Steam's default install folder, and the data folder of the game's build for this OS (the native
          Linux build names it data_sts2_linuxbsd_x86_64). Pass -p:Sts2Path=... for another copy of the game, and

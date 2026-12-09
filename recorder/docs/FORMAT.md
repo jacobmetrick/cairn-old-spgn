@@ -619,10 +619,19 @@ the game has no command of that name (a typo, or `help`, which the game answers 
   card, damage, die, draw, enchant, energy, event, fight, godmode, gold, heal, kill, potion, power, relic,
   remove_card, room, stars, travel, upgrade, win). The others touch the profile, settings or UI (unlock, achievement,
   cloud, leaderboard, instant, log, …) and a replayer must not run them. `act` uses `Rng.UpFront` to generate rooms;
-  `fight` without a seed argument uses a chaotic seed, so it cannot be reproduced.
+  `fight` without a seed argument uses a chaotic seed, which only the kind-17 record (below) keeps.
 - **What enables the commands:** `NDevConsole` allows the debug-only commands when the game is modded
   (`ModManager.IsRunningModded()`), on a dev branch, or with `SettingsSave.FullConsole`. Cairn Recorder is a mod, so
   on a recording machine every command is available whatever the setting.
+
+**Record kind 17, ConsoleResult (extension, 0.5.9; spgn-spec E21):** the game's answer to the command, written right
+after each kind-15 record's command returns or throws (the same hook, a finalizer). Key 2 = `CmdResult.success`
+(absent when the command threw); key 3 = `CmdResult.msg`, trimmed, at most 200 characters (absent when empty); key 4 =
+the seed the command gave an encounter's RNG; key 5 = the full type name of the exception when it threw. Records of
+the command's own effects can come between the two (a `fight` leaves the room first). The seed comes from a postfix
+on `EncounterModel.DebugRandomizeRng` (it returns the seed it rolled from v0.113.0 on; v0.111.0 rolls one from the
+clock and returns nothing, so no key 4 there) and a prefix on `DebugSetRng(ulong)` (`fight <id> <seed>`), counted only
+while a command runs. **Not yet seen in a played run.**
 
 **Preamble key 32 / session key 32:** {1 = `SettingsSave.FullConsole`, 2 = the run's own
 `ExtraFields.UsedDebugCommand`}. The game sets that flag whenever a debug-only command runs, and keeps it in the run

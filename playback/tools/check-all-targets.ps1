@@ -63,7 +63,10 @@ $runs = foreach ($version in $all) {
     }
 }
 foreach ($run in $runs) {
-    $result = Receive-Job -Job $run.Job -Wait -AutoRemoveJob
+    $result = Receive-Job -Job $run.Job -Wait
+    # Not -AutoRemoveJob: in Windows PowerShell 5.1 it can fail with "cannot remove the job" while the job is still
+    # shutting down, which aborted a run whose tests had passed. A job that cannot be removed is harmless here.
+    try { Remove-Job -Job $run.Job -Force -ErrorAction Stop } catch { }
     $code = if ($result) { $result.Code } else { 1 }
     $text = if (Test-Path -LiteralPath $run.Log) { Get-Content -LiteralPath $run.Log -Raw } else { '' }
     $summary = [regex]::Matches($text, '(?m)(Passed|Failed)!\s+-\s+Failed:\s+(\d+),\s+Passed:\s+(\d+),\s+Skipped:\s+(\d+)') |

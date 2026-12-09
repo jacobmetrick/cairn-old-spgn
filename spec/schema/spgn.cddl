@@ -7,35 +7,42 @@
 ;
 ; Non-normative: spec/core.md is the source of truth. Where they disagree, the prose wins.
 ; Every map ends with `* int => any` (or `* any => any`) because readers MUST ignore unknown keys
-; (core.md 9.2). Cairn extension keys are marked `; cairn` and are meaningful only when header key 6
+; (core.md 9.2). Every known key is written with a cut, `N ^ =>`: without it (RFC 8610 3.5.4) a key whose
+; value has the wrong type still matches `* int => any`, so an optional key's type would not be checked.
+; Cairn extension keys are marked `; cairn` and are meaningful only when header key 6
 ; names cairn-recorder or spgn-recorder (core.md 9.3).
+;
+; Checked by tools/check-schemas.py (cddl-cat) against the vectors and broken copies of them, and against
+; real tapes.
 
 ; ------------------------------------------------------------------ header
 
 spgn-header = {
-  1 => tstr,                    ; seed
-  2 => tstr,                    ; game version, e.g. "v0.111.0"
-  3 => [* (mod-entry / metadata-entry)],   ; loaded mods, then producer metadata (core.md 4.0.1)
-  4 => uint,                    ; enum version, always 0
-  5 => run-params,
-  6 => recorder,
-  7 => claims,
-  9 => integrity,
-  100 => uint32,                ; model ID hash
-  101 => tstr,                  ; game git commit
-  102 => uint,                  ; anchor model, always 0
-  103 => tstr,                  ; "net:" + game version
-  ? 104 => [+ tstr],            ; locked epochs
-  ? 105 => [+ tstr],            ; unseen encounters
-  ? 106 => true,                ; first-run profile
-  ? 107 => bool,                ; Autoslay
-  ? 120 => player-unlocks,      ; cairn: each player's own unlocks
-  ? 121 => branch-source,       ; cairn: the replayed tape a branched tape starts with
-  ? 132 => console-use,         ; cairn (E14): dev console use over the whole tape
+  1 ^ => tstr,                    ; seed
+  2 ^ => tstr,                    ; game version, e.g. "v0.111.0"
+  3 ^ => [* header-mods-entry],   ; loaded mods, then producer metadata (core.md 4.0.1)
+  4 ^ => uint,                    ; enum version, always 0
+  5 ^ => run-params,
+  6 ^ => recorder,
+  7 ^ => claims,
+  9 ^ => integrity,
+  100 ^ => uint32,                ; model ID hash
+  101 ^ => tstr,                  ; game git commit
+  102 ^ => uint,                  ; anchor model, always 0
+  103 ^ => tstr,                  ; "net:" + game version
+  ? 104 ^ => [+ tstr],            ; locked epochs
+  ? 105 ^ => [+ tstr],            ; unseen encounters
+  ? 106 ^ => true,                ; first-run profile
+  ? 107 ^ => bool,                ; Autoslay
+  ? 120 ^ => player-unlocks,      ; cairn: each player's own unlocks
+  ? 121 ^ => branch-source,       ; cairn: the replayed tape a branched tape starts with
+  ? 132 ^ => console-use,         ; cairn (E14): dev console use over the whole tape
+  ? 122 ^ => game-build,          ; cairn (E20): platform and main assembly hash, as preamble key 36
   * int => any
 }
 
 mod-entry = [id: tstr, version: tstr]
+header-mods-entry = mod-entry / metadata-entry
 ; Header key 3 only, never preamble key 4. Same shape as a mod entry; not a mod.
 metadata-entry = reset-policy-entry
 reset-policy-entry = ["spirebird-reset-policy", tstr .regexp "v1:[^:]+:(allowed|no_resets):(clean|loss)"]
@@ -43,37 +50,37 @@ recorder = [name: producer-name, version: tstr]
 producer-name = "spirebird-recorder" / "cairn-recorder" / "spgn-recorder" / tstr
 
 run-params = {
-  1 => [* tstr],                ; character model IDs, slot order
-  2 => uint,                    ; ascension
-  3 => uint,                    ; GameMode, numbered by the recording build
-  4 => [* tstr],                ; modifier model IDs
-  5 => bool,                    ; daily
-  6 => uint,                    ; player count
-  ? 7 => bool,                  ; cairn: custom-run flag
-  ? 8 => [* (modifier-props / null)],   ; cairn: settings of each modifier in key 4, same order
-  ? 9 => uint,                  ; cairn: run start time, Unix seconds (the game's start_time)
-  ? 10 => [* tstr],             ; cairn (E19): the run's act model IDs, in act order
+  1 ^ => [* tstr],                ; character model IDs, slot order
+  2 ^ => uint,                    ; ascension
+  3 ^ => uint,                    ; GameMode, numbered by the recording build
+  4 ^ => [* tstr],                ; modifier model IDs
+  5 ^ => bool,                    ; daily
+  6 ^ => uint,                    ; player count
+  ? 7 ^ => bool,                  ; cairn: custom-run flag
+  ? 8 ^ => [* (modifier-props / null)],   ; cairn: settings of each modifier in key 4, same order
+  ? 9 ^ => uint,                  ; cairn: run start time, Unix seconds (the game's start_time)
+  ? 10 ^ => [* tstr],             ; cairn (E19): the run's act model IDs, in act order
   * int => any
 }
 
 claims = {
-  1 => result,
-  2 => uint,                    ; floor
-  3 => uint,                    ; score
-  4 => uint,                    ; act index
+  1 ^ => result,
+  2 ^ => uint,                    ; floor
+  3 ^ => uint,                    ; score
+  4 ^ => uint,                    ; act index
   * int => any
 }
 result = 0 / 1 / 2 / 3 / uint   ; victory / defeat / abandoned / cairn: in progress / unknown
 
 integrity = {
-  1 => uint,                    ; sessions
-  2 => uint,                    ; rollbacks
-  3 => uint,                    ; discarded decisions
-  4 => bool,                    ; multiplayer
-  5 => uint,                    ; faults
-  6 => bool,                    ; incomplete
-  7 => bool,                    ; unaudited game version
-  ? 8 => anchor,                ; cairn: resume anchor (result 3 only)
+  1 ^ => uint,                    ; sessions
+  2 ^ => uint,                    ; rollbacks
+  3 ^ => uint,                    ; discarded decisions
+  4 ^ => bool,                    ; multiplayer
+  5 ^ => uint,                    ; faults
+  6 ^ => bool,                    ; incomplete
+  7 ^ => bool,                    ; unaudited game version
+  ? 8 ^ => anchor,                ; cairn: resume anchor (result 3 only)
   * int => any
 }
 
@@ -81,6 +88,9 @@ integrity = {
 
 ; The body is a definite-length array of records. Each record is one CBOR map: key 0 = kind,
 ; key 1 = anchor (the seed in the preamble). Unknown kinds match `unknown-record` and are skipped.
+; To validate a record, pick its rule by key 0: kinds 0-12 always (core.md 5.2), kinds 13-16 only when header key 6
+; names Cairn (core.md 9.3), `unknown-record` otherwise. Validating against `record` alone proves little, because a
+; kind-13 to kind-16 record that breaks its rule still matches `unknown-record`. tools/check-schemas.py does this.
 spgn-body = [* record]
 
 record = preamble / action / choice / boundary / session / aux / fault / checksum
@@ -91,83 +101,87 @@ anchor = uint
 net-id = uint .size 8           ; player net ID (1 in single player)
 uint32 = uint .size 4
 
-unknown-record = { 0 => uint, * any => any }
+unknown-record = { 0 ^ => uint .ge 13, * any => any }   ; kinds 0-12 are never unknown
 
 preamble = {
-  0 => 0,
-  1 => tstr,                    ; seed (not an anchor)
-  2 => tstr,                    ; game version
-  3 => tstr,                    ; git commit
-  4 => [* mod-entry],
-  5 => run-params,
-  6 => recorder,
-  7 => uint32,                  ; model ID hash
-  8 => uint,                    ; start time, Unix seconds
-  9 => bool,                    ; resumed
-  10 => bool,                   ; multiplayer
-  11 => bool,                   ; unaudited version
-  ? 12 => [+ tstr],             ; locked epochs
-  ? 13 => [+ tstr],             ; unseen encounters
-  ? 14 => true,                 ; first-run profile
-  ? 20 => player-unlocks,       ; cairn: each player's own unlocks
-  ? 21 => branch-source,        ; cairn: as header key 121
-  ? 32 => console-state,        ; cairn (E14): console setting and debug flag at the start
+  0 ^ => 0,
+  1 ^ => tstr,                    ; seed (not an anchor)
+  2 ^ => tstr,                    ; game version
+  3 ^ => tstr,                    ; git commit
+  4 ^ => [* mod-entry],
+  5 ^ => run-params,
+  6 ^ => recorder,
+  7 ^ => uint32,                  ; model ID hash
+  8 ^ => uint,                    ; start time, Unix seconds
+  9 ^ => bool,                    ; resumed
+  10 ^ => bool,                   ; multiplayer
+  11 ^ => bool,                   ; unaudited version
+  ? 12 ^ => [+ tstr],             ; locked epochs
+  ? 13 ^ => [+ tstr],             ; unseen encounters
+  ? 14 ^ => true,                 ; first-run profile
+  ? 20 ^ => player-unlocks,       ; cairn: each player's own unlocks
+  ? 21 ^ => branch-source,        ; cairn: as header key 121
+  ? 32 ^ => console-state,        ; cairn (E14): console setting and debug flag at the start
   record-timing,                ; cairn (E12)
-  ? 30 => mod-inventory,        ; cairn E13 part A: each loaded mod's build, preamble key 4 order
-  ? 31 => unattributed-patches, ; cairn E13 part A: Harmony patches no loaded mod owns
+  ? 36 ^ => game-build,           ; cairn (E20): the platform and main assembly hash of the game's build
+  ? 30 ^ => mod-inventory,        ; cairn E13 part A: each loaded mod's build, preamble key 4 order
+  ? 31 ^ => unattributed-patches, ; cairn E13 part A: Harmony patches no loaded mod owns
   * int => any
 }
 
 action = {
-  0 => 1, 1 => anchor,
-  2 => uint,                    ; net action type ID (build-specific)
-  3 => net-id,                  ; owner
-  4 => bstr,                    ; PacketWriter payload of action.ToNetAction()
-  5 => tstr,                    ; net action type name
-  ? 6 => uint32,                ; cairn: GameAction.Id
+  0 ^ => 1, 1 ^ => anchor,
+  2 ^ => uint,                    ; net action type ID (build-specific)
+  3 ^ => net-id,                  ; owner
+  4 ^ => bstr,                    ; PacketWriter payload of action.ToNetAction()
+  5 ^ => tstr,                    ; net action type name
+  ? 6 ^ => uint32,                ; cairn: GameAction.Id
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
 choice = {
-  0 => 2, 1 => anchor,
-  2 => uint32,                  ; choice ID
-  3 => net-id,                  ; owner
-  4 => bstr,                    ; PacketWriter payload of NetPlayerChoiceResult
-  5 => uint,                    ; PlayerChoiceType
-  ? 6 => tstr,                  ; event page key
+  0 ^ => 2, 1 ^ => anchor,
+  2 ^ => uint32,                  ; choice ID
+  3 ^ => net-id,                  ; owner
+  4 ^ => bstr,                    ; PacketWriter payload of NetPlayerChoiceResult
+  5 ^ => uint,                    ; PlayerChoiceType
+  ? 6 ^ => tstr,                  ; event page key
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
 boundary = {
-  0 => 3, 1 => anchor,
-  2 => boundary-type,
-  ? 3 => run-rng,
-  ? 4 => player-rng,
-  5 => uint,                    ; total floor
-  6 => uint,                    ; act index
-  7 => tstr,                    ; room class name ("" at run start)
-  ? 8 => tstr,                  ; data, e.g. encounter ID at combat start
-  ? 9 => state-anchor,          ; local player (Spirebird co-op: players[0], see core.md 7.2)
-  ? 10 => tstr,                 ; event ID
-  ? 11 => [* tstr],             ; rest-site option IDs
-  ? 12 => { * net-id => state-anchor },   ; cairn: every player's state
-  ? 30 => uint32,               ; cairn (E13): mod state digest, room enter only
+  0 ^ => 3, 1 ^ => anchor,
+  2 ^ => boundary-type,
+  ? 3 ^ => run-rng,
+  ? 4 ^ => player-rng,
+  5 ^ => uint,                    ; total floor
+  6 ^ => uint,                    ; act index
+  7 ^ => tstr,                    ; room class name ("" at run start)
+  ? 8 ^ => tstr,                  ; data, e.g. encounter ID at combat start
+  ? 9 ^ => state-anchor,          ; local player (Spirebird co-op: players[0], see core.md 7.2)
+  ? 10 ^ => tstr,                 ; event ID
+  ? 11 ^ => [* tstr],             ; rest-site option IDs
+  ? 12 ^ => { * net-id => state-anchor },   ; cairn: every player's state
+  ? 30 ^ => uint32,               ; cairn (E13): mod state digest, room enter only
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 boundary-type = 0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / uint
   ; run start / room enter / room exit / act enter / combat start / combat end / turn start / run end / unknown
 
 state-anchor = {
-  1 => int,                     ; HP
-  2 => int,                     ; max HP
-  3 => int,                     ; gold
-  4 => uint32,                  ; deck checksum (core.md 8.1)
-  5 => [* tstr],                ; potion model IDs
-  6 => uint,                    ; relic count
-  ? 7 => [* tstr],              ; relic model IDs (run end)
+  1 ^ => int,                     ; HP
+  2 ^ => int,                     ; max HP
+  3 ^ => int,                     ; gold
+  4 ^ => uint32,                  ; deck checksum (core.md 8.1)
+  5 ^ => [* tstr],                ; potion model IDs
+  6 ^ => uint,                    ; relic count
+  ? 7 ^ => [* tstr],              ; relic model IDs (run end)
   * int => any
 }
 
@@ -176,113 +190,120 @@ player-rng = { * net-id => { * uint => uint } }   ; net ID -> PlayerRngType -> c
 
 ; cairn (E9): net ID -> the unlocks that player entered the run with (the game's SerializableUnlockState)
 player-unlocks = { * net-id => {
-  1 => [* tstr],                ; unlocked epoch IDs
-  2 => [* tstr],                ; seen encounter IDs
-  3 => uint,                   ; number of runs
+  1 ^ => [* tstr],                ; unlocked epoch IDs
+  2 ^ => [* tstr],                ; seen encounter IDs
+  3 ^ => uint,                   ; number of runs
   * int => any
 } }
 
 session = {
-  0 => 4, 1 => 1,               ; anchors restart at 1
-  2 => uint,                    ; resume time, Unix seconds
-  3 => run-rng,
-  4 => player-rng,
-  ? 20 => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
-  ? 32 => console-state,        ; cairn (E14): console setting and debug flag of the resumed run
-  ? 10 => [* tstr],             ; cairn (E19): the resumed run's act model IDs
+  0 ^ => 4, 1 ^ => 1,               ; anchors restart at 1
+  2 ^ => uint,                    ; resume time, Unix seconds
+  3 ^ => run-rng,
+  4 ^ => player-rng,
+  ? 20 ^ => player-unlocks,       ; cairn: each player's own unlocks, from the resumed save
+  ? 32 ^ => console-state,        ; cairn (E14): console setting and debug flag of the resumed run
+  ? 10 ^ => [* tstr],             ; cairn (E19): the resumed run's act model IDs
   record-timing,                ; cairn (E12)
-  ? 30 => mod-inventory,        ; cairn E13: the resumed game's mods, only when they differ from the preamble's
+  ? 30 ^ => mod-inventory,        ; cairn E13: the resumed game's mods, only when they differ from the preamble's
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
 aux = {
-  0 => 5, 1 => anchor,
-  2 => aux-type,
-  3 => net-id,                  ; owner (cairn: the buyer for shop_purchase)
-  ? 4 => any,                   ; data
-  ? 5 => int,                   ; index
-  ? 6 => any,                   ; data 2
-  ? 7 => int,                   ; gold
-  ? 8 => uint32,                ; cairn: game action ID (hook_action, action_resumed, action_cancelled)
-  ? 9 => uint32,                ; cairn: hook ID (hook_action)
-  ? 10 => tstr,                 ; cairn: GameActionType name (hook_action, action_cancelled)
+  0 ^ => 5, 1 ^ => anchor,
+  2 ^ => aux-type,
+  3 ^ => net-id,                  ; owner (cairn: the buyer for shop_purchase)
+  ? 4 ^ => any,                   ; data
+  ? 5 ^ => int,                   ; index
+  ? 6 ^ => any,                   ; data 2
+  ? 7 ^ => int,                   ; gold
+  ? 8 ^ => uint32,                ; cairn: game action ID (hook_action, action_resumed, action_cancelled)
+  ? 9 ^ => uint32,                ; cairn: hook ID (hook_action)
+  ? 10 ^ => tstr,                 ; cairn: GameActionType name (hook_action, action_cancelled)
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 aux-type = "event_option" / "rest_option" / "treasure_relic" / "card_select" / "shop_purchase"
          / "reward_obtained" / "reward_skipped" / "crystal_sphere_board" / "crystal_sphere_click"
          / "hook_action" / "action_resumed" / "action_cancelled" / tstr   ; action_resumed, action_cancelled: cairn
 
-fault = { 0 => 6, 1 => anchor, 2 => tstr, record-timing, * int => any }
+fault = { 0 ^ => 6, 1 ^ => anchor, 2 ^ => tstr, record-timing, record-side, * int => any }
 
 checksum = {
-  0 => 7, 1 => anchor,          ; anchor of the record before it
-  2 => uint32,                  ; checksum ID
-  3 => uint32,                  ; value
-  4 => tstr,                    ; context
-  ? 5 => tstr,                  ; NetFullCombatState, base64
-  ? 6 => tstr,                  ; same, readable text
+  0 ^ => 7, 1 ^ => anchor,          ; anchor of the record before it
+  2 ^ => uint32,                  ; checksum ID
+  3 ^ => uint32,                  ; value
+  4 ^ => tstr,                    ; context
+  ? 5 ^ => tstr,                  ; NetFullCombatState, base64
+  ? 6 ^ => tstr,                  ; same, readable text
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
 reward-claim = {
-  0 => 8, 1 => anchor,
-  2 => uint,                    ; reward set index
-  3 => reward-type,
-  ? 4 => tstr,                  ; model ID
-  ? 5 => bool,                  ; upgraded
-  ? 6 => true,                  ; skipped
-  ? 7 => uint,                  ; gold
-  ? 8 => [+ uint],              ; deck indices
-  ? 9 => net-id,                ; cairn: owner
+  0 ^ => 8, 1 ^ => anchor,
+  2 ^ => uint,                    ; reward set index
+  3 ^ => reward-type,
+  ? 4 ^ => tstr,                  ; model ID
+  ? 5 ^ => bool,                  ; upgraded
+  ? 6 ^ => true,                  ; skipped
+  ? 7 ^ => uint,                  ; gold
+  ? 8 ^ => [+ uint],              ; deck indices
+  ? 9 ^ => net-id,                ; cairn: owner
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 reward-type = 1 / 2 / 3 / 4 / 5 / 6 / 7 / uint
   ; card / gold / potion / relic / card removal / special card / cairn: card upgrade / unknown
 
 shop-buy = {
-  0 => 9, 1 => anchor,
-  2 => shop-entry-kind,
-  3 => int,                     ; slot
-  ? 4 => tstr,                  ; model ID
-  5 => uint,                    ; price
-  ? 6 => bool,                  ; upgraded
-  ? 7 => [+ uint],              ; deck indices
-  ? 8 => net-id,                ; cairn: buyer
+  0 ^ => 9, 1 ^ => anchor,
+  2 ^ => shop-entry-kind,
+  3 ^ => int,                     ; slot
+  ? 4 ^ => tstr,                  ; model ID
+  5 ^ => uint,                    ; price
+  ? 6 ^ => bool,                  ; upgraded
+  ? 7 ^ => [+ uint],              ; deck indices
+  ? 8 ^ => net-id,                ; cairn: buyer
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 shop-entry-kind = 0 / 1 / 2 / 3 / 4 / uint
   ; character card / colorless card / relic / potion / card removal / unknown
 
 rest-option = {
-  0 => 10, 1 => anchor,
-  2 => tstr,                    ; HEAL, SMITH, DIG, LIFT, COOK, CLONE, KINDLE, HATCH, MEND, ...
-  ? 3 => [+ uint],              ; deck indices
-  4 => bool,                    ; success
-  ? 5 => net-id,                ; cairn: player
+  0 ^ => 10, 1 ^ => anchor,
+  2 ^ => tstr,                    ; HEAL, SMITH, DIG, LIFT, COOK, CLONE, KINDLE, HATCH, MEND, ...
+  ? 3 ^ => [+ uint],              ; deck indices
+  4 ^ => bool,                    ; success
+  ? 5 ^ => net-id,                ; cairn: player
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
-net-id-table = { 0 => 11, 1 => anchor, 2 => tstr, record-timing, * int => any }   ; text layout: core.md 6.2
+net-id-table = { 0 ^ => 11, 1 ^ => anchor, 2 ^ => tstr, record-timing, record-side, * int => any }   ; text layout: core.md 6.2
 
-play-resolved = { 0 => 12, 1 => anchor, 2 => int, 3 => tstr, record-timing, * int => any }
+play-resolved = { 0 ^ => 12, 1 ^ => anchor, 2 ^ => int, 3 ^ => tstr, record-timing, record-side, * int => any }
 
 ; cairn: kind 13, only when header key 6 names cairn-recorder or spgn-recorder.
 ; From any other producer, kind 13 is an unknown-record.
 net-message = {
-  0 => 13, 1 => anchor,
-  2 => net-id,                  ; sender
-  3 => tstr,                    ; message class name
-  4 => bstr,                    ; PacketWriter payload, no message-bus header
-  5 => uint,                    ; message type ID (build-specific)
-  ? 6 => true,                  ; held until the local player reached the location
-  ? 7 => tstr,                  ; cairn (E1): owning mod's manifest ID, mod-declared types only ("" = no loaded mod)
-  ? 8 => true,                  ; cairn (E1): handled before the run started (released inside RunManager.Launch)
+  0 ^ => 13, 1 ^ => anchor,
+  2 ^ => net-id,                  ; sender
+  3 ^ => tstr,                    ; message class name
+  4 ^ => bstr,                    ; PacketWriter payload, no message-bus header
+  5 ^ => uint,                    ; message type ID (build-specific)
+  ? 6 ^ => true,                  ; held until the local player reached the location
+  ? 7 ^ => tstr,                  ; cairn (E1): owning mod's manifest ID, mod-declared types only ("" = no loaded mod)
+  ? 8 ^ => true,                  ; cairn (E1): handled before the run started (released inside RunManager.Launch)
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
@@ -290,23 +311,23 @@ net-message = {
 
 ; The game's SavedProperties of one modifier, grouped by type; property names are the game's member names.
 modifier-props = {
-  ? 1 => { * tstr => int },     ; ints
-  ? 2 => { * tstr => bool },    ; bools
-  ? 3 => { * tstr => tstr },    ; strings
-  ? 4 => { * tstr => [* int] }, ; int arrays
-  ? 5 => { * tstr => tstr },    ; model IDs, "CATEGORY.ENTRY"
-  ? 6 => [+ tstr],              ; properties left out (card and card-array types)
+  ? 1 ^ => { * tstr => int },     ; ints
+  ? 2 ^ => { * tstr => bool },    ; bools
+  ? 3 ^ => { * tstr => tstr },    ; strings
+  ? 4 ^ => { * tstr => [* int] }, ; int arrays
+  ? 5 ^ => { * tstr => tstr },    ; model IDs, "CATEGORY.ENTRY"
+  ? 6 ^ => [+ tstr],              ; properties left out (card and card-array types)
   * int => any
 }
 
 branch-source = {
-  1 => tstr,                    ; source file name
-  2 => uint32,                  ; source CRC-32C as stored; 0 when not an .spgn tape
-  3 => int,                     ; last source record copied, -1 when none
-  4 => int,                     ; last source record the replayer performed
-  5 => tstr,                    ; hand-off reason
-  6 => uint,                    ; branch time, Unix seconds
-  ? 7 => mod-inventory,         ; cairn E13: the live game's mods, only when they differ from the copied preamble's
+  1 ^ => tstr,                    ; source file name
+  2 ^ => uint32,                  ; source CRC-32C as stored; 0 when not an .spgn tape
+  3 ^ => int,                     ; last source record copied, -1 when none
+  4 ^ => int,                     ; last source record the replayer performed
+  5 ^ => tstr,                    ; hand-off reason
+  6 ^ => uint,                    ; branch time, Unix seconds
+  ? 7 ^ => mod-inventory,         ; cairn E13: the live game's mods, only when they differ from the copied preamble's
   * int => any
 }
 
@@ -316,31 +337,73 @@ branch-source = {
 ; monotonic clock; one clock per segment (a new run, a resume, a hand-off), whose first record carries key 24.
 ; A record without key 23 is untimed and ends the segment it is in. See spec/extensions/cairn.md E12.
 record-timing = (
-  ? 22 => uint,                 ; think: active ms the game had waited for this local decision
-  ? 23 => uint,                 ; ms since the previous record of the segment (or since the segment started)
-  ? 24 => uint,                 ; first record of a segment: when its clock started, Unix ms (UTC)
-  ? 25 => uint,                 ; of the key-23 gap: ms paused (the game's pause flag); present when > 0
-  ? 26 => uint,                 ; of the key-23 gap: ms with the window unfocused, not paused; present when > 0
-  ? 27 => uint,                 ; ms from the input this record stands for to the record; present when > 0
-  ? 28 => game-speed,           ; at a segment's start and when the speed changes
+  ? 22 ^ => uint,                 ; think: active ms the game had waited for this local decision
+  ? 23 ^ => uint,                 ; ms since the previous record of the segment (or since the segment started)
+  ? 24 ^ => uint,                 ; first record of a segment: when its clock started, Unix ms (UTC)
+  ? 25 ^ => uint,                 ; of the key-23 gap: ms paused (the game's pause flag); present when > 0
+  ? 26 ^ => uint,                 ; of the key-23 gap: ms with the window unfocused, not paused; present when > 0
+  ? 27 ^ => uint,                 ; ms from the input this record stands for to the record; present when > 0
+  ? 28 ^ => game-speed,           ; at a segment's start and when the speed changes
 )
 
+; ------------------------------------------------------------------ cairn: attention and offers (E17)
+
+; On any record Cairn 0.5.1 and later writes but the preamble, describing the gap before it. Neither is an input.
+; See spec/extensions/cairn.md E17. A name the recorder's tables lack (a later game build) is written as text in
+; place of the number, so every code below is `uint / tstr`. Values left out at an entry's end are null.
+record-side = (
+  ? 33 ^ => [+ attention-entry],  ; what the players looked at and signalled
+  ? 34 ^ => [+ offer],            ; what the game offered the recording player
+)
+
+slot = uint / null              ; the player's position in the run's player list; null = the recording player
+model-ref = uint / tstr         ; entry net ID in the tape's net-ID table, or the entry name when the table lacks it
+offered-card = model-ref / [model-ref, upgrades: uint] / null
+
+attention-entry =
+    [0, 0, more: uint]                                                          ; overflow
+  / [1, ago: uint, duration: uint, slot, screen: uint / tstr, ? detail: uint / tstr]   ; a screen
+  / [2, ago: uint, duration: uint, slot, kind: uint, ? what: uint / tstr]     ; a hover (model, or rest option index)
+  / [3, ago: uint, slot, reaction: uint / tstr, x: int, y: int]              ; an emote
+  / [4, ago: uint, ? slot]                                                     ; an end-turn ping
+  / [5, ago: uint, slot, col: int, row: int]                                   ; a map ping
+  / [uint .gt 5, * any]                                                        ; a later type
+
+offer =
+    [1, * offered-card]                                       ; card reward
+  / [2, can-skip: bool, * offered-card]                       ; choose a card
+  / [3, * (model-ref / null)]                                 ; choose a relic
+  / [4, * (model-ref / null)]                                 ; treasure chest's relics
+  / [5, * [reward-type / tstr, ? (uint / tstr)]]              ; rewards screen: [type, gold or model]
+  / [6, * [shop-entry-kind, offered-card, price: int, ? (1 / 2)]]   ; shop: on sale (1), sold out (2)
+  / [7, * (tstr / [tstr, model-ref / null, ? true])]          ; event options: key, or [key, relic, locked?]
+  / [uint .gt 7, * any]                                       ; a later type
+
+; ------------------------------------------------------------------ cairn: the game's build (E20)
+
+; Preamble key 36, header key 122. Either key is absent when the recorder could not read it.
+game-build = {
+  ? 1 ^ => tstr,                  ; platform, Godot's OS.GetName(): "Windows", "Linux", "macOS", ...
+  ? 2 ^ => int,                   ; main_assembly_hash from release_info.json (signed 32-bit)
+  * int => any
+}
+
 game-speed = {
-  1 => tstr,                    ; fast-mode setting by name: "Normal", "Fast", "Instant"
-  2 => uint,                    ; engine time scale in thousandths (1000 = normal)
+  1 ^ => tstr,                    ; fast-mode setting by name: "Normal", "Fast", "Instant"
+  2 ^ => uint,                    ; engine time scale in thousandths (1000 = normal)
   * int => any
 }
 ; cairn (E13): each loaded mod's build, in the order of preamble key 4
 mod-inventory = [* mod-build]
 mod-build = {
-  1 => 0 / 1 / 2 / uint,        ; source: unknown / mods folder / Steam Workshop (the game's ModSource)
-  ? 2 => uint,                  ; Workshop item ID
-  ? 3 => false,                 ; affects_gameplay, only when false
-  ? 4 => bstr .size 16,         ; SHA-256 of <id>.dll, first 16 bytes
-  ? 5 => bstr .size 16,         ; SHA-256 of <id>.pck, first 16 bytes
-  ? 6 => uint,                  ; registered assemblies with no file in the mod's folder, when > 0
-  ? 7 => patch-summary,         ; Harmony patches whose patch method the mod declares
-  ? 8 => [+ bstr .size 16],     ; other DLLs loaded from the mod's folder, sorted
+  1 ^ => 0 / 1 / 2 / uint,        ; source: unknown / mods folder / Steam Workshop (the game's ModSource)
+  ? 2 ^ => uint,                  ; Workshop item ID
+  ? 3 ^ => false,                 ; affects_gameplay, only when false
+  ? 4 ^ => bstr .size 16,         ; SHA-256 of <id>.dll, first 16 bytes
+  ? 5 ^ => bstr .size 16,         ; SHA-256 of <id>.pck, first 16 bytes
+  ? 6 ^ => uint,                  ; registered assemblies with no file in the mod's folder, when > 0
+  ? 7 ^ => patch-summary,         ; Harmony patches whose patch method the mod declares
+  ? 8 ^ => [+ bstr .size 16],     ; other DLLs loaded from the mod's folder, sorted
   * int => any
 }
 ; patched methods, of them outside UI code, SHA-256/8 of the sorted patch lines (cairn.md E13)
@@ -352,16 +415,17 @@ unattributed-patches = [+ [owner: tstr, methods: uint, non-ui: uint, digest: bst
 ; unknown-record. The mod-owned parts of the game's run save and the config mods declare. See
 ; spec/extensions/cairn.md E13.
 mod-state = {
-  0 => 14, 1 => anchor,
-  2 => 1 / 2 / 3 / uint,        ; occasion: run start / resume / changes since the state built from earlier records
-  ? 3 => [+ save-entry],
-  ? 4 => { + tstr => { + tstr => any } },   ; E13 part C, occasions 1 and 2: mod ID -> declared entry -> value
+  0 ^ => 14, 1 ^ => anchor,
+  2 ^ => 1 / 2 / 3 / uint,        ; occasion: run start / resume / changes since the state built from earlier records
+  ? 3 ^ => [+ save-entry],
+  ? 4 ^ => { + tstr => { + tstr => any } },   ; E13 part C, occasions 1 and 2: mod ID -> declared entry -> value
                                 ; (BaseLib property: its invariant string; mod:/user: file pointer: the JSON value)
-  ? 5 => { + tstr => [uint, any] },         ; reserved (E13 part D): mod ID -> [schema version, value]
-  ? 7 => [+ removed-member],    ; occasion 3 only: what disappeared since the built-up state
-  ? 6 => [+ tstr],              ; left out: "<pointer>: private name" / "local path" / "too large (<n> bytes)",
+  ? 5 ^ => { + tstr => [uint, any] },         ; reserved (E13 part D): mod ID -> [schema version, value]
+  ? 7 ^ => [+ removed-member],    ; occasion 3 only: what disappeared since the built-up state
+  ? 6 ^ => [+ tstr],              ; left out: "<pointer>: private name" / "local path" / "too large (<n> bytes)",
                                 ; "<mod ID> config <entry>: <same reasons>", "<mod ID>: excluded" (occasions 1 and 2)
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
@@ -370,9 +434,9 @@ mod-state = {
 removed-member = [tstr] / [tstr, tstr] / [tstr, "props", tstr]
 
 save-entry = {
-  1 => tstr,                    ; JSON Pointer (RFC 6901) into the run save; "" for the run
-  ? 2 => tstr,                  ; owning mod's manifest ID (a mod-added model)
-  3 => { * tstr => any },       ; the mod-owned members, JSON as CBOR (RFC 8949 section 6.2)
+  1 ^ => tstr,                    ; JSON Pointer (RFC 6901) into the run save; "" for the run
+  ? 2 ^ => tstr,                  ; owning mod's manifest ID (a mod-added model)
+  3 ^ => { * tstr => any },       ; the mod-owned members, JSON as CBOR (RFC 8949 section 6.2)
   * int => any
 }
 
@@ -380,23 +444,24 @@ save-entry = {
 ; unknown-record. The result of a mod's own screen that no Choice record covers. See spec/extensions/cairn.md
 ; E13 part E (specified, not yet written by any recorder).
 mod-choice = {
-  0 => 16, 1 => anchor,
-  2 => net-id,                  ; owner
-  5 => tstr,                    ; screen's full type name
-  ? 6 => tstr,                  ; TaskCompletionSource field, only when the screen has more than one
-  ? 8 => mod-choice-result,     ; only when completed
-  ? 9 => run-rng,               ; run streams that moved while the screen was open
-  ? 10 => 1 / 2 / 3 / uint,     ; outcome when not completed: cancelled / faulted / no task found
-  ? 11 => player-rng,           ; player streams that moved while the screen was open
-  ? 4 => tstr,                  ; debug option only: call site, Namespace.Type.Method
+  0 ^ => 16, 1 ^ => anchor,
+  2 ^ => net-id,                  ; owner
+  5 ^ => tstr,                    ; screen's full type name
+  ? 6 ^ => tstr,                  ; TaskCompletionSource field, only when the screen has more than one
+  ? 8 ^ => mod-choice-result,     ; only when completed
+  ? 9 ^ => run-rng,               ; run streams that moved while the screen was open
+  ? 10 ^ => 1 / 2 / 3 / uint,     ; outcome when not completed: cancelled / faulted / no task found
+  ? 11 ^ => player-rng,           ; player streams that moved while the screen was open
+  ? 4 ^ => tstr,                  ; debug option only: call site, Namespace.Type.Method
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
 mod-choice-result = {
-  1 => 0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / 99 / uint,   ; value type
-  ? 2 => any,                   ; the value (cairn.md E13 part E)
-  ? 3 => tstr,                  ; type 99: the result's ToString()
+  1 ^ => 0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / 99 / uint,   ; value type
+  ? 2 ^ => any,                   ; the value (cairn.md E13 part E)
+  ? 3 ^ => tstr,                  ; type 99: the result's ToString()
   * int => any
 }
 
@@ -405,29 +470,30 @@ mod-choice-result = {
 ; cairn: kind 15, only when header key 6 names cairn-recorder (0.4.0 and later). From any other producer, kind 15 is
 ; an unknown-record. Written when the game runs the command, before its effects. See spec/extensions/cairn.md E14.
 console-command = {
-  0 => 15, 1 => anchor,
-  2 => tstr,                    ; command name as typed (the game matches it case-insensitively)
-  ? 3 => [+ tstr],              ; arguments, blanks removed; absent when none
-  ? 4 => net-id,                ; issuing player
-  ? 5 => uint,                  ; game action ID of the ConsoleCmdGameAction that ran it (co-op)
-  ? 6 => bool,                  ; the command's IsNetworked: true = it changes the run
-  ? 7 => bool,                  ; the command's DebugOnly
+  0 ^ => 15, 1 ^ => anchor,
+  2 ^ => tstr,                    ; command name as typed (the game matches it case-insensitively)
+  ? 3 ^ => [+ tstr],              ; arguments, blanks removed; absent when none
+  ? 4 ^ => net-id,                ; issuing player
+  ? 5 ^ => uint,                  ; game action ID of the ConsoleCmdGameAction that ran it (co-op)
+  ? 6 ^ => bool,                  ; the command's IsNetworked: true = it changes the run
+  ? 7 ^ => bool,                  ; the command's DebugOnly
   record-timing,                ; cairn (E12)
+  record-side,                  ; cairn (E17)
   * int => any
 }
 
 ; Preamble and session key 32. Either key is absent when the recorder could not read it.
 console-state = {
-  ? 1 => bool,                  ; SettingsSave.FullConsole
-  ? 2 => bool,                  ; the run's ExtraFields.UsedDebugCommand (kept in the run save)
+  ? 1 ^ => bool,                  ; SettingsSave.FullConsole
+  ? 2 ^ => bool,                  ; the run's ExtraFields.UsedDebugCommand (kept in the run save)
   * int => any
 }
 
 ; Header key 132.
 console-use = {
-  ? 1 => bool,                  ; full console at the start (preamble key 32.1)
-  2 => bool,                    ; debug flag: preamble or any session key 32.2, or a recorded command with key 7 true
-  3 => uint,                    ; kind-15 records
-  4 => uint,                    ; of them, with key 6 true
+  ? 1 ^ => bool,                  ; full console at the start (preamble key 32.1)
+  2 ^ => bool,                    ; debug flag: preamble or any session key 32.2, or a recorded command with key 7 true
+  3 ^ => uint,                    ; kind-15 records
+  4 ^ => uint,                    ; of them, with key 6 true
   * int => any
 }

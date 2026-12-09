@@ -16,6 +16,8 @@ Spirebird has not reviewed it. Cairn's extensions are proposals.
 | [`schema/container.ksy`](schema/container.ksy) | Kaitai Struct description of the binary framing around the CBOR. |
 | [`vectors/`](vectors/) | Golden test vectors: small synthetic tapes and their decoded JSON. |
 | [`tools/spgn-dump/`](tools/spgn-dump/) | A schema-free reader written from this spec: dumps any tape as JSON, summarises its structure, and regenerates the vectors. |
+| [`tools/check-schemas.py`](tools/check-schemas.py) | Checks tapes against both schemas: the `.ksy` interpreted, the CDDL with [cddl-cat](https://crates.io/crates/cddl-cat) through [`tools/spgn-cddl/`](tools/spgn-cddl/). On the vectors it also checks that broken copies of them are rejected. |
+| [`tools/check-readers.py`](tools/check-readers.py) | Checks that Cairn Playback's reader (`spgn-info`) and `spgn-dump` read the same tapes the same way. |
 
 ## Short answers
 
@@ -45,8 +47,12 @@ Spirebird has not reviewed it. Cairn's extensions are proposals.
 - **Vectors to pin it down.** The vectors are decoded to JSON by the tool here and were read with Cairn Playback's
   reader, so an implementation can test itself against both the prose and the bytes.
 
-The CDDL and the `.ksy` have not been run through a validator (none was available when they were written); the
-vectors and the dump tool have been run.
+Both schemas are checked by `tools/check-schemas.py` in the spec's fast check (`tools/check-vectors.ps1`), on every
+vector and on broken copies of them that must be rejected, and in the full test tier on every regression tape (Cairn,
+its former name spgn-recorder, and Spirebird). The `.ksy` is interpreted by the script rather than compiled; the CDDL
+is validated with cddl-cat, which follows RFC 8610 where the `cddl` crate did not. That check found the schema's
+known keys unchecked: without a cut (`N ^ => type`) a key with a value of the wrong type still matches the map's
+`* int => any`, so every known key now has one.
 
 ## Where the facts come from
 

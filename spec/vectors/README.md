@@ -61,3 +61,7 @@ On 2026-12-03 `cairn-timing` was read with Cairn Recorder's reader (`src/Spgn/Ta
 
 `spgn-dump summary` on real tapes (copies, outside this repo) agrees with core.md on container layout, header keys,
 key order, anchor behaviour and which boundaries carry RNG and state, for a Spirebird 0.8.0 tape and a Cairn co-op tape.
+
+On 2026-12-08 every vector passed `tools/check-schemas.py` (`container.ksy` and `spgn.cddl`, with cddl-cat), which also
+rejects 22 broken copies of them, and `tools/check-readers.py` (Playback's `spgn-info` and `spgn-dump` agree). Both run
+in `tools/check-vectors.ps1`.

@@ -31,16 +31,12 @@ pub const COMBAT_ONLY: [(&str, &str); 8] = [
 ];
 
 /// Commands that stop wherever they are typed.
-pub const UNSUPPORTED: [(&str, &str); 5] = [
+pub const UNSUPPORTED: [(&str, &str); 4] = [
     ("act", "no call to jump to or replace an act"),
     ("ancient", "no call to open an Ancient with a forced option"),
     (
         "event",
         "debug_enter_event adds no floor to the map history, which later content and RNG depend on",
-    ),
-    (
-        "godmode",
-        "no call to apply powers, now or at each later combat start",
     ),
     (
         "room",
@@ -119,6 +115,7 @@ pub fn apply_recorded(
         "die" => die(d),
         "fight" => fight(d, args, seed),
         "energy" => energy(d, args),
+        "godmode" => godmode(d),
         "gold" => gold(d, args),
         "heal" => heal(d, args, combat)?,
         "kill" => kill(d, args),
@@ -137,6 +134,39 @@ pub fn apply_recorded(
         }
     }
     Ok(why)
+}
+
+/// The amount `GodModeConsoleCmd` (v0.114.0) applies of each of its powers.
+const GODMODE_AMOUNT: i32 = 999_999_999;
+
+/// `godmode` (`GodModeConsoleCmd`, v0.114.0): a toggle. On, it applies Strength, Buffer and Regen 999999999 to the
+/// player now and at each later combat's set-up (`CombatManager.CombatSetUp`); off, it removes all three powers
+/// (`PowerCmd.Remove`, so Strength the player had before goes too) and stops applying them. Outside a fight the
+/// power commands have no fight to act on, so only the toggle changes.
+fn godmode(d: &mut TapeDriver) -> Why {
+    d.godmode = !d.godmode;
+    if d.phase() == "combat" {
+        godmode_powers(d, d.godmode);
+    }
+    None
+}
+
+/// Apply (`on`) or remove godmode's three powers on the player in the live fight.
+pub fn godmode_powers(d: &mut TapeDriver, on: bool) {
+    use sts2_core::PowerKind;
+    let Some(state) = d.rm.combat.as_mut().filter(|s| !s.is_over) else {
+        return;
+    };
+    let Some(player) = state.player.creature_uid else {
+        return;
+    };
+    for kind in [PowerKind::Strength, PowerKind::Buffer, PowerKind::Regen] {
+        if on {
+            sts2_core::card_effects::apply_power_to_creature(state, player, kind, GODMODE_AMOUNT);
+        } else {
+            sts2_core::card_effects::remove_creature_power(state, player, kind);
+        }
+    }
 }
 
 fn held(d: &TapeDriver, relic: &str) -> bool {
@@ -554,6 +584,11 @@ fn fight(d: &mut TapeDriver, args: &[String], recorded: Option<u64>) -> Why {
         }
         None => 0,
     };
+    // `EnterRoomDebug` -> `ExitCurrentRooms`: typed on a fight's reward screen, the game leaves the room and its
+    // unclaimed rewards with it (the tape logs them as skipped after the command), as a map move leaves it.
+    if matches!(d.phase(), "rewards" | "card_reward") && d.leave_room().is_err() {
+        return Some("leaving the reward screen for the console fight");
+    }
     if let Err(why) = d.rm.console_enter_room(room_type) {
         return Some(why);
     }

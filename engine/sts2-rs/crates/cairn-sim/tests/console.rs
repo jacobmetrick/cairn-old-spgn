@@ -449,6 +449,15 @@ fn fight_enters_an_encounter_on_a_new_floor_off_the_map() {
 }
 
 #[test]
+fn a_console_fight_counts_as_the_acts_next_fight() {
+    // C# `EnterRoom` -> `ActModel.MarkRoomVisited`: the next map fight draws the encounter after it.
+    let d = &mut driver("fight-visit");
+    let before = d.rm.run_state.monster_combats_this_act;
+    ok(d, "fight THIEVING_HOPPER_WEAK");
+    assert_eq!(d.rm.run_state.monster_combats_this_act, before + 1);
+}
+
+#[test]
 fn fight_takes_its_seed_from_the_argument_or_the_tape() {
     // SLIMES_WEAK draws its slimes from the encounter's RNG: without a seed the fight cannot be followed.
     let d = &mut driver("fight-seedless");
@@ -490,4 +499,71 @@ fn fight_the_game_refuses() {
         assert_ne!(d.phase(), "combat", "{line}");
     }
     stops(d, "fight NO_SUCH_ENCOUNTER");
+}
+
+fn player_power(d: &TapeDriver, kind: sts2_core::PowerKind) -> i32 {
+    let s = d.rm.combat.as_ref().expect("fight");
+    let uid = s.player.creature_uid.expect("player creature");
+    s.creatures
+        .iter()
+        .find(|c| c.id == uid.0)
+        .expect("player")
+        .powers
+        .iter()
+        .filter_map(|p| s.powers.iter().find(|x| x.id == p.0))
+        .filter(|p| p.kind == kind)
+        .map(|p| p.amount)
+        .sum()
+}
+
+#[test]
+fn godmode_toggles_its_powers() {
+    use sts2_core::PowerKind::{Buffer, Regen, Strength};
+    let d = &mut driver("godmode");
+    fight(d);
+    ok(d, "godmode");
+    for kind in [Strength, Buffer, Regen] {
+        assert_eq!(player_power(d, kind), 999_999_999, "{kind:?} on");
+    }
+    // An enemy turn under godmode: Buffer takes the hits, the player loses no HP.
+    let hp = d.combat().expect("combat")["player"]["hp"]
+        .as_i64()
+        .expect("hp");
+    let end = serde_json::json!({"action": "end_turn"});
+    d.rm_take_action(&end).expect("end turn");
+    if d.phase() == "combat" {
+        assert!(
+            d.combat().expect("combat")["player"]["hp"]
+                .as_i64()
+                .expect("hp")
+                >= hp
+        );
+    }
+    ok(d, "godmode");
+    if d.phase() == "combat" {
+        for kind in [Strength, Buffer, Regen] {
+            assert_eq!(player_power(d, kind), 0, "{kind:?} off");
+        }
+    }
+    assert!(!d.godmode);
+}
+
+#[test]
+fn godmode_outside_a_fight_only_toggles() {
+    let d = &mut driver("godmode-out");
+    ok(d, "godmode");
+    assert!(d.godmode);
+    ok(d, "godmode");
+    assert!(!d.godmode);
+}
+
+#[test]
+fn a_console_fight_from_a_reward_screen_leaves_the_rewards() {
+    let d = &mut driver("fight-from-rewards");
+    fight(d);
+    d.debug_win_combat();
+    assert_eq!(d.phase(), "rewards");
+    ok(d, "fight THIEVING_HOPPER_WEAK");
+    assert_eq!(d.phase(), "combat");
+    assert_eq!(enemy_ids(d).len(), 1);
 }

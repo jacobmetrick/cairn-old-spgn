@@ -26,6 +26,7 @@ pub mod ffi;
 pub mod first_run;
 pub mod history;
 pub mod modifier_props;
+pub mod plan;
 pub mod py;
 pub mod run_all;
 pub mod save;

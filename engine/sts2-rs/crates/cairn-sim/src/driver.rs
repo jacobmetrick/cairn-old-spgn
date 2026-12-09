@@ -228,6 +228,11 @@ pub struct TapeDriver {
     pub next: usize,
     /// The run has stopped: every row stepped, or a divergence or error ended it.
     pub done: bool,
+    /// Console `godmode` is on: its powers go on the player at each combat start (`console::godmode_powers`).
+    pub godmode: bool,
+    /// The opening draw order the card numbers were last set from ([`TapeDriver::number_opening_cards`]): a fight
+    /// with another order has not been numbered (a draft's fight has no combat-start row to number it).
+    pub numbered_order: Vec<i64>,
 }
 
 impl std::fmt::Debug for TapeDriver {
@@ -369,6 +374,8 @@ impl TapeDriver {
             hooks: None,
             next: 1,
             done: false,
+            godmode: false,
+            numbered_order: Vec::new(),
         })
     }
 
@@ -955,8 +962,18 @@ impl TapeDriver {
             )?;
             self.check_deck(st, "combat start")?;
         }
-        // The game numbers a combat's cards right after the opening shuffle, top of the draw pile first
-        // (`NetCombatCardDb.StartCombat`); cards made during the fight take the next numbers (number_new_cards).
+        if self.godmode {
+            crate::console::godmode_powers(self, true);
+        }
+        self.number_opening_cards()
+    }
+
+    /// The game numbers a combat's cards right after the opening shuffle, top of the draw pile first
+    /// (`NetCombatCardDb.StartCombat`); cards made during the fight take the next numbers (number_new_cards).
+    ///
+    /// # Errors
+    /// The engine has no opening draw order.
+    pub fn number_opening_cards(&mut self) -> R {
         let order: Vec<i64> = self
             .rm
             .combat
@@ -985,6 +1002,7 @@ impl TapeDriver {
             self.by_num[*n] = *k;
         }
         self.pile_size = order.len();
+        self.numbered_order = order;
         Ok(())
     }
 
@@ -1097,7 +1115,7 @@ impl TapeDriver {
     }
 
     /// Cards made during the fight get the next numbers, in creation order.
-    fn number_new_cards(&mut self) -> R {
+    pub fn number_new_cards(&mut self) -> R {
         let mut sids = self.pile_sids()?;
         sids.sort_unstable();
         for sid in sids {

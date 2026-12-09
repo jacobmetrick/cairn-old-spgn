@@ -1886,6 +1886,15 @@ impl RunManager {
             map_coord: coord,
             map_point_type: None,
         });
+        // C# `RunManager.EnterRoom` marks every room it enters visited for the act (`ActModel.MarkRoomVisited` ->
+        // `RoomSet.MarkVisited`), console rooms too: a console fight takes the place of the act's next fight of its
+        // kind, and the next map fight draws the encounter after it (v0.114.0; seen in the game 2026-12-09: the map
+        // fight after a console `fight SLIMES_WEAK` was the list's next one, FUZZY_WURM_CRAWLER_WEAK).
+        match room_type {
+            RoomType::Monster => self.run_state.monster_combats_this_act += 1,
+            RoomType::Elite => self.run_state.elite_combats_this_act += 1,
+            _ => {}
+        }
         Ok(())
     }
 

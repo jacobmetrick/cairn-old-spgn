@@ -31,7 +31,8 @@ fn usage() -> ExitCode {
          cairn-sim check --tape-convert EXE [--game-builds DIR] --out DIR [--version V] [--history DIR;DIR] [--own-history DIR] PATH[;PATH]\n  \
          cairn-sim why-not [HEADER.json | -]\n  \
          cairn-sim seek TAPE.jsonl (--floor N | --record S | --list | --all OUT_DIR) [--start OUT --tape-file TAPE.spgn]\n    \
-         [--save OUT.json] [--unlocks-from PROGRESS] [--history H.run] [--json OUT]"
+         [--save OUT.json] [--unlocks-from PROGRESS] [--history H.run] [--json OUT]\n  \
+         cairn-sim plan TAPE.jsonl --script FILE [--history H.run] [--seed N]"
     );
     ExitCode::from(2)
 }
@@ -70,6 +71,39 @@ fn parse(args: &[String], flags: &[&str]) -> Option<Args> {
         }
     }
     Some(a)
+}
+
+/// `plan TAPE.jsonl --script FILE [--history H.run] [--seed N]` ([`cairn_sim::plan`]).
+fn plan_cmd(a: &Args) -> Result<Vec<String>, String> {
+    let [tape] = a.positional.as_slice() else {
+        return Err(
+            "usage: cairn-sim plan TAPE.jsonl --script FILE [--history H.run] [--seed N]".into(),
+        );
+    };
+    let script = a.opts.get("--script").ok_or("plan needs --script FILE")?;
+    let script: Vec<String> = std::fs::read_to_string(script)
+        .map_err(|e| format!("{script}: {e}"))?
+        .lines()
+        .map(String::from)
+        .collect();
+    let history = match a.opts.get("--history") {
+        Some(h) => Some(
+            std::fs::read_to_string(h)
+                .map_err(|e| e.to_string())
+                .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
+                .map_err(|e| format!("{h}: {e}"))?,
+        ),
+        None => None,
+    };
+    let seed = match a.opts.get("--seed") {
+        Some(s) => s.parse().map_err(|_| format!("--seed {s}: not a number"))?,
+        None => 0,
+    };
+    let tape = cairn_sim::tape::load(&PathBuf::from(tape))?;
+    match cairn_sim::start(tape, history, 0, a.flags.contains("--verbose")) {
+        cairn_sim::Start::Driver(mut d) => cairn_sim::plan::plan(&mut d, &script, seed),
+        cairn_sim::Start::Skipped(why) => Err(format!("the engine won't replay this tape: {why}")),
+    }
 }
 
 fn main() -> ExitCode {
@@ -201,6 +235,18 @@ fn main() -> ExitCode {
         }
         "seek" => match seek_cmd(&a) {
             Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        },
+        "plan" => match plan_cmd(&a) {
+            Ok(lines) => {
+                for l in lines {
+                    println!("{l}");
+                }
+                ExitCode::SUCCESS
+            }
             Err(e) => {
                 eprintln!("{e}");
                 ExitCode::from(1)

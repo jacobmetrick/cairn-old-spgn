@@ -47,6 +47,16 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
     IReadOnlyDictionary<ulong, uint> NextChoiceIds)
 {
     /// <summary>
+    /// Each owner's next choice ID where the tape leaves it open (<see cref="NextChoiceIds"/> is the placement's): the
+    /// lowest and highest counts it allows. A choice the game settled by itself between two recorded ones with a combat
+    /// start or end between them may have been made on either side (L865GRZWSP5A: ID 7, between #242 in floor 6's
+    /// fight and #304 in floor 7's; the placement put it in floor 6, the game made it in floor 7, after the save at
+    /// #273). Only owners with such a gap around the record are listed; a replay started from a save settles the count
+    /// with the first recorded checksum (<c>ChoiceIdSettle</c> in Cairn Playback).
+    /// </summary>
+    public IReadOnlyDictionary<ulong, (uint Low, uint High)> ChoiceIdRange { get; init; } = new Dictionary<ulong, (uint, uint)>();
+
+    /// <summary>
     /// The counters before record <paramref name="recordIndex"/>. Reward sets and choices are keyed by owner net ID; a
     /// record with no owner (tapes without key 9) counts for owner 0, the single-player net ID's placeholder.
     /// </summary>
@@ -112,7 +122,34 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
         }
         if (maxActionId is { } ma) actions = Math.Max(actions, (uint)(ma + 1));
         if (maxHookId is { } mh) hooks = Math.Max(hooks, (uint)(mh + 1));
-        return new RunCounters(actions, hooks, rewards, choices);
+        return new RunCounters(actions, hooks, rewards, choices) { ChoiceIdRange = UncertainChoiceIds(records, from, to, recordIndex, choices) };
+    }
+
+    /// <summary>
+    /// The range of each owner's next choice ID before <paramref name="recordIndex"/> when a gap in the recorded IDs
+    /// (choices the game settled by itself) lies between a recorded choice before the record and one at or after it,
+    /// with a combat start or end between the two: the gap's IDs may all have been reserved before the record, or none.
+    /// </summary>
+    private static Dictionary<ulong, (uint Low, uint High)> UncertainChoiceIds(IReadOnlyList<TapeRecord> records, int from, int to,
+        int recordIndex, IReadOnlyDictionary<ulong, uint> placed)
+    {
+        var range = new Dictionary<ulong, (uint, uint)>();
+        var last = new Dictionary<ulong, (int Pos, long Id)>();
+        for (int i = from; i < to; i++)
+        {
+            if (records[i] is not ChoiceRecord c) continue;
+            var (prevPos, prevId) = last.TryGetValue(c.Owner, out var p) ? p : (from - 1, -1L);
+            last[c.Owner] = (i, Math.Max(prevId, c.ChoiceId));
+            int prevIndex = prevPos >= from ? records[prevPos].Index : int.MinValue;
+            if (c.ChoiceId <= prevId + 1 || prevIndex >= recordIndex || c.Index < recordIndex) continue;
+            bool boundary = false;
+            for (int j = prevPos + 1; j < i; j++)
+                if (records[j] is BoundaryRecord { Type: BoundaryType.CombatStart or BoundaryType.CombatEnd }) { boundary = true; break; }
+            if (!boundary) continue;
+            uint low = (uint)(prevId + 1), high = c.ChoiceId, now = placed.GetValueOrDefault(c.Owner, low);
+            if (low < high && now >= low && now <= high) range[c.Owner] = (low, high);
+        }
+        return range;
     }
 
     /// <summary>

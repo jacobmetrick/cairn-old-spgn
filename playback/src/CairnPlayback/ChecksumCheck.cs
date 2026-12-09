@@ -87,7 +87,13 @@ internal sealed class ChecksumCheck
         var (step, record) = _expected[match];
         _next = match + 1;
         Compared++;
-        if (data.checksum == record.Value) return;
+        if (data.checksum == record.Value) { ChoiceIdSettle.Equal(); return; }
+        // Started from a save with a choice-ID count the tape leaves open: the recorded checksum settles it.
+        if (ChoiceIdSettle.TrySettle(record.Value) is { } settled)
+        {
+            _replay.Log.Line($"#{record.Index}: the recorded checksum settled the choice IDs after the start from a save: {settled}.");
+            return;
+        }
         // After a combat load: held for a write of the engine's state at the next decision (LoadGuard).
         if (LoadGuard.Absorb(_replay, step, $"after {Normalize(context)} the game's state differs from the recording (checksum {data.checksum}, recorded {record.Value}, record #{record.Index})"))
         {

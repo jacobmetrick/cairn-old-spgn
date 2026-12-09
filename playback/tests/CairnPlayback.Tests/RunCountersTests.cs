@@ -49,6 +49,25 @@ public class RunCountersTests
     }
 
     /// <summary>
+    /// A choice the game settled by itself between recorded choices in two fights may have been made in either:
+    /// L865GRZWSP5A records choice 6 at #242 (floor 6's fight) and 8 at #304 (floor 7's), and the game's dump at #275,
+    /// after a start from its save at floor 7's start (#273), had next choice ID 7: the settled pick came in floor 7's
+    /// fight. The placement counts 8; the range gives both, for the first recorded checksum to settle.
+    /// </summary>
+    [TapeFact("L865GRZWSP5A")]
+    public void AChoiceSettledBetweenTwoFightsLeavesTheCountOpen()
+    {
+        var tape = SpgnTape.Load(TestTapes.Path("L865GRZWSP5A"));
+        var c = RunCounters.Before(tape, 273);
+        Assert.Equal(8u, Assert.Single(c.NextChoiceIds).Value);
+        Assert.Equal((7u, 8u), Assert.Single(c.ChoiceIdRange).Value);
+        // At floor 6's recorded choice the count is known; after floor 7's (#304) the next gap is open: ID 9, before
+        // #352 on the far side of floor 7's end.
+        Assert.Empty(RunCounters.Before(tape, 242).ChoiceIdRange);
+        Assert.Equal((9u, 10u), Assert.Single(RunCounters.Before(tape, 305).ChoiceIdRange).Value);
+    }
+
+    /// <summary>
     /// A rest-site heal offers a reward set even when no relic adds a reward (<c>HealRestSiteOption</c>,
     /// <c>RewardsSet.Offer</c>): 29DK4U7SKR7L healed on floor 32, and before floor 33's map move (record 1337) the
     /// game's next reward set ID was 24, not 23.

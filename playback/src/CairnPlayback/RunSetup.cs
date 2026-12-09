@@ -337,6 +337,7 @@ internal static class RunSetup
     /// <summary>Starts the run without saving: no current-run save, run history, progress or achievements.</summary>
     public static Task<RunState> Start(RunPlan plan)
     {
+        ChoiceIdSettle.Disarm();
         if (plan.IsCoop) return StartCoop(plan);
         var player = Player.CreateForNewRun(plan.Character, plan.PlayerUnlocks[0], SingleplayerNetId);
 #if !STS2_0113_OR_LATER
@@ -401,6 +402,7 @@ internal static class RunSetup
             : new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
         SavedRun.SetUp(state, save, service, disableCombatStateSync: plan.IsCoop);
         FastForwardChoiceIds(state, counters.NextChoiceIds, plan.IsCoop);
+        ChoiceIdSettle.Arm(state, counters, plan.IsCoop);
         FastForwardRunCounters(state, counters, plan.IsCoop);
         RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);

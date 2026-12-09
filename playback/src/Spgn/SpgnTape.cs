@@ -95,29 +95,34 @@ public sealed class SpgnTape
 
     public static SpgnTape Parse(byte[] bytes)
     {
-        if (bytes.Length < 19 || Encoding.ASCII.GetString(bytes, 0, 4) != "SPGN")
+        // A file that starts like a tape (or is empty) but ends before its CRC was not written to the end: a copy made
+        // while the recorder was writing it, or a file cut off. Each section's length is checked before it is read, so
+        // a cut anywhere is refused with this message, never replayed from the part that could be read.
+        string magic = Encoding.ASCII.GetString(bytes, 0, Math.Min(4, bytes.Length));
+        if (!"SPGN".StartsWith(magic, StringComparison.Ordinal))
             throw new FormatException("Not an .spgn file (missing SPGN magic).");
+        if (bytes.Length < 10) throw CutShort(bytes.Length, "the header");
         byte major = bytes[4];
         byte minor = bytes[5];
         if (major != 0)
             throw new FormatException($"Unsupported .spgn format {major}.{minor}; this reader handles 0.x.");
 
         int pos = 6;
-        int headerLength = checked((int)BitConverter.ToUInt32(bytes, pos));
+        long headerLength = BitConverter.ToUInt32(bytes, pos);
         pos += 4;
+        if (pos + headerLength + 5 > bytes.Length) throw CutShort(bytes.Length, "the end of the header");
         var headerReader = new CborReader(bytes, pos);
         if (headerReader.Read() is not Dictionary<object, object?> headerMap)
             throw new FormatException("Tape header is not a CBOR map.");
-        pos += headerLength;
+        pos += (int)headerLength;
 
         char profile = (char)bytes[pos++];
         if (profile != 'V')
             throw new FormatException($"Unsupported body profile '{profile}'; only 'V' (CBOR) is supported.");
-        int bodyLength = checked((int)BitConverter.ToUInt32(bytes, pos));
+        long bodyLength = BitConverter.ToUInt32(bytes, pos);
         pos += 4;
-        int bodyEnd = pos + bodyLength;
-        if (bodyEnd + 4 > bytes.Length)
-            throw new FormatException("Tape body runs past the end of the file.");
+        if (pos + bodyLength + 4 > bytes.Length) throw CutShort(bytes.Length, "the end of its records and CRC");
+        int bodyEnd = pos + (int)bodyLength;
 
         uint storedCrc = BitConverter.ToUInt32(bytes, bytes.Length - 4);
         bool crcValid = Crc32C.Compute(bytes.AsSpan(0, bytes.Length - 4)) == storedCrc;
@@ -140,6 +145,10 @@ public sealed class SpgnTape
 
         return new SpgnTape(header, records, crcValid, major, minor);
     }
+
+    private static FormatException CutShort(int length, string missing) => new(
+        $"The tape is cut short: the file ends after {length} bytes, before {missing}. It was not written to the end "
+        + "(copied while it was still being recorded, or cut off).");
 }
 
 /// <summary>Header map fields. Keys follow Spirebird format 0.2.</summary>

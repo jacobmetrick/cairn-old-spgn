@@ -99,6 +99,14 @@ Spirebird tapes on disk are v0.111.0 (commit `41cef1ea`), recent SpgnRecorder ta
   leaves (LB8XDS1UKDKM floor 15: [3], the vote, then `Card skipped`). So the plan now counts those claims up to the
   room's exit and prefers an assignment that leaves that many incomplete. Floor 35 had none, so all three were
   sacrificed. With both changes 04_10_2026_1P replays clean from its start on v0.111.0, 1385/1385.
+- Inputs wait for the act being entered to finish (0.9.102). Confirmed in the v0.114.0 decompile:
+  `RunManager.EnterAct` opens the new act's map and raises `ActEntered`, then awaits the fade-in, and only then runs
+  `Hook.AfterActEntered`; Dread (`DreadRunModel.AfterActEntered`) adds Ascender's Bane to every deck there from act 2
+  on. The replay sent the first map vote of act 2 as soon as the map was open, before the hook, so the floor-17 room
+  exit of that vote was checked without the Bane (TP82NXS6L4Y2 #512: deck checksum 65144411, the same as at the boss
+  room's exit #507, against the recorded 98C28653). `ActEntry` tracks `EnterAct` until its task completes, and every
+  input (not a mod screen's pick, and not when a screen waits for one: a hook can open it) waits for it, 20 s at most.
+  TP82NXS6L4Y2 now replays clean to its resume point on v0.114.0, 162/162, with the Bane logged before the vote.
 - WY8S4RELNUH2 replays clean on v0.111.0 with the change below (13 relics at the floor-34 exit).
 - An Ancient event's option before a save and exit stands (WY8S4RELNUH2 floor 34, Tanx's WAR_HAMMER). Confirmed in
   the v0.111.0 decompile: `EventRoom.OnEventStateChanged` saves the run, as a pre-finished room, when an

@@ -1045,6 +1045,7 @@ internal sealed class ReplayController
             && !await ModChoiceReplay.SettleAsync(this, step))
             return false;
         if (step.Record is CodexRecord codex) return await CodexDriver.ExecuteAsync(this, step, codex);
+        if (step.Role == StepRole.Input && step.Record is not ModChoiceRecord) await WaitForActEntryAsync(step);
         if (step.Role is StepRole.Input or StepRole.Choice && Script.IsTeammates(step.Record))
             return await TeammateInputAsync(step);
         switch (step.Role)
@@ -1081,6 +1082,20 @@ internal sealed class ReplayController
             default:
                 return true;
         }
+    }
+
+    /// <summary>
+    /// Waits until the act being entered has run its act-entered hooks (<see cref="ActEntry"/>), so an input is not
+    /// performed before effects the recording player saw land first. A screen that waits for a pick (a hook can open
+    /// one) ends the wait: the input may be what answers it.
+    /// </summary>
+    private async Task WaitForActEntryAsync(ReplayStep step)
+    {
+        if (!ActEntry.InProgress) return;
+        Waiting = "Waiting for the act to be entered";
+        Changed?.Invoke();
+        if (!await WaitUntilAsync(() => !ActEntry.InProgress || ScreenAnswer.FindWaiting() != null, 20))
+            Log.Line($"#{step.Record.Index} step {step.Number}: the act was still being entered after 20 s; going on.");
     }
 
     /// <summary>

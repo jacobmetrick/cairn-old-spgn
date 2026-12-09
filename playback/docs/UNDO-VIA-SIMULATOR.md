@@ -1939,3 +1939,29 @@ Back into the event before the fight is new there.
 
 Not checked by hand in the game window: the event's page after the write-back. Only the checksums, the page's options
 and the replay going on clean show it.
+
+### 8.34 The run's deck in a combat load (2026-12-09, Playback 0.9.111)
+
+**Case.** L865GRZWSP5A as in §8.31-8.32: floor 19's jump (#715 to #736) skips console `remove_card SURVIVOR deck`
+(#724), and the loader wrote the fight's piles but not the run's deck, so the game kept the card and its deck
+differed from the room's exit (#754). The trials missed it: the state checksum holds the fight, not the deck.
+
+**The fix.** The engine exports the run's deck (`run_deck`: each card as `SerializableCard` from `save::save_card`, in
+order, through `effective_master_deck_indices`, so a card a thief holds mid-fight is left out). `CombatLoadRunDeck`
+keys the cards by id, upgrade level and enchantment and aligns the game's deck with the engine's by position, with
+difflib's matching blocks as the engine's save writer aligns deck floors: of two equal copies, the one the game's
+removal took (console `remove_card X deck` takes the first in deck order) is the one left unmatched. Unmatched deck
+cards are removed, and each engine card the deck lacks is made with `CardModel.FromSerializable` at the run's floor and
+put at the engine's position, silently. It runs after the room state's Swipe step (§8.15): the engine's deck leaves the
+stolen card out and Swipe has taken its deck copy out, so they agree; run before it, the step and Swipe each removed a
+card in the Thieving Hopper fight (#852). Each change shows as a gap (`run-deck-removed:`, `run-deck-added:`).
+
+**Results (v0.114.0, L865GRZWSP5A).** The replay with loads runs to the tape's end, 546/546, with one divergence (was
+first at #754 and stopping at step 457). Every fight's trials and jump are equal except two:
+- #824, the Grand Finale played right after fight #805's jump to #823 (a load that matches): the state after it differs
+  in `lastExecutedActionId` only (216 after the load, 217 in a plain replay; `--cairn-measure-dump-checksum=824`
+  in both). The play ends the fight, and one action fewer ran than in the recording. Not looked into further.
+- Fight #911: 2 of 6 trials and its jump differ. Not looked into.
+
+**Sweeps** (this change): loader-rooms 86/89, 87 jumps equal; stepback-rooms in-fight and rewards 19/19;
+loader-v0111 with trials 11/13, 206/206: each equal to its baseline, and no deck change in any of their loads.

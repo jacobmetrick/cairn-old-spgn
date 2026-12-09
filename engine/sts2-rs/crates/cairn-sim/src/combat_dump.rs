@@ -190,7 +190,22 @@ fn load_extras(d: &TapeDriver, c: &sts2_core::CombatState) -> Value {
         "extra_turns": c.combat_log.extra_turns_taken_this_combat, "impaled": impaled, "skip_ticks": skip_ticks,
         "history": history(c), "next_choice_id": d.next_choice_id(), "escaped": escaped,
         "heist_recovered_gold": c.heist_recovered_gold, "hunt_card_rewards": hunt_card_rewards(c), "swipe": swipe,
-        "run_relics": run_relics(&d.rm.run_state), "relic_bags": relic_bags(&d.rm.run_state)})
+        "run_relics": run_relics(&d.rm.run_state), "relic_bags": relic_bags(&d.rm.run_state),
+        "run_deck": run_deck(d)})
+}
+
+/// The run's deck in order, each card as the game saves it (`SerializableCard`, from `save::save_card`, without its
+/// floor), as the deck view shows it mid-fight (a card a thief holds is out: `effective_master_deck_indices`). The
+/// fight's piles don't carry the deck, so a card added to or removed from it during the fight (a dev console
+/// `card ... deck` or `remove_card ... deck`) shows only here.
+fn run_deck(d: &TapeDriver) -> Value {
+    Value::Array(
+        sts2_wire::emit::run_manager::effective_master_deck_indices(&d.rm)
+            .into_iter()
+            .filter_map(|i| d.rm.run_state.master_deck.get(i))
+            .map(|c| crate::save::save_card(c, 0))
+            .collect(),
+    )
 }
 
 /// The run's relics in order (the game's `Player.Relics`). A fight's own relic rows are only the ones with a combat

@@ -170,6 +170,7 @@ internal static class CombatLoader
         LoadMonsters(state, cs, moves, res);
         SetAppliers(load, res.Gaps);
         CombatLoadRoomState.Write(load, state, player, cs, MonstersByUid, Canonical, res.Gaps);
+        CombatLoadRunDeck.Load(load, player, res.Gaps);
         LoadImpaled(load, state, pcs, res);
         LoadRngs(load, run, player);
         if (logged != null) SetLogged(logged, res.Gaps);
@@ -358,7 +359,7 @@ internal static class CombatLoader
     /// Scythe's damage...), set by name on the combat card and on its deck card, which a play grows alike
     /// (GeneticAlgorithm.OnPlay buffs its DeckVersion too).
     /// </summary>
-    private static void SetSavedProps(CardModel card, JsonObject? props, List<string> gaps)
+    internal static void SetSavedProps(CardModel card, JsonObject? props, List<string> gaps)
     {
         if (props?["ints"] is not JsonArray ints) return;
         foreach (var target in new[] { card, card.DeckVersion })

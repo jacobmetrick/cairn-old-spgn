@@ -65,7 +65,8 @@ switches or sets, change both. Setup, results and the Linux-only differences are
   on to the tape's end. Pass: clean, with every Back landed. `-Set SET` runs the cases of `SET.tsv` on `SET\full`:
   - `back-v0111` (v0.111.0): a Back inside the rewards screen Tiny Mailbox's HEAL offers (05_10_2026_1P), and the
     Fake Merchant's three purchases (18E0P229R2SD).
-  - `back-more` (v0.114.0): Crystal Sphere's mini-game overlay, closed before the event's copy (29NTCMDF6R1Q).
+  - `back-more` (v0.114.0): Crystal Sphere's mini-game overlay, closed before the event's copy (29NTCMDF6R1Q);
+    Battleworn Dummy's fight, the event's copy written back over it (ER0ZY92QYFGU, §8.32).
 
 ## Numbers (2026-12-07, Playback 0.9.90, engine 8ea26722)
 

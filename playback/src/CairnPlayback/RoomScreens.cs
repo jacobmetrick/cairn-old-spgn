@@ -28,13 +28,15 @@ internal static class RoomScreens
     /// <summary>The kind of the current room when a copy can be taken or written back there, or null.</summary>
     public static CopyKind? Kind()
     {
-        if (CombatManager.Instance.IsInProgress || GameBuild.IsChangingRooms) return null;
+        // In an event's fight the event's room is still under the combat room (§8.32): not a room copy's kind.
+        if (CombatManager.Instance.IsInProgress || GameBuild.IsChangingRooms || FightCopies.InEventFight()) return null;
         if (NRestSiteRoom.Instance is { } rest && GodotObject.IsInstanceValid(rest) && rest.IsInsideTree()) return CopyKind.RestSite;
         // A shop, or a custom event screen that is a shop (it shows a merchant's stock on the game's own rug).
         if (Rug() != null) return CopyKind.Shop;
-        // An event shown in the game's standard layout; another custom event screen and an event's fight are not rebuilt.
+        // An event's page: in the game's standard layout, or in its combat layout before the fight starts there (§8.32).
+        // Another custom event screen is not rebuilt.
         if (NEventRoom.Instance is { Layout: { } layout } ev && GodotObject.IsInstanceValid(ev) && ev.IsInsideTree()
-            && ev.CustomEventNode == null && layout is not NCombatEventLayout) return CopyKind.Event;
+            && ev.CustomEventNode == null && layout is not NCombatEventLayout { HasCombatStarted: true }) return CopyKind.Event;
         return null;
     }
 
@@ -166,6 +168,30 @@ internal static class RoomScreens
             foreach (var f in t.GetFields(Inst | BindingFlags.DeclaredOnly))
                 if (f.FieldType.IsPrimitive || f.FieldType.IsEnum) d[f] = f.GetValue(slot);
         return d;
+    }
+
+    /// <summary>
+    /// After an event's copy is written back over the event's fight (§8.32): the event's room node made again, as the
+    /// game does when the fight ends and the event resumes (<c>EventRoom.Resume</c>: a new <see cref="NEventRoom"/> for
+    /// the local event), map travel off while the event isn't finished, the room's music and the top bar. Returns what
+    /// could not be done.
+    /// </summary>
+    public static List<string> RebuildEventRoom()
+    {
+        var fails = new List<string>();
+        try
+        {
+            var state = RunManager.Instance.DebugOnlyGetState();
+            if (state?.CurrentRoom is not MegaCrit.Sts2.Core.Rooms.EventRoom room) throw new InvalidOperationException("not in the event's room");
+            var ev = RunManager.Instance.EventSynchronizer.GetLocalEvent();
+            bool preFinished = room.GetType().GetField("_isPreFinished", Inst)?.GetValue(room) is true;
+            MegaCrit.Sts2.Core.Nodes.NRun.Instance?.SetCurrentRoom(NEventRoom.Create(ev, state, preFinished));
+            if (!ev.IsFinished) NMapScreen.Instance?.SetTravelEnabled(enabled: false);
+            MegaCrit.Sts2.Core.Nodes.Audio.NRunMusicController.Instance?.UpdateTrack();
+        }
+        catch (Exception ex) { fails.Add("event-room:" + (ex.InnerException ?? ex).GetType().Name); }
+        fails.AddRange(RewardScreen.RefreshTopBar());
+        return fails;
     }
 
     private static readonly MethodInfo? UpdateRestOptions = typeof(NRestSiteRoom).GetMethod("UpdateRestSiteOptions", Inst);

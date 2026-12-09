@@ -1861,3 +1861,58 @@ differences follow from it and were not looked into.
 **Sweeps** (on 0.9.102 with this change and a potion-bar sync that §8.30's refresh replaces): loader-rooms 86/89, 87
 jumps equal; stepback-rooms in-fight and rewards 19/19; loader-v0111 with trials 11/13, 206/206: each equal to its
 baseline.
+
+### 8.32 Back from an event's fight to the event, from its in-memory copy (2026-12-09, Playback 0.9.108)
+
+§8.21 and §8.28 left one Back in an event as a room load: from inside the fight an event option starts (Battleworn
+Dummy, Dense Vegetation, The Lantern Key, Punch Off) to the event's decisions before it. It is now a write-back of the
+event's copy over the fight in progress, checksum-equal to the copy.
+
+**How the game runs an event's fight (confirmed, code, v0.114.0).** The option calls
+`EventModel.EnterCombatWithoutExitingEvent`; `EventCombatSynchronizer.EnterCombat` makes a `CombatRoom` with the
+event's ID as `ParentEventId` and pushes it over the event's room (`RunManager.EnterRoomWithoutExitingCurrentRoom`:
+`RunState._currentRooms` holds both). In the standard layout the combat room's node replaces the event's, and when the
+fight ends `ResumePreviousRoom` pops the combat room and makes a new `NEventRoom` for the event (`EventRoom.Resume`).
+In the combat layout (`NCombatEventLayout`: The Lantern Key, Punch Off) the event's page already shows the fight's
+creatures, from `EventCombatSynchronizer.CombatStateForLayout`, and the fight uses that same combat state.
+
+**What a Back does.**
+- The event's copies are kept over its fight. A room entry cleared every copy; now, when the room entered is an event's
+  fight (`FightCopies.InEventFight`: a combat room with a parent event over another room), the event's copies stay. The
+  copy limit (80) drops the oldest fight copy first, so a long fight keeps them.
+- `StepBack` writes one back when the target has an event copy, the replay is in that event's fight, no action is
+  running, no screen is over the fight, and the replay isn't paused at a choice inside an action
+  (`FightCopies.CanRestoreOverEventFight`). The fight ends first as the game ends it when its room is left
+  (`CombatRoom.Exit`: `CombatManager.Reset(graceful)` cancels the turn loop and detaches the creatures); then the copy
+  is written back. Its roots (`Memento.Roots(rooms: true)`) hold the run state with its room stack, the combat manager
+  (no fight), the event synchronizer with the event's combat synchronizer (no fight asked for yet) and the action
+  queues, so the model is back as it was before the option. The screen is the game's resume: a new `NEventRoom` for the
+  local event on the run's room container, map travel off while the event isn't finished, the music and the top bar
+  (`RoomScreens.RebuildEventRoom`). The replay plays the option again and the game enters the fight again.
+- The event's page in the combat layout now takes copies before the fight starts (`RoomScreens.Kind`: the layout counts
+  as an event's until `HasCombatStarted`), so a Back between its pages is a write-back too. During an event's fight
+  `RoomScreens.Kind` is null: the event's room is still on the room stack, and its node may still be in the tree.
+- A fix on the way: a Back inside a fight looked for the target's copy of any kind (`FightCopies.Has`), so the event's
+  copy kept over the fight was written back as a fight copy, without ending the fight (the option then found no options
+  on the page). The fight's own path now takes only fight copies (`HasFight`).
+
+Not covered (a room load, as before): a Back from the fight's rewards screen (the screen is over the fight), and from a
+choice inside an action of the fight (§8.24). Dense Vegetation and Punch Off end their event with the fight; only the
+Back into the event before the fight is new there.
+
+**Checked** (headless, `sts2env.ps1 check -Back`, without engine states):
+- ER0ZY92QYFGU (v0.114.0), Battleworn Dummy on floor 38, standard layout: `2506:1` (from the fight's first play) "back
+  1/1 to #2501", the copy written back in 20 ms (the room load: 840 ms), checksum equal, then clean to the end: 1354/1354
+  steps, 1426 of 1425 recorded checksums compared (one again after the Back), 0 differ. `2513:4` (Backs inside the
+  fight, then to its first play) clean as before.
+- 1HL0FGUW3PPU (v0.113.1), The Lantern Key on floor 20, combat layout: `597:2` "back 2/2 to #592, #591": the event's
+  copy of FIGHT over the Mysterious Knight's fight (21 ms, checksum equal), then the copy of KEEP_THE_KEY on the event's
+  page in the combat layout; clean to the end, 531/531, 608 of 607 checksums, 0 differ.
+- Punch Off's only tape (TP82NXS6L4Y2) has a console `kill all` as the fight's only decision, and Dense Vegetation's
+  are a co-op pair; neither was run.
+- The Back sweeps on this change (`sweep-efb`, `sweep-efb111`): `back-more` 2/2 with the new case `event-fight`
+  (ER0ZY92QYFGU `2506:2`: "back 2/2 to #2501, #2495", the second a room load into floor 37), `back-cases` 13/13 and
+  `back-v0111` 2/2, each equal to its baseline. The input set `back-more\full` in sts2-envs now holds ER0ZY92QYFGU too.
+
+Not checked by hand in the game window: the event's page after the write-back. Only the checksums, the page's options
+and the replay going on clean show it.

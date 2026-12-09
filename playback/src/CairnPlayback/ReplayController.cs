@@ -625,7 +625,7 @@ internal sealed class ReplayController
         _loadedRoomEntered = true;
         _combatBegan = null;
         ModState?.OnRoomEntered();
-        FightCopies.Clear();
+        FightCopies.OnRoomEntered();
         StepBack.OnRoomEntered(this);
         UndoMeasure.OnRoomEntered();
         Observe(BoundaryType.RoomEnter, snapshot);

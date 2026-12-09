@@ -31,6 +31,30 @@ internal static class FightCopies
 
     public static void Clear() => Copies.Clear();
 
+    /// <summary>The current room is an event's fight: a combat room the event entered over its own room, which stays
+    /// under it on the room stack (§8.32).</summary>
+    public static bool InEventFight() =>
+        RunManager.Instance.DebugOnlyGetState() is { CurrentRoomCount: > 1, CurrentRoom: MegaCrit.Sts2.Core.Rooms.CombatRoom { ParentEventId: not null } };
+
+    /// <summary>On a room entry the copies of the room before go, except an event's copies when the room entered is
+    /// that event's fight: a step back from the fight to the event's decisions writes them back (§8.32).</summary>
+    public static void OnRoomEntered()
+    {
+        if (InEventFight()) Copies.RemoveAll(c => c.Kind != CopyKind.Event);
+        else Copies.Clear();
+    }
+
+    /// <summary>Keeps at most <see cref="Max"/> copies: the oldest fight copy goes first, so a long event fight keeps
+    /// the event's copies taken before it.</summary>
+    private static void Trim()
+    {
+        while (Copies.Count > Max)
+        {
+            int k = Copies.FindIndex(c => c.Kind == CopyKind.Fight);
+            Copies.RemoveAt(k >= 0 ? k : 0);
+        }
+    }
+
     private static readonly FieldInfo? StateDisplay = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCreature).GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo? PowerContainer = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCreatureStateDisplay).GetField("_powerContainer", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly MethodInfo? OnPowerApplied = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NPowerContainer).GetMethod("OnPowerApplied", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -54,6 +78,9 @@ internal static class FightCopies
     }
 
     public static bool Has(int record) => Copies.Any(c => c.Record == record);
+
+    /// <summary>A copy taken inside the current fight before <paramref name="record"/> (not an event's copy kept over its fight).</summary>
+    public static bool HasFight(int record) => Copies.Any(c => c.Record == record && c.Kind == CopyKind.Fight);
 
     /// <summary>A copy taken outside the fight (a reward screen, a rest site, a shop, an event) before <paramref name="record"/>.</summary>
     public static bool HasInRoom(int record) => Copies.Any(c => c.Record == record && c.Kind != CopyKind.Fight);
@@ -108,7 +135,7 @@ internal static class FightCopies
             copy.Kind = kind;
             copy.Screen = screenNote;
             Copies.Add(copy);
-            if (Copies.Count > Max) Copies.RemoveAt(0);
+            Trim();
         }
         catch (Exception ex) { ModEntry.LogError($"In-room undo: could not copy the run ({kind}) at record #{record}: {ex.Message}"); }
     }
@@ -197,6 +224,51 @@ internal static class FightCopies
             + (closed ? "; a screen the option left open closed first" : "");
     }
 
+    /// <summary>In an event's fight, idle and with no screen over it (not on its rewards screen), with the event's copy
+    /// taken before <paramref name="record"/>.</summary>
+    public static bool CanRestoreOverEventFight(int record) =>
+        Copies.Any(c => c.Record == record && c.Kind == CopyKind.Event) && InEventFight() && !GameBuild.IsChangingRooms
+        && MegaCrit.Sts2.Core.Nodes.Screens.Overlays.NOverlayStack.Instance?.Peek() == null
+        && !RunManager.Instance.ActionExecutor.IsRunning;
+
+    /// <summary>
+    /// A step back from an event's fight to a decision of the event before it (§8.32). The fight ends as the game ends
+    /// it when its room is left (<c>CombatRoom.Exit</c>: <see cref="CombatManager.Reset"/>, which cancels the turn
+    /// loop and detaches the creatures); then the event's copy is written back, which puts the room stack, the event,
+    /// its synchronizers (the event's fight not yet asked for) and the combat manager back as they were before the
+    /// option; then the event's room node is made again. Returns a line for the log, or null when there is no copy.
+    /// </summary>
+    public static async Task<string?> RestoreOverEventFightAsync(ReplayController rc, int record)
+    {
+        int at = Copies.FindIndex(c => c.Record == record && c.Kind == CopyKind.Event);
+        if (at < 0 || !InEventFight()) return null;
+        var copy = Copies[at];
+        long t0 = Stopwatch.GetTimestamp();
+        bool started = CombatManager.Instance.IsInProgress;
+        CombatManager.Instance.Reset(graceful: true);
+        for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
+        int errors = 0, writes = 0;
+        bool exact = false;
+        while (writes < 4 && !exact)
+        {
+            errors += copy.Restore();
+            writes++;
+            for (int i = 0; i < 2; i++) await rc.NextFrameAsync();
+            exact = UndoMeasure.Checksum() == copy.Checksum;
+        }
+        int renewed = copy.RenewSources();
+        double restoreMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        Copies.RemoveRange(at + 1, Copies.Count - at - 1);
+        long t1 = Stopwatch.GetTimestamp();
+        var fails = RoomScreens.RebuildEventRoom();
+        // The new page shows its options, as at the copy's decision.
+        if (!await rc.WaitUntilAsync(() => RoomScreens.Kind() == CopyKind.Event && RoomScreens.Idle(CopyKind.Event), 3)) fails.Add("page-not-idle");
+        double screenMs = (Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency;
+        return $"in-memory copy of record #{record} (event) written back over the event's fight ({(started ? "under way" : "still starting")}) in {restoreMs:F1} ms ({writes} write(s), {errors} field errors, checksum {(exact ? "equal to the copy's" : "DIFFERS from the copy's")}"
+            + (renewed > 0 ? $", {renewed} completion source(s) renewed" : "") + $"), event room in {screenMs:F0} ms"
+            + (fails.Count > 0 ? $" (screen: {string.Join(", ", fails)})" : "");
+    }
+
     /// <summary>The current room's reward screen (a won fight's, or one an option offered), also under a card reward's
     /// pick screen.</summary>
     private static NRewardsScreen? RewardScreenOf() =>
@@ -215,7 +287,7 @@ internal static class FightCopies
             var copy = Memento.Capture(Memento.Roots(), UndoMeasure.Checksum());
             copy.Record = record;
             Copies.Add(copy);
-            if (Copies.Count > Max) Copies.RemoveAt(0);
+            Trim();
         }
         catch (Exception ex) { ModEntry.LogError($"In-room undo: could not copy the run at record #{record}: {ex.Message}"); }
     }
@@ -226,7 +298,7 @@ internal static class FightCopies
     /// </summary>
     public static async Task<string?> RestoreAsync(ReplayController rc, int record)
     {
-        int at = Copies.FindIndex(c => c.Record == record);
+        int at = Copies.FindIndex(c => c.Record == record && c.Kind == CopyKind.Fight);
         if (at < 0 || RunManager.Instance.DebugOnlyGetState()?.Players[0] is not { PlayerCombatState: { } pcs } player) return null;
         var copy = Copies[at];
         long t0 = Stopwatch.GetTimestamp();

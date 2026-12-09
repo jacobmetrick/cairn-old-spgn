@@ -120,7 +120,7 @@ internal static class StepBack
         // executor doesn't count as running: a write-back there leaves that action waiting, and the turn never ends
         // (LHDBKP9JATAT #910). Such a Back loads the room.
         bool idleInFight = CombatManager.Instance.IsInProgress && !RunManager.Instance.ActionExecutor.IsRunning && !AtChoice(rc);
-        if (FightCopies.Has(target) && idleInFight)
+        if (FightCopies.HasFight(target) && idleInFight)
         {
             rc.Restarting = false;
             int left = remaining ?? 0;
@@ -134,6 +134,14 @@ internal static class StepBack
             rc.Restarting = false;
             int left = remaining ?? 0;
             if (rc.RequestRewind(target, () => FightCopies.RestoreInRoomAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
+        }
+        // From an event's fight to a decision of the event before it (§8.32): the fight ends, the event's copy is
+        // written back, and the event's page is made again.
+        if (!AtChoice(rc) && FightCopies.CanRestoreOverEventFight(target))
+        {
+            rc.Restarting = false;
+            int left = remaining ?? 0;
+            if (rc.RequestRewind(target, () => FightCopies.RestoreOverEventFightAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
         }
         // Inside the current fight without a copy of the target (the replay arrived in this fight by a step back's
         // engine load): write back the fight's earliest copy and let the game replay the actions from there to the

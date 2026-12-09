@@ -156,9 +156,14 @@ player, so a teammate's choice no longer completes the local player's pending cl
 **A teammate's pick that arrives first (0.5.9).** A teammate's card, removal or upgrade reward is claimed by their
 selection (`RewardSelectedMessage`) and then their pick (a player choice). The location buffer holds the selection
 until this player reaches the teammate's location, while the choice is handled at once, so the choice can come first
-(and a replay can feed them in that order). The game keeps such a choice under its choice ID and the reward takes it.
-The Recorder keeps it too: when the selection arrives, the choice held under that player's next choice ID completes the
-claim. Before 0.5.9 the claim was not written (seen on co-op tapes 0HMKWXD21573 and UKZK8EKNGQ67 replayed, 2026-12-06).
+(and a replay can feed them in that order). The game keeps such a choice under its choice ID, and each pass of the
+reward's screen reserves the player's next choice ID and takes the choice held under it. Since 0.5.9 the Recorder
+matches a teammate's choices to their reward the same way, by ID and not by order: on selection the reward waits for
+that player's next choice ID (a choice already held under it completes the claim at once); an alternative such as skip
+(an index past the cards) moves it to the following ID; a choice with a later ID means the screen was left, so the
+reward stops waiting and the choice is held for the next selection. Before 0.5.9 the claim was not written when the
+choice came first, and a pick after a skipped screen could be matched to the wrong reward (seen on co-op tapes
+0HMKWXD21573 and UKZK8EKNGQ67 replayed, 2026-12-06 and 2026-12-08).
 
 **Inferred, not yet seen in a played run:** a `RewardSelectedMessage` can arrive before the teammate's reward set
 exists; `RewardsSetSynchronizer` then buffers it itself and applies it when the set begins, so its kind-13 record can

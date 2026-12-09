@@ -88,6 +88,8 @@ internal sealed partial class RecordingSession
     // A teammate's choice that arrived before the reward it completes (see RecordRemoteRewardSelected), by player and
     // choice ID. Not cleared at room boundaries: the choice can arrive before this machine enters the room.
     private readonly Dictionary<(ulong Owner, uint ChoiceId), NetPlayerChoiceResult> _earlyChoices = new();
+    // The choice ID a teammate's pending card, removal or upgrade reward waits for (its next pick).
+    private readonly Dictionary<ulong, uint> _pendingChoiceIds = new();
     private readonly HashSet<Reward> _skippedRewards = new(ReferenceEqualityComparer.Instance);
     // Owner of each game action seen starting, for action_resumed records.
     private readonly Dictionary<uint, ulong> _actionOwners = new();
@@ -820,6 +822,7 @@ internal sealed partial class RecordingSession
         _deckIndices.Clear();
         _pendingCardRewards.Clear();
         _pendingDeckRewards.Clear();
+        _pendingChoiceIds.Clear();
         _pendingShops.Clear();
         _skippedRewards.Clear();
         _actionOwners.Clear();
@@ -1153,11 +1156,40 @@ internal sealed partial class RecordingSession
         CoverModScreens(player.NetId);
         Emit(TapeRecords.Choice(NextAnchor(), choiceId, player.NetId, Serialize(result), (int)result.type,
             GameFacts.CurrentEventPage(_state)), LocalInput(player.NetId));
-        if (player.NetId != GameFacts.LocalOwner(_state) && !_pendingCardRewards.ContainsKey(player.NetId)
-            && !_pendingDeckRewards.ContainsKey(player.NetId))
-            _earlyChoices[(player.NetId, choiceId)] = result;
-        ObserveChoice(player.NetId, result);
+        if (player.NetId != GameFacts.LocalOwner(_state)) ObserveTeammateChoice(player.NetId, choiceId, result);
+        else ObserveChoice(player.NetId, result);
     });
+
+    private bool HasPendingReward(ulong owner) => _pendingCardRewards.ContainsKey(owner) || _pendingDeckRewards.ContainsKey(owner);
+
+    /// <summary>
+    /// A teammate's choice, matched to their pending reward by choice ID rather than by order (see
+    /// <see cref="RecordRemoteRewardSelected"/>): the pending reward's own pick completes it; a choice with a later ID
+    /// means the reward is no longer waiting (its screen was left), and the choice is kept for the reward that will take
+    /// it. A pick that leaves the reward open (an alternative such as skip) moves it on to the next ID: if the same screen
+    /// asks again, the reward reserves that one.
+    /// </summary>
+    private void ObserveTeammateChoice(ulong owner, uint choiceId, NetPlayerChoiceResult result)
+    {
+        if (_pendingChoiceIds.TryGetValue(owner, out uint expected) && HasPendingReward(owner))
+        {
+            if (choiceId == expected)
+            {
+                ObserveChoice(owner, result);
+                if (HasPendingReward(owner)) _pendingChoiceIds[owner] = expected + 1;
+                else _pendingChoiceIds.Remove(owner);
+                return;
+            }
+            if (choiceId > expected)
+            {
+                _pendingCardRewards.Remove(owner);
+                _pendingDeckRewards.Remove(owner);
+                _pendingChoiceIds.Remove(owner);
+            }
+        }
+        if (!HasPendingReward(owner)) _earlyChoices[(owner, choiceId)] = result;
+        ObserveChoice(owner, result);
+    }
 
     /// <summary>
     /// Uses a choice to complete the same player's pending card reward or card removal, and remembers deck picks.
@@ -1275,21 +1307,23 @@ internal sealed partial class RecordingSession
     /// the selection itself: <c>RunLocationTargetedMessageBuffer</c> holds a <c>RewardSelectedMessage</c> until this
     /// player reaches the teammate's location, while <c>PlayerChoiceMessage</c>s are handled at once (and a replay
     /// feeds them in its own order). The game keeps such a choice by ID (<c>PlayerChoiceSynchronizer</c>) and the reward
-    /// takes it when it reserves that player's next choice ID. So the reward is completed here from the choice held
-    /// under that ID, which is the player's next one now, before the reward reserves it.
+    /// takes it when it reserves that player's next choice ID (each pass of a card reward's screen reserves a new one).
+    /// So the reward waits for the player's next choice ID as it is now, before the reward reserves it, and is completed
+    /// at once from a choice already held under that ID (<see cref="ObserveTeammateChoice"/>).
     /// </remarks>
     public void RecordRemoteRewardSelected(Reward reward)
     {
         if (OwnerOf(reward) is not { } owner || owner == GameFacts.LocalOwner(_state)) return;
         RecordRewardSelected(reward);
-        Guarded("early reward choice", () =>
+        Guarded("teammate reward choice", () =>
         {
-            if (_earlyChoices.Count == 0 || !_pendingCardRewards.ContainsKey(owner) && !_pendingDeckRewards.ContainsKey(owner)) return;
+            if (!HasPendingReward(owner)) return;
             int slot = _state.GetPlayerSlotIndex(owner);
             var ids = _choices?.ChoiceIds;
             uint next = ids != null && slot >= 0 && slot < ids.Count ? ids[slot] : 0u;
+            _pendingChoiceIds[owner] = next;
             foreach (var key in _earlyChoices.Keys.Where(k => k.Owner == owner && k.ChoiceId < next).ToList()) _earlyChoices.Remove(key);
-            if (_earlyChoices.Remove((owner, next), out var early)) ObserveChoice(owner, early);
+            if (_earlyChoices.Remove((owner, next), out var early)) ObserveTeammateChoice(owner, next, early);
         });
     }
 

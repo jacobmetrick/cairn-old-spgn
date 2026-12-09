@@ -340,3 +340,16 @@ including force pushes, are not blocked. Change it in Settings → Rules → Rul
 state (kind 14) when its build inventory has no mod affecting gameplay (spgn-spec `design/mod-declared-data.md` 7.1).
 `git subtree split --prefix engine` -> `9f5a33ac` (1 commit on `0bc71e1a`, tree equal to `HEAD:engine`), pushed to the
 fork's `cairn/modifiers` as a fast-forward (`0bc71e1a..9f5a33ac`). The lock now pins `9f5a33ac` with its tree.
+
+## Status: migration complete (2026-12-08)
+
+B1 to B6 are done, mentor-accuracy is retired, and the solomon CI runs from this repository (sts2-envs
+`ci/solomon/README.md`). What is left is the user's to do, or optional:
+
+- **B3, last step (after about 2026-12-15, a week without use):** remove the old checkouts and their worktrees, or rename
+  them to `*.old`: `cairn-recorder`, `cairn-playback`, `spgn-spec`, `spgn-spec-wt-*`, `cairn-playback-wt` and the
+  frozen `mentor-accuracy`. Check first that none has uncommitted work; mentor-accuracy's `work\`,
+  `discussion-draft.md` and its uncommitted `tape-results.*` were left there on purpose.
+- **B7:** point the Workshop descriptions at `recorder/` and `playback/` here at the next update (the user, on Steam).
+  `spec/LICENSE` still attributes to `github.com/jacobmetrick/spgn-spec`; that archived URL still resolves.
+- **B8:** optional, not started.

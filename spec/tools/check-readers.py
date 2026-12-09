@@ -21,7 +21,7 @@ from pathlib import Path
 SPEC = Path(__file__).resolve().parent.parent
 CORE = ['Preamble', 'Action', 'Choice', 'Boundary', 'Session', 'Aux', 'Fault', 'Checksum', 'RewardClaim', 'ShopBuy',
         'RestOption', 'NetIdTable', 'PlayResolved']
-OURS = {13: 'NetMessage', 15: 'ConsoleCommand', 16: 'ModChoice'}   # Playback's RecordKind beyond the core
+OURS = {13: 'NetMessage', 15: 'ConsoleCommand', 16: 'ModChoice', 17: 'ConsoleResult'}   # Playback's RecordKind beyond the core
 RESULTS = {0: 'Victory', 1: 'Defeat', 2: 'Abandoned'}
 
 

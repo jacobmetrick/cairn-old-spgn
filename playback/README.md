@@ -124,7 +124,7 @@ the run used the console, the log opens with a note. A command waits until the g
 of earlier records, because the console runs it at once. Checked with the spgn-spec vector `cairn-console`, and in the
 game (2026-12-03, headless): a played v0.114.0 run with 11 commands (SAVFMT3ADC5Z) replays with no divergence, 70/70.
 
-**Console command results (0.9.100, Cairn E14 part B):** Cairn Recorder 0.5.9 also writes the game's answer to each command
+**Console command results (0.9.103, Cairn E14 part B):** Cairn Recorder 0.5.9 also writes the game's answer to each command
 (kind 17): whether it ran, its message, the seed it gave an encounter, the exception it threw. A seedless `fight`
 rolls its encounter's seed from the operating system's random source; the replay gives the encounter the recorded
 seed instead (`DebugRandomizeRng` sets it through `DebugSetRng` while the command runs; game v0.113.0 on). With a

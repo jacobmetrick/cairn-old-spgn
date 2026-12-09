@@ -124,6 +124,14 @@ the run used the console, the log opens with a note. A command waits until the g
 of earlier records, because the console runs it at once. Checked with the spgn-spec vector `cairn-console`, and in the
 game (2026-12-03, headless): a played v0.114.0 run with 11 commands (SAVFMT3ADC5Z) replays with no divergence, 70/70.
 
+**Console command results (0.9.100, Cairn E21):** Cairn Recorder 0.5.9 also writes the game's answer to each command
+(kind 17): whether it ran, its message, the seed it gave an encounter, the exception it threw. A seedless `fight`
+rolls its encounter's seed from the operating system's random source; the replay gives the encounter the recorded
+seed instead (`DebugRandomizeRng` sets it through `DebugSetRng` while the command runs; game v0.113.0 on). With a
+recorded answer a refusal is no longer inferred: refused both times goes on, and a command refused in one and run in
+the other is a divergence at the command. Checked with the spgn-spec vector `cairn-console-result`; **not yet seen in
+a played run.**
+
 **Mod state (0.9.21, Cairn E13 part B):** Cairn Recorder 0.4.0 writes the mod-owned parts of the run save as kind-14
 ModState records (at the first save with mod state, and after each resume) and a digest of them on room-entry
 boundaries (key 30). The replay:

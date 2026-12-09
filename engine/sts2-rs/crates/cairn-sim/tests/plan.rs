@@ -111,3 +111,35 @@ fn map_inputs_and_unmodelled_commands_are_refused() {
         "no fight to plan"
     );
 }
+
+#[test]
+fn offers_lists_the_engines_actions_and_at_a_map_choice_the_map() {
+    let d = &mut driver("offers");
+    let out = cairn_sim::plan::plan(d, &lines(&["@offers"]), 0).expect("plan");
+    assert!(
+        out[0].starts_with(&format!("# engine: phase {}; ", d.phase())),
+        "{out:#?}"
+    );
+    let offered: Vec<&String> = out
+        .iter()
+        .filter(|l| l.starts_with("# engine: offer "))
+        .collect();
+    assert_eq!(offered.len(), d.actions().len(), "{out:#?}");
+    // Plays nothing: the run is where it was.
+    let before = d.actions();
+    cairn_sim::plan::plan(d, &lines(&["@offers"]), 0).expect("plan");
+    assert_eq!(d.actions(), before);
+    for _ in 0..20 {
+        if d.phase() == "map_choice" {
+            break;
+        }
+        let first = d.actions()[0].clone();
+        d.rm_take_action(&first).expect("action");
+    }
+    assert_eq!(d.phase(), "map_choice");
+    let out = cairn_sim::plan::plan(d, &lines(&["@offers"]), 0).expect("plan");
+    assert!(
+        out.iter().any(|l| l.starts_with("# engine: map [")),
+        "{out:#?}"
+    );
+}

@@ -10,6 +10,8 @@
 //! - `@turn`: the engine's policy plays this turn's cards and ends it;
 //! - `@fight`: `@turn` until the fight is over;
 //! - `@end`: end the turn without playing;
+//! - `@offers`: `# engine:` lines with what the engine offers at this point (Neow's options, a reward screen, a card
+//!   reward, a shop's stock): its available actions, for planning a draft's picks outside fights;
 //! - `#` comments and blank lines: passed on.
 //!
 //! Out come `@play NUMBER CARD [TARGET]` (the card's combat number, its model entry, the target's creature id),
@@ -67,9 +69,13 @@ pub fn plan(d: &mut TapeDriver, script: &[String], seed: u64) -> Result<Vec<Stri
             "@turn" => turn(d, seed, &mut n, &mut out),
             "@fight" => fight(d, seed, &mut n, &mut out),
             "@end" => end_turn(d, &mut out),
+            "@offers" => {
+                offers(d, &mut out);
+                Ok(())
+            }
             h if h.starts_with('@') => {
                 return Err(format!(
-                    "\"{line}\": plan takes @turn, @fight, @end and console lines; put other inputs in the draft before it"
+                    "\"{line}\": plan takes @turn, @fight, @end, @offers and console lines; put other inputs in the draft before it"
                 ))
             }
             _ => {
@@ -205,6 +211,40 @@ fn target_id(d: &TapeDriver, slot: usize) -> Option<i64> {
     let sd = sts2_wire::emit::combat_state_to_value(d.rm.combat.as_ref()?).ok()?;
     let enc = items(get(&sd, "encounter"));
     as_int(get(enc.get(slot)?, "uid")).map(|u| u - 1)
+}
+
+/// `@offers`: the phase, HP and gold, then one `# engine: offer` line per available action (Neow's options, a reward
+/// screen's rewards, a card reward's cards, a shop's stock with prices; at a map choice, the act's map), so a draft's
+/// picks can be planned from them.
+fn offers(d: &TapeDriver, out: &mut Vec<String>) {
+    use sts2_wire::emit::run_manager as emit_rm;
+    out.push(format!(
+        "# engine: phase {}; room {}; gold {}; deck {}; relics {}; potions {}",
+        d.phase(),
+        emit_rm::current_room(&d.rm),
+        emit_rm::gold(&d.rm),
+        emit_rm::master_deck(&d.rm).join(" "),
+        emit_rm::relics(&d.rm).join(" "),
+        emit_rm::potions(&d.rm).join(" ")
+    ));
+    if let Some((a, b, c)) = emit_rm::neow_offers(&d.rm) {
+        out.push(format!("# engine: neow {a} | {b} | {c}"));
+    }
+    for (name, v) in [
+        ("rewards", emit_rm::reward_screen(&d.rm)),
+        ("card reward", emit_rm::card_reward_options(&d.rm)),
+        ("shop", emit_rm::shop_inventory(&d.rm)),
+    ] {
+        if !v.is_null() && v != Value::Array(Vec::new()) {
+            out.push(format!("# engine: {name} {v}"));
+        }
+    }
+    if d.phase() == "map_choice" {
+        out.push(format!("# engine: map {}", emit_rm::act_map(&d.rm)));
+    }
+    for a in d.actions() {
+        out.push(format!("# engine: offer {a}"));
+    }
 }
 
 /// End the turn: `@end TURN` (the game's turn number is the fight's round).

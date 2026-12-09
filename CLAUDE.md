@@ -18,6 +18,15 @@ may be read by reflection as a generic settings source, behind an interface, wit
 version means no scan, never a fault). No other BaseLib feature and no mod built on it may be special-cased. Design:
 `recorder/docs/BASELIB-SETTINGS-SCAN.md`.
 
+## Merge and push without asking (user's rule, 2026-12-08)
+
+Work in your own worktree (`.claude\worktrees\<name>`), never the shared main checkout. When your work is done and
+its checks pass, merge it into `main` and push `main` to origin yourself; don't ask the user first. Never clobber main:
+`git fetch`, then rebase onto or merge in the latest `origin/main`, resolve conflicts keeping both sides' work, rerun
+the checks, and push with a plain (non-force) push. If the push is rejected, repeat from the fetch. Still ask first for
+force pushes, pushes to other people's repos, and the fork's `main` (jacobmetrick/spire-mentor; Cairn engine work goes
+to its `cairn/*` branches). This rule holds until the mods go public on the Workshop, when the user may tighten it.
+
 ## Fast checks (T0) before merging to main
 
 Commit everything, then run `powershell -ExecutionPolicy Bypass -File tools\check-touched.ps1`: it runs the T0 of each

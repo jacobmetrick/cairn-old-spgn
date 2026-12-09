@@ -67,6 +67,10 @@ public static class TapeRows
             // Header key 104, the run's merged locked epochs (core 4.5): in single player the player's own, so a
             // simulator can take the same epochs' cards, relics and potions out of its pools.
             ["locked_epochs"] = h.LockedEpochs,
+            // Run params key 10 (spgn-spec E19): the run's acts as the game drew them at embark, null when the tape
+            // does not say. The draw also reads the profile's discovered acts and mods, which no tape records, so a
+            // simulator takes the acts from here rather than drawing them again.
+            ["acts"] = rp.Acts,
         };
     }
 

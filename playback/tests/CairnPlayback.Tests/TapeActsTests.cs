@@ -1,4 +1,5 @@
 using System.Text;
+using CairnPlayback;
 using Spgn;
 using Xunit;
 
@@ -50,6 +51,14 @@ public class TapeActsTests
     public void AnOlderTapeHasNoActs()
     {
         Assert.Null(ReplaySource.FromTape(Tape(null)).Acts);
+    }
+
+    [Fact]
+    public void TheHeaderRowCarriesTheActsForTheSimulator()
+    {
+        Assert.Equal(new[] { "ACT.OVERGROWTH", "ACT.HIVE", "ACT.GLORY" },
+            (IEnumerable<string>)TapeRows.HeaderOf(Tape(Acts), "t.spgn")["acts"]!);
+        Assert.Null(TapeRows.HeaderOf(Tape(null), "t.spgn")["acts"]);
     }
 
     [Fact]

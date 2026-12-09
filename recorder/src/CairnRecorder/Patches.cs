@@ -95,6 +95,17 @@ internal static class ChooseACardPatch
     }
 }
 
+/// <summary>
+/// A won combat, just before <c>CombatManager</c> raises <c>CombatWon</c>, whose handlers may roll the rewards at once:
+/// <c>EndCombatInternal</c> calls this right before it, and nothing else calls it. See
+/// <c>RecordingSession.OnCombatWinning</c>.
+/// </summary>
+[HarmonyPatch(typeof(SaveManager), nameof(SaveManager.UpdateProgressAfterCombatWon))]
+internal static class CombatWinningPatch
+{
+    private static void Prefix() => RecordingSession.Current?.OnCombatWinning();
+}
+
 [HarmonyPatch(typeof(RewardsSetSynchronizer), nameof(RewardsSetSynchronizer.SelectLocalReward))]
 internal static class SelectRewardPatch
 {

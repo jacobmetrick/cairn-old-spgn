@@ -85,7 +85,9 @@ internal static class GameFacts
                 GameMode = (int)state.GameMode,
                 Modifiers = state.Modifiers.Select(m => m.Id.ToString()).ToList(),
                 ModifierProps = state.Modifiers.Select(ModifierProps).ToList(),
-                Daily = RunManager.Instance.DailyTime.HasValue,
+                // A daily run is in GameMode.Daily. DailyTime (the daily's date, for the score upload) is set only when
+                // the daily screen starts the run, so a replay of a daily, which must not upload, has none.
+                Daily = RunManager.Instance.DailyTime.HasValue || state.GameMode == GameMode.Daily,
                 PlayerCount = state.Players.Count,
 #if !STS2_0113_OR_LATER
                 // v0.111 has no separate flag: custom runs are GameMode.Custom (3).

@@ -7,10 +7,18 @@ namespace CairnRecorder;
 /// <summary>Where the recorder keeps its files: <c>%APPDATA%\SlayTheSpire2\cairn-recorder</c> on Windows.</summary>
 internal static class RecorderPaths
 {
-    public static string Root => Path.Combine(OS.GetUserDataDir(), "cairn-recorder");
+    public static string Root => Path.Combine(UserDataDir, "cairn-recorder");
 
     /// <summary>The folder used before the rename to Cairn Recorder. Read once, never written.</summary>
-    public static string FormerRoot => Path.Combine(OS.GetUserDataDir(), "spgn-recorder");
+    public static string FormerRoot => Path.Combine(UserDataDir, "spgn-recorder");
+
+    /// <summary>
+    /// Godot's user data folder, asked once: it does not change while the game runs, and a write still running off the
+    /// game thread when the game exits (the last in-progress tape) cannot ask Godot any more ("Cannot access a disposed
+    /// object. Object name: 'Godot.OSInstance'").
+    /// </summary>
+    private static string UserDataDir => _userDataDir ??= OS.GetUserDataDir();
+    private static string? _userDataDir;
     public static string Journals => Path.Combine(Root, "journals");
     public static string Tapes => Path.Combine(Root, "tapes");
     /// <summary>Journals that could not be turned into a tape are moved here instead of being deleted.</summary>

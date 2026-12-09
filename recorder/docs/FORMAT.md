@@ -84,7 +84,7 @@ run in a scratch program) against the `sts2.dll` of v0.114.0 and of v0.111.0, in
 | 11 | NetIdTable | Yes, right after the preamble. Same text layout as the reader expects. | `ModelIdSerializationCache` |
 | 1 | Action | Yes: `action.ToNetAction()` serialized with the game's `PacketWriter`, type ID and type name. Only the first start of an action (state `WaitingForExecution`), not its resume after a choice. Also a `NetPlayCardAction` for cards auto-played from a blocking choice (see kind 12). **Extension: key 6** = the game's `GameAction.Id` (absent on auto-play records, which have no game action of their own). | `ActionExecutor.BeforeActionExecuted`, `CardCmd.AutoPlay` |
 | 2 | Choice | Yes: `NetPlayerChoiceResult` serialized with `PacketWriter`, choice ID, type, and event page key inside events. | `PlayerChoiceSynchronizer.PlayerChoiceReceived` |
-| 3 | Boundary | Yes, all eight: run start, room enter (with event ID and rest options), room exit, act enter, combat start (with encounter ID), combat end, turn start (both sides), run end (with relic IDs). RNG counters on all except room exit and turn start; state anchor (HP, max HP, gold, deck CRC-32C, potions, relic count) on all except turn start. **Extension: key 12** = a state anchor per player, keyed by net ID, same layout as key 9 (relic IDs at run end), on the same boundaries as key 9, in multiplayer runs only. Key 9 stays the local player's anchor. | `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered`, `CombatManager.CombatSetUp/CombatEnded/TurnStarted`, `RunManager.OnEnded` |
+| 3 | Boundary | Yes, all eight: run start, room enter (with event ID and rest options), room exit, act enter, combat start (with encounter ID), combat end, turn start (both sides), run end (with relic IDs). RNG counters on all except room exit and turn start (a won combat's end: taken just before `CombatWon`, so before the combat screen rolls the rewards, at every speed setting; 0.5.9, see "Combat end RNG" below); state anchor (HP, max HP, gold, deck CRC-32C, potions, relic count) on all except turn start. **Extension: key 12** = a state anchor per player, keyed by net ID, same layout as key 9 (relic IDs at run end), on the same boundaries as key 9, in multiplayer runs only. Key 9 stays the local player's anchor. | `RunManager.RunStarted/RoomEntered/RoomExited/ActEntered`, `CombatManager.CombatSetUp/CombatEnded/TurnStarted`, `RunManager.OnEnded` |
 | 4 | Session | Yes, on resume after save and exit, with run and player RNG counters. Anchors restart at 1. **Extension: key 20** = each player's own unlocks as the resumed save holds them (below). | `RunStarted` on a resumed run with a journal |
 | 5 | Aux | `event_option`, `rest_option`, `treasure_relic`, `shop_purchase`, `reward_obtained`, `reward_skipped`, `card_select`, `hook_action`, `crystal_sphere_board` (data: `Type[detail]@x,y+WxH` per item joined by `;`, detail = card or potion rarity or `big`/`small` gold; data2 `incomplete` if not every item was placed; index = divinations), `crystal_sphere_click` (data `x,y`, data2 the tool, index = divinations left after the click). **Extensions:** `hook_action` carries key 8 = `GameAction.Id`, key 9 = `GenericHookGameAction.HookId` (absent for other unrecordable actions) and key 10 = the `GameActionType` name; new type `action_resumed` (key 8 = the resumed action's ID, owner = that action's owner) for each `ActionQueueSet.ActionResumed`, which the game's own `CombatReplayEvent` stream also records. New type `action_cancelled` (0.5.4, spgn-spec E18: key 8 = the ID, key 10 = the `GameActionType` name, data = the action class name, owner = the action's owner) for an action the game enqueued, and so gave an ID, then cancelled before it ran (`GameAction.BeforeCancelled`). Key 3 of `shop_purchase` is now the buyer (it was always the local player). | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked`, `ActionQueueSet.ActionResumed` |
 | 13 | NetMessage | **Extension.** A message from another player, written when the game hands it to its handlers. Key 2 = sender net ID, 3 = message class name, 4 = the message's own `PacketWriter` serialization (no message-bus header), 5 = the build's message type ID (`MessageTypes.ToId`; prefer the name), 6 = `true` when the game had held the message until the local player reached its location (absent otherwise), 7 = the owning mod's manifest ID on a message type a mod declares (`""` when no loaded mod owns it; absent on game types), 8 = `true` when the game handed it to its handlers before the run started (released inside `RunManager.Launch`; written right after the session's start records). See "Co-op" below. | `RunLocationTargetedMessageBuffer.CallHandlersOfType` (private), `OnLocationChanged`; mods' types: `NetMessageBus.SendMessageToAllHandlers`, `RunManager.Launch` | Harmony hooks (below), `RestSiteSynchronizer`, `TreasureRoomRelicSynchronizer`, `CrystalSphereMinigame` constructor and `CellClicked` |
@@ -139,8 +139,26 @@ recorded as Action, `hook_action`, `action_resumed` and Choice records. Map vote
 - RestOption key 5: the game reports both players' rest-site options; the deck indices are now kept per player.
 - Boundary key 12: every player's HP, max HP, gold, deck CRC-32C, potions and relic count (relic IDs at run end).
 
+**Combat end RNG (0.5.9).** The combat end boundary is written at `CombatEnded`, the last thing
+`CombatManager.EndCombatInternal` does. Just before it the game raises `CombatWon`, and the combat screen's handler
+(`NCombatUi.ShowRewards`) rolls the rewards after a wait. The wait is skipped under the Instant speed setting (every fast
+replay) and for a boss under Fast with no death animation, and then the rewards were rolled before `CombatEnded`: the
+boundary's Rewards RNG counter was 3-14 higher than at Normal speed (seen at every combat end of the 2026-12-06
+re-record round trip). Since 0.5.9 the counters of a won combat are taken from a prefix on
+`SaveManager.UpdateProgressAfterCombatWon`, which `EndCombatInternal` calls right before `CombatWon` and nothing else
+calls: before the rewards at every speed. A lost combat raises no `CombatWon` and is taken at `CombatEnded` as before.
+Tapes from older versions recorded under Fast or Instant have the post-reward counters at those combat ends (Cairn
+Playback accepts either at a boss: `ReplayController.OnCombatEnded`).
+
 Pending decision context (deck indices, card rewards waiting for a pick, shop purchases in progress) is kept per
 player, so a teammate's choice no longer completes the local player's pending claim.
+
+**A teammate's pick that arrives first (0.5.9).** A teammate's card, removal or upgrade reward is claimed by their
+selection (`RewardSelectedMessage`) and then their pick (a player choice). The location buffer holds the selection
+until this player reaches the teammate's location, while the choice is handled at once, so the choice can come first
+(and a replay can feed them in that order). The game keeps such a choice under its choice ID and the reward takes it.
+The Recorder keeps it too: when the selection arrives, the choice held under that player's next choice ID completes the
+claim. Before 0.5.9 the claim was not written (seen on co-op tapes 0HMKWXD21573 and UKZK8EKNGQ67 replayed, 2026-12-06).
 
 **Inferred, not yet seen in a played run:** a `RewardSelectedMessage` can arrive before the teammate's reward set
 exists; `RewardsSetSynchronizer` then buffers it itself and applies it when the set begins, so its kind-13 record can
@@ -213,6 +231,10 @@ be resumed.
 **Extension:** run params (header and preamble key 5) carry key 7 = the game's custom-run flag (`RunState.IsCustomGame`).
 v0.113 keeps that flag apart from `GameMode` (`None, Standard, Daily, Dread, Blitz`), so `GameMode` alone no longer says
 whether a run was custom. Readers that do not know key 7 ignore it.
+
+Run params key 5 (daily) is true when the run is in `GameMode.Daily` or the game has a daily date
+(`RunManager.DailyTime`, set only when the daily screen starts the run). Before 0.5.9 it was the date alone, so a daily
+started any other way (a replay, which must not set the date: it is what uploads the daily score) said false.
 
 **Extension (0.2.0):** run params key 8 = each modifier's saved settings, an array beside key 4 (same order and
 length), `null` for a modifier without settings. Each entry is the game's `SavedProperties` for the modifier

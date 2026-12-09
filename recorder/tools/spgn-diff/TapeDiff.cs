@@ -203,10 +203,22 @@ public static class TapeComparer
     public static int Width { get; set; } = 60;
 
     /// <summary>Which rules apply: a rule file's, the built-in ones (Spirebird against Cairn), or both.</summary>
-    private sealed record Policy(RuleFile? File, bool Builtin, bool LeftOlder, bool RightInProgress, int FirstLeftSession)
+    private sealed record Policy(RuleFile? File, bool Builtin, bool LeftOlder, bool RightInProgress, int FirstLeftSession,
+        ulong? LeftLocal = null)
     {
         private RuleFile.Context Ctx(TapeRecord? left = null) =>
-            new(LeftOlder, RightInProgress, left != null && left.Index > FirstLeftSession);
+            new(LeftOlder, RightInProgress, left != null && left.Index > FirstLeftSession,
+                LeftLocal is { } me && left != null && PlayerOf(left) is { } who && who != me);
+
+        // The player a record belongs to, for the records that name one.
+        private static ulong? PlayerOf(TapeRecord r) => r switch
+        {
+            ChoiceRecord c => c.Owner,
+            ActionRecord a => a.Owner,
+            NetMessageRecord m => m.Sender,
+            RewardClaimRecord rc => rc.Owner,
+            _ => null,
+        };
 
         public string? Header(string path, object? l, object? r, object? leftMods, object? rightMods) =>
             File?.ForHeader(path.Length > 7 ? path[7..] : "", l, r, Ctx())
@@ -240,7 +252,7 @@ public static class TapeComparer
         // Record types (kind and key 2) the older left tape never has: the right tape's newer recorder added them.
         var leftSignatures = left.Records.Select(Signature).ToHashSet();
         int firstSession = left.Records.FirstOrDefault(r => r is SessionRecord)?.Index ?? int.MaxValue;
-        var policy = new Policy(rules, builtin, leftOlder, right.Header.Result == TapeResult.InProgress, firstSession)
+        var policy = new Policy(rules, builtin, leftOlder, right.Header.Result == TapeResult.InProgress, firstSession, LocalPlayer(left))
         {
             NewKinds = leftOlder ? right.Records.Select(Signature).Where(s => !leftSignatures.Contains(s)).ToHashSet() : null,
         };

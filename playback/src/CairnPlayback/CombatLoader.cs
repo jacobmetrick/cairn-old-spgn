@@ -320,22 +320,14 @@ internal static class CombatLoader
                         cardToId[card] = (uint)k2;
                     }
                     else gaps.Add("card-no-number:" + id);
-                    // generated_in_combat 2: a clone (the engine's GENERATED_AS_CLONE, C# IsClone); 1: generated fresh.
-                    if (c["combat_vars"]?["generated_in_combat"] is JsonNode g && I(g) == 2) CloneFloor(card, player, gaps);
+                    if (CombatLoadRules.IsClone(c)) CloneFloor(card, player, gaps);
                 }
                 int level = c["upgrade_level"] is JsonNode ul ? I(ul) : (B(c["upgraded"]) ? 1 : 0);
-                if (level > card.CurrentUpgradeLevel)
-                {
-                    while (card.CurrentUpgradeLevel < level) GameBuild.UpgradeSilently(card);
-                    card.FinalizeUpgradeInternal();
-                }
-                else if (level < card.CurrentUpgradeLevel)
-                {
-                    // Downgraded in the fight (DampenPower: CardCmd.Downgrade -> DowngradeInternal, to level 0).
-                    card.DowngradeInternal();
-                    while (card.CurrentUpgradeLevel < level) GameBuild.UpgradeSilently(card);
-                    if (level > 0) card.FinalizeUpgradeInternal();
-                }
+                // A lower level: downgraded in the fight (DampenPower: CardCmd.Downgrade -> DowngradeInternal, to 0).
+                var (downgrade, finalize) = CombatLoadRules.UpgradePlan(card.CurrentUpgradeLevel, level);
+                if (downgrade) card.DowngradeInternal();
+                while (card.CurrentUpgradeLevel < level) GameBuild.UpgradeSilently(card);
+                if (finalize) card.FinalizeUpgradeInternal();
                 SetEnchantment(card, S(c["enchantment"]), I(c["enchantment_amount"]), gaps);
                 SetAffliction(card, S(c["affliction"]), I(c["affliction_stacks"]), gaps);
                 SetCostMods(card, c["cost_mods"] as JsonObject, gaps);
@@ -372,15 +364,7 @@ internal static class CombatLoader
         foreach (var target in new[] { card, card.DeckVersion })
         {
             if (target == null) continue;
-            foreach (var node in ints)
-            {
-                string? name = S(node?["name"]);
-                if (name == null) continue;
-                var prop = target.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                if (prop?.SetMethod == null || prop.PropertyType != typeof(int)) { gaps.Add($"card-prop:{card.Id.Entry}.{name}"); continue; }
-                int v = I(node?["value"]);
-                if ((int)prop.GetValue(target)! != v) prop.SetValue(target, v);
-            }
+            foreach (var name in CombatLoadRules.SetIntProps(target, ints)) gaps.Add($"card-prop:{card.Id.Entry}.{name}");
         }
     }
 
@@ -393,9 +377,9 @@ internal static class CombatLoader
     /// </summary>
     private static void CloneFloor(CardModel card, Player player, List<string> gaps)
     {
-        var floors = player.Deck.Cards.Where(d => d.Id == card.Id).Select(d => d.FloorAddedToDeck).Distinct().ToList();
-        if (floors.Count == 1) { if (card.FloorAddedToDeck != floors[0]) card.FloorAddedToDeck = floors[0]; }
-        else if (floors.Count > 1) gaps.Add("card-clone-floor-ambiguous:" + card.Id.Entry);
+        var (found, floor, ambiguous) = CombatLoadRules.CloneFloor(player.Deck.Cards.Where(d => d.Id == card.Id).Select(d => d.FloorAddedToDeck));
+        if (found) { if (card.FloorAddedToDeck != floor) card.FloorAddedToDeck = floor; }
+        else if (ambiguous) gaps.Add("card-clone-floor-ambiguous:" + card.Id.Entry);
     }
 
     private static readonly FieldInfo? LocalCostMods =typeof(CardEnergyCost).GetField("_localModifiers", Any);
@@ -810,8 +794,8 @@ internal static class CombatLoader
         foreach (var (p, uid) in PendingAppliers)
         {
             if (ap[uid.ToString()] is not JsonNode a) continue;
-            Creature? who = S(a) == "player" ? PlayerCreature
-                : a is JsonValue v && v.TryGetValue<int>(out int cu) && MonstersByUid.TryGetValue(cu, out var m) ? m : null;
+            var (isPlayer, cu) = CombatLoadRules.Applier(a);
+            Creature? who = isPlayer ? PlayerCreature : cu is int u && MonstersByUid.TryGetValue(u, out var m) ? m : null;
             if (who == null) { gaps.Add("power-applier-unknown:" + p.Id.Entry); continue; }
             if (!ReferenceEquals(p.Applier, who)) p.Applier = who;
         }

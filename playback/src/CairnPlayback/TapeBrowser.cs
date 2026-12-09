@@ -300,6 +300,13 @@ internal static class TapeBrowser
             }
             row.Visible = true;
         }
+        catch (FormatException ex)
+        {
+            // A tape that cannot be read (for example one cut short, copied while it was still being recorded) says so
+            // as soon as it is selected; starting it would only refuse it with the same message.
+            warning.Text = $"Warning: this recording cannot be read. {ex.Message}";
+            warning.Visible = true;
+        }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException)
         {
             // An unreadable or unplayable recording shows its error when it is started.

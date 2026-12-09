@@ -1045,6 +1045,7 @@ internal sealed class ReplayController
             && !await ModChoiceReplay.SettleAsync(this, step))
             return false;
         if (step.Record is CodexRecord codex) return await CodexDriver.ExecuteAsync(this, step, codex);
+        if (step.Role == StepRole.Input && step.Record is not ModChoiceRecord) await WaitForActEntryAsync(step);
         if (step.Role is StepRole.Input or StepRole.Choice && Script.IsTeammates(step.Record))
             return await TeammateInputAsync(step);
         switch (step.Role)
@@ -1081,6 +1082,20 @@ internal sealed class ReplayController
             default:
                 return true;
         }
+    }
+
+    /// <summary>
+    /// Waits until the act being entered has run its act-entered hooks (<see cref="ActEntry"/>), so an input is not
+    /// performed before effects the recording player saw land first. A screen that waits for a pick (a hook can open
+    /// one) ends the wait: the input may be what answers it.
+    /// </summary>
+    private async Task WaitForActEntryAsync(ReplayStep step)
+    {
+        if (!ActEntry.InProgress) return;
+        Waiting = "Waiting for the act to be entered";
+        Changed?.Invoke();
+        if (!await WaitUntilAsync(() => !ActEntry.InProgress || ScreenAnswer.FindWaiting() != null, 20))
+            Log.Line($"#{step.Record.Index} step {step.Number}: the act was still being entered after 20 s; going on.");
     }
 
     /// <summary>
@@ -1632,13 +1647,14 @@ internal sealed class ReplayController
         if (offers.Count < 2) return false;
         var events = new List<CardRewardEvent>();
         var claims = new List<int>();
+        int end = Script.Steps.Count;
         for (int i = Cursor; i < Script.Steps.Count; i++)
         {
             var s = Script.Steps[i];
             if (Script.IsTeammates(s.Record)) continue;
             if (s.Role == StepRole.Choice)
             {
-                if (!_choices.TryGetValue(s.Record.Index, out var d) || d.Result is not { } r || r.type != PlayerChoiceType.Index) break;
+                if (!_choices.TryGetValue(s.Record.Index, out var d) || d.Result is not { } r || r.type != PlayerChoiceType.Index) { end = i; break; }
                 events.Add(CardRewardEvent.Choice(r.indexes is { Count: > 0 } ix ? ix[0] : null));
                 continue;
             }
@@ -1650,14 +1666,46 @@ internal sealed class ReplayController
                 continue;
             }
             if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Discarded or StepRole.ResumeEcho) continue;
+            end = i;
             break;
         }
-        int? pick = CardRewardPlan.RewardToOpen(offers.Select(o => o.Offer).ToList(), events);
+        int? pick = CardRewardPlan.RewardToOpen(offers.Select(o => o.Offer).ToList(), events, CardRewardsLeftOpen(end));
         if (pick is not { } p) return false;
         if (!await UiDriver.OpenCardRewardAsync(this, offers[p].Button)) return false;
         foreach (int index in claims) _preExecuted.Add(index);
         Log.Line($"#{choiceStep.Record.Index}: opened card reward {p + 1} of {offers.Count} ({string.Join(",", offers[p].Offer.Cards)}) for this choice.");
         return true;
+    }
+
+    /// <summary>
+    /// How many card rewards were still incomplete when the player left the room, from the steps after a rewards
+    /// screen's choices (from <paramref name="from"/>): the game writes a skipped card claim for each after the map vote,
+    /// before the room's exit (LB8XDS1UKDKM floor 15: choice [3], the map vote, then the skipped claim). Null when
+    /// another choice, a taken card or any other input comes before the room's exit.
+    /// </summary>
+    private int? CardRewardsLeftOpen(int from)
+    {
+        int left = 0;
+        for (int i = from; i < Script.Steps.Count && i < from + 40; i++)
+        {
+            var s = Script.Steps[i];
+            if (Script.IsTeammates(s.Record)) continue;
+            switch (s.Record)
+            {
+                case BoundaryRecord { Type: BoundaryType.RoomExit }:
+                    return left;
+                case RewardClaimRecord claim:
+                    if (claim.Type != RewardType.Card) continue;
+                    if (!claim.Skipped) return null;
+                    left++;
+                    continue;
+                case ActionRecord { TypeName: nameof(NetVoteForMapCoordAction) or nameof(NetMoveToMapCoordAction) }:
+                    continue;
+            }
+            if (s.Role is StepRole.Checkpoint or StepRole.Info or StepRole.Discarded or StepRole.ResumeEcho) continue;
+            return null;
+        }
+        return null;
     }
 
     /// <summary>

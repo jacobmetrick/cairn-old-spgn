@@ -157,7 +157,7 @@ internal static class CombatLoadPowerData
             else gaps.Add("power-data:DampenPower.casters");
             levels.Clear();
             foreach (var card in pcs.AllCards)
-                if (!card.IsUpgraded && card.DeckVersion is { CurrentUpgradeLevel: > 0 } deck) levels[card] = deck.CurrentUpgradeLevel;
+                if (CombatLoadRules.DampenedLevel(card.IsUpgraded, card.DeckVersion?.CurrentUpgradeLevel) is int old) levels[card] = old;
         }
         else gaps.Add("power-data:DampenPower");
     }

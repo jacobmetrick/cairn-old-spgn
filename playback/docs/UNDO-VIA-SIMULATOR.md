@@ -1785,3 +1785,43 @@ changes since):
   Mailbox's offered screen with the Skill Potion left, HP 67 after the heal; at #1320 the rest site before HEAL (HP 46,
   Rest and Train, the fire lit); the Fake Merchant's rug with only the mango left at #1660 and all three fake
   relics at #1654, the gold to match; Crystal Sphere's page with its options at #1383, the mini-game overlay gone.
+
+### 8.30 Back on a console-heavy tape: an open choice-ID count and the potion belt (2026-12-09, Playback 0.9.106)
+
+The played run L865GRZWSP5A (v0.114.0, Silent A2 custom run, 546 steps, 201 console commands, PLAYED-RUNS 19) got a
+headless Back sweep: `-Back` checks into the fights of floors 7, 9, 11, 26, 29 and 37, one during autoplay (floor 7),
+one without engine states (floor 26), and `--cairn-measure-stepback-rooms` over the whole tape. All 61 Backs landed;
+floors 11 and 37, the autoplay Back and the rooms pass were clean, and floors 7, 9, 26 and 29 diverged. Two causes.
+
+**An open choice-ID count after a start from a save.** Every diverging Back started from the game's own save at its
+room's start, and the first difference was the room's first checksum. The state dumps at floor 7's first turn
+(`--cairn-measure-dump-checksum=275`) differed in one field: `nextChoiceIds` 8 after the Back, 7 in the recording.
+The tape records choice 6 at #242 (floor 6's fight) and 8 at #304 (floor 7's): ID 7 was a pick the game settled by
+itself, which no tape records. `RunCounters` places such a gap in the combat open at the earlier choice, here floor 6,
+but the game made it in floor 7, after the save at #273. With a combat start or end between the two neighbours, the
+tape can't tell which side it was on. Floor 9 (ID 15, settled at the Headbutt played at #410) and floors 26 and 29
+(IDs 31 and 32, the console Hopper fights) were the same.
+
+`RunCounters.ChoiceIdRange` now gives each owner's lowest and highest count where a gap is open like that, and a replay
+started from a save settles it with the first recorded checksum (`ChoiceIdSettle`): when that checksum differs, each
+other count in the range is tried, and the one whose checksum is the recorded one is kept. The log says "the recorded
+checksum settled the choice IDs after the start from a save: player slot 0's next choice ID set to 7 (the tape allows
+7..8; counted 8)". The placement stays as it was for every other use (the engine's loads carry the game's own count,
+`load.next_choice_id`).
+
+**The potion belt after a write-back.** On floor 9, the second Back from the fight's first copy (record #410) used a
+Potion-Shaped Rock whose belt node the first pass had already removed: the copy put the potion back in the player's
+slots, but nothing put its node back. `NPotionContainer.RemoveUsed` found no node and threw inside `RemoveBeforeUse`,
+which ended the potion's action before its effect (HP 55 recorded, 65 live). The load guard rewrote the engine's
+state over it until its 8 writes ran out. `CombatLoader.RefreshScreen`, which runs after both a combat load and a fight
+copy's write-back, now ends with §8.28's `RewardScreen.RefreshTopBar` (gold, HP, deck count, potion belt, relic bar).
+
+**Checked** (headless, `sts2-envs\envs\back-l865`):
+- L865GRZWSP5A: floors 7, 9, 26 (with and without engine states) and 29, 8 Backs each: clean, every Back landed, and
+  no load-guard writes on floor 9. Floor 7, 26 and 29 log the settled count (7, 31, 31; floor 9: 15).
+- `RunCountersTests.AChoiceSettledBetweenTwoFightsLeavesTheCountOpen`: the range at #273 is 7..8, at #305 9..10.
+- The sweeps (`sweep-l865fix`, on 0.9.102 plus these two fixes): stepback-rooms, back-cases and loader-rooms each equal
+  to their baselines (0 worse, 0 better).
+
+The simulator replayed this tape only to floor 25 at the time (console `fight` unmodelled), so the Backs from floor 26
+on used copies and the game's saves. Main's cairn-sim f6400e10 models console `fight` with the recorded seed.

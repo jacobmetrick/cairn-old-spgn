@@ -2,7 +2,7 @@
 
 Design note, 2026-12-07. Status: **the BaseLib exception is approved (2026-12-07, see CLAUDE.md). Built on branches,
 not merged:** Recorder 0.5.7 (this branch), Playback 0.9.93 and spgn-spec E13 part C (branches `claude/baselib-scan`).
-See "Build status" at the end.
+See "Build status" at the end; a played run has verified it in the game.
 
 ## Short answer
 
@@ -206,8 +206,11 @@ own files still need a `user:`/`mod:` declaration, or stay listed in UNSUPPORTED
 - **In the game** (headless env `baselib-scan`, real BaseLib 3.4.9): Recorder logged "Mod config of ActToggler2,
   ActsFromThePast is recorded (all BaseLib settings of ActToggler2, ActsFromThePast)".
   - SpireCodex was not listed. Its manifest says it doesn't affect gameplay, or it registers no settings.
-- **Not verified:**
-  - **The values on a real tape, and a fresh-env replay of them.** A re-record (`sts2env rerecord`) writes no ModState
-    records at all, because ModState is written at run saves and a replay writes none. The check needs a newly played
-    run (PLAYED-RUNS row 17 or 20 style) with Act Toggler 2 weights that aren't the default, replayed in an env with an
-    empty `ActToggler2.cfg`.
+- **Played run (verified 2026-12-07):** PLAYED-RUNS 24, tape `F575183ZBYHX` (sts2-envs played-tapes, commit a9a5a8a),
+  with Act Toggler 2 weights that aren't the default.
+  - Recorder 0.5.8 logged "Mod config of ActsFromThePast, ActToggler2 is recorded (all BaseLib settings of …)". The
+    tape has 6 ModState records.
+  - Playback 0.9.96 in a fresh env with no `ActToggler2.cfg`: "Mod config: 8 of 8 value(s) in effect for the replay",
+    4 of them differ from the env's own and are put back afterwards. Clean 75/75, no warning.
+  - This is the check a re-record can't do: a re-record writes no ModState records, because ModState is written at run
+    saves and a replay writes none.

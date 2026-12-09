@@ -11,7 +11,9 @@ Kinds (docs/UNDO-VIA-SIMULATOR.md section 8):
             clean to the room's end.
   stepback  19 rooms, two passes: 15 Backs after 8 fight decisions, and 8 Backs from the room's last reward
             decision (--cairn-measure-stepback[-from-rewards]); then on to the next room. Row per room and pass.
-  back      The cases of back-cases.tsv: --cairn-check-back on a whole tape, then to its end. Row per case.
+  back      The cases of back-cases.tsv: --cairn-check-back on a whole tape, then to its end. Row per case. With
+            -Set SET (not loader-rooms), the cases of SET.tsv beside this script, on SET\full: back-v0111 (Fake
+            Merchant, Tiny Mailbox; a v0.111.0 environment) and back-more (Crystal Sphere; v0.114.0).
 
 Inputs (git-ignored copies, never the originals): sts2-envs\regression\tapes\sweeps\loader-rooms (the 89 start files
 and full\ with the three tapes), stepback-rooms (19 start files and full\), loader-more and loader-v0111 (section
@@ -57,9 +59,11 @@ $sts2env = Join-Path $Sts2Envs 'sts2env.ps1'
 if (-not (Test-Path $sts2env)) { throw "No sts2env.ps1 in $Sts2Envs (pass -Sts2Envs)." }
 if (-not $Inputs) { $Inputs = Join-Path $Sts2Envs 'regression\tapes\sweeps' }
 if (-not $Set) { $Set = @{ loader = 'loader-rooms'; stepback = 'stepback-rooms'; back = 'loader-rooms' }[$Kind] }
+# The Back cases: back-cases.tsv on loader-rooms, SET.tsv on another set.
+$cases = if ($Set -eq 'loader-rooms') { 'back-cases' } else { $Set }
 $setDir = Join-Path $Inputs $Set
 if (-not (Test-Path $setDir)) { throw "No input set $setDir." }
-if (-not $Baseline) { $Baseline = Join-Path $PSScriptRoot ('baselines\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + $suffix + '.tsv') }
+if (-not $Baseline) { $Baseline = Join-Path $PSScriptRoot ('baselines\' + $(if ($Kind -eq 'back') { $cases } else { $Set }) + $suffix + '.tsv') }
 $envDir = Join-Path $Sts2Envs "envs\$Env"
 if (-not (Test-Path (Join-Path $envDir 'env.json'))) { throw "No environment $Env in $Sts2Envs\envs (make one with sts2env.ps1 new)." }
 $work = Join-Path $envDir 'host\AppData\Roaming\SlayTheSpire2\cairn-playback'
@@ -103,7 +107,7 @@ function Copy-Ref {
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$out = Join-Path $envDir ('results\sweep\' + $(if ($Kind -eq 'back') { 'back-cases' } else { $Set }) + "$suffix-$stamp")
+$out = Join-Path $envDir ('results\sweep\' + $(if ($Kind -eq 'back') { $cases } else { $Set }) + "$suffix-$stamp")
 New-Item -ItemType Directory -Force $out | Out-Null
 $sum = @()
 $measure = @('--cairn-measure-undo', '--cairn-measure-undo-room')
@@ -138,7 +142,9 @@ switch ($Kind) {
     }
     'back' {
         $full = Join-Path $setDir 'full'
-        $cases = Get-Content (Join-Path $PSScriptRoot 'back-cases.tsv') | Where-Object { $_ -and -not $_.StartsWith('#') } |
+        $caseFile = Join-Path $PSScriptRoot "$cases.tsv"
+        if (-not (Test-Path $caseFile)) { throw "No Back cases $caseFile for set $Set." }
+        $cases = Get-Content $caseFile | Where-Object { $_ -and -not $_.StartsWith('#') } |
             Select-Object -Skip 1 | ForEach-Object { $c = $_ -split "`t"; [pscustomobject]@{ Id = $c[0]; Tape = $c[1]; Back = $c[2]; Flags = $c[3] } } |
             Where-Object Id -like $Only
         $files = @()

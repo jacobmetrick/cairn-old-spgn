@@ -1,0 +1,4 @@
+# More Back cases on v0.114.0 tapes (docs/UNDO-VIA-SIMULATOR.md 8.28), as back-cases.tsv: tapes in
+# regression\tapes\sweeps\back-more\full. .\sts2env.ps1 sweep NAME -Kind back -Set back-more
+id	tape	back	flags	covers
+crystal-sphere	29NTCMDF6R1Q	1395:2	-	1. from the map vote over Crystal Sphere's option: the mini-game overlay it left open is closed, then the event's copy

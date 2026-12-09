@@ -1032,6 +1032,10 @@ internal static class CombatLoader
             else fails.Add("end-turn:missing");
         }
         catch (Exception ex) { fails.Add("end-turn:" + (ex.InnerException ?? ex).GetType().Name); }
+        // The top bar follows the player's events, which neither a load nor a copy's write-back raises. The potion belt
+        // must hold a node for each potion: using a potion removes its node first, and one without a node ends the
+        // potion's action before its effect (L865GRZWSP5A floor 9: a second Back over the same rocks).
+        fails.AddRange(RewardScreen.RefreshTopBar());
         return fails;
     }
 }

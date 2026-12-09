@@ -28,12 +28,12 @@ internal static class RoomScreens
     /// <summary>The kind of the current room when a copy can be taken or written back there, or null.</summary>
     public static CopyKind? Kind()
     {
-        // In an event's fight the event's room is still under the combat room (§8.32): not a room copy's kind.
+        // In an event's fight the event's room is still under the combat room (§8.33): not a room copy's kind.
         if (CombatManager.Instance.IsInProgress || GameBuild.IsChangingRooms || FightCopies.InEventFight()) return null;
         if (NRestSiteRoom.Instance is { } rest && GodotObject.IsInstanceValid(rest) && rest.IsInsideTree()) return CopyKind.RestSite;
         // A shop, or a custom event screen that is a shop (it shows a merchant's stock on the game's own rug).
         if (Rug() != null) return CopyKind.Shop;
-        // An event's page: in the game's standard layout, or in its combat layout before the fight starts there (§8.32).
+        // An event's page: in the game's standard layout, or in its combat layout before the fight starts there (§8.33).
         // Another custom event screen is not rebuilt.
         if (NEventRoom.Instance is { Layout: { } layout } ev && GodotObject.IsInstanceValid(ev) && ev.IsInsideTree()
             && ev.CustomEventNode == null && layout is not NCombatEventLayout { HasCombatStarted: true }) return CopyKind.Event;
@@ -171,7 +171,7 @@ internal static class RoomScreens
     }
 
     /// <summary>
-    /// After an event's copy is written back over the event's fight (§8.32): the event's room node made again, as the
+    /// After an event's copy is written back over the event's fight (§8.33): the event's room node made again, as the
     /// game does when the fight ends and the event resumes (<c>EventRoom.Resume</c>: a new <see cref="NEventRoom"/> for
     /// the local event), map travel off while the event isn't finished, the room's music and the top bar. Returns what
     /// could not be done.

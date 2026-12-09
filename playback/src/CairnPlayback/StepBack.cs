@@ -135,7 +135,7 @@ internal static class StepBack
             int left = remaining ?? 0;
             if (rc.RequestRewind(target, () => FightCopies.RestoreInRoomAsync(rc, target), () => AfterCopy(rc, target, t0, left))) return;
         }
-        // From an event's fight to a decision of the event before it (§8.32): the fight ends, the event's copy is
+        // From an event's fight to a decision of the event before it (§8.33): the fight ends, the event's copy is
         // written back, and the event's page is made again.
         if (!AtChoice(rc) && FightCopies.CanRestoreOverEventFight(target))
         {

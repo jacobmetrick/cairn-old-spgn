@@ -32,12 +32,12 @@ internal static class FightCopies
     public static void Clear() => Copies.Clear();
 
     /// <summary>The current room is an event's fight: a combat room the event entered over its own room, which stays
-    /// under it on the room stack (§8.32).</summary>
+    /// under it on the room stack (§8.33).</summary>
     public static bool InEventFight() =>
         RunManager.Instance.DebugOnlyGetState() is { CurrentRoomCount: > 1, CurrentRoom: MegaCrit.Sts2.Core.Rooms.CombatRoom { ParentEventId: not null } };
 
     /// <summary>On a room entry the copies of the room before go, except an event's copies when the room entered is
-    /// that event's fight: a step back from the fight to the event's decisions writes them back (§8.32).</summary>
+    /// that event's fight: a step back from the fight to the event's decisions writes them back (§8.33).</summary>
     public static void OnRoomEntered()
     {
         if (InEventFight()) Copies.RemoveAll(c => c.Kind != CopyKind.Event);
@@ -232,7 +232,7 @@ internal static class FightCopies
         && !RunManager.Instance.ActionExecutor.IsRunning;
 
     /// <summary>
-    /// A step back from an event's fight to a decision of the event before it (§8.32). The fight ends as the game ends
+    /// A step back from an event's fight to a decision of the event before it (§8.33). The fight ends as the game ends
     /// it when its room is left (<c>CombatRoom.Exit</c>: <see cref="CombatManager.Reset"/>, which cancels the turn
     /// loop and detaches the creatures); then the event's copy is written back, which puts the room stack, the event,
     /// its synchronizers (the event's fight not yet asked for) and the combat manager back as they were before the

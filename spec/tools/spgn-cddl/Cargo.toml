@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# The CDDL validator tools/check-schemas.py runs: cddl-cat, which follows RFC 8610 where the `cddl` crate (and pycddl)
+# rejects valid data or accepts invalid data (see check-schemas.py).
+[package]
+name = "spgn-cddl"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+cddl-cat = "=0.7.1"
+
+ciborium = "=0.2.2"

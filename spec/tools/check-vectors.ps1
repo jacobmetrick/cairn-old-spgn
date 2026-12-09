@@ -9,13 +9,24 @@ The spec's fast check (T0 in sts2-envs\TESTING.md). Run it before merging to mai
    or worktree), against a game build in sts2-envs\builds beside the main checkout. It reads this checkout's vectors
    (SPGN_SPEC_VECTORS) and builds into its own folder under %TEMP%, so playback\ is not touched. -NoPlayback skips it;
    a missing playback\ or game build skips it with a note.
+3. Checks every vector, and broken copies of them that must be rejected, against the schemas (schema/container.ksy,
+   schema/spgn.cddl) with tools/check-schemas.py, run by uv; its CDDL validator, tools/spgn-cddl, is built by cargo
+   into %LOCALAPPDATA%\spgn-tools (about 75 s the first time, then a second). -NoSchemas skips it; no uv or cargo skips
+   it with a note.
+4. Reads every vector with both independent readers, Playback's spgn-info and tools/spgn-dump, and fails if they
+   disagree (tools/check-readers.py: seed, version, CRC, producer, result, floor, records of each kind, ...).
+   Skipped with -NoPlayback or -NoReaders, or with a note when there is no playback\ or uv.
 
-  powershell -ExecutionPolicy Bypass -File tools\check-vectors.ps1 [-NoPlayback] [-PlaybackPath DIR] [-BuildsPath DIR]
+  powershell -ExecutionPolicy Bypass -File tools\check-vectors.ps1 [-NoPlayback] [-NoSchemas] [-NoReaders]
+                                                                   [-PlaybackPath DIR] [-BuildsPath DIR]
 
-Exit code 1 if a vector changed or Playback's reader disagrees.
+Exit code 1 if a vector changed, Playback's reader disagrees, a schema rejects a vector or accepts a broken copy, or
+the two readers disagree.
 #>
 param(
     [switch]$NoPlayback,
+    [switch]$NoSchemas,
+    [switch]$NoReaders,
     [string]$PlaybackPath,
     [string]$BuildsPath
 )
@@ -90,6 +101,32 @@ if (-not $NoPlayback) {
                 ForEach-Object { Write-Host "         $($_.Trim())" }
             Write-Host "         full log: $log"
         }
+    }
+}
+
+# 3. The schemas over the vectors and broken copies of them.
+$uv = Get-Command uv -ErrorAction SilentlyContinue
+if (-not $NoSchemas) {
+    if (-not $uv) { Write-Host 'schema   SKIPPED  no uv (https://docs.astral.sh/uv/)' }
+    elseif (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Write-Host 'schema   SKIPPED  no cargo to build tools/spgn-cddl' }
+    else {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & uv run --quiet --script (Join-Path $root 'tools\check-schemas.py') 2>&1 | ForEach-Object { Write-Host "$_" }
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+        $ErrorActionPreference = $prev
+    }
+}
+
+# 4. Playback's spgn-info and the spec's spgn-dump agree on every vector.
+if (-not $NoPlayback -and -not $NoReaders) {
+    $pb = if ($PlaybackPath) { $PlaybackPath } else { Join-Path (Split-Path $root -Parent) 'playback' }
+    if (-not $uv) { Write-Host 'readers  SKIPPED  no uv (https://docs.astral.sh/uv/)' }
+    elseif (-not (Test-Path -LiteralPath (Join-Path $pb 'tools\spgn-info'))) { Write-Host "readers  SKIPPED  no spgn-info in $pb" }
+    else {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & uv run --quiet --script (Join-Path $root 'tools\check-readers.py') --playback $pb 2>&1 | ForEach-Object { Write-Host "$_" }
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+        $ErrorActionPreference = $prev
     }
 }
 

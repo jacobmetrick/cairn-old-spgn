@@ -1861,3 +1861,26 @@ differences follow from it and were not looked into.
 **Sweeps** (on 0.9.102 with this change and a potion-bar sync that §8.30's refresh replaces): loader-rooms 86/89, 87
 jumps equal; stepback-rooms in-fight and rewards 19/19; loader-v0111 with trials 11/13, 206/206: each equal to its
 baseline.
+
+### 8.32 Relic counts the engine kept twice: a run-side change in a fight reaches the fight's row (2026-12-09, Playback 0.9.108)
+
+**Why only some relics.** In the game a relic's count is one `[SavedProperty]` on the relic, which every hook writes,
+in a fight or out of one. The engine keeps two copies: `RunState.relic_counters` between fights, and each fight relic
+row's `counter`, seeded from it at the fight's start (`run_bridge::enter_combat`) and written back over it at the end
+(`exit_combat`). A count stays right while everything that moves it during a fight writes the row. Of the 42 relics
+with a saved property on v0.114.0, the counts moved by fight hooks (`AfterCardPlayed`, `AfterDamageReceived`,
+`BeforeHandDraw`, ...) write the row; the ones moved by map hooks (`AfterRoomEntered`, rest site, rewards,
+`AfterItemPurchased`) don't run in a fight; Wuppy's `AfterCurrentHpChanged` is mirrored into the row already
+(`sync_wuppy_relic_counter`). Only Book of Five Rings' `CardsAdded` (`AfterCardChangedPiles` into the deck) is moved in
+a fight by a run-side listener (`run_effects::on_card_added_to_deck`), so a card added to the deck mid-fight raised
+the run's copy only, and the fight's end wrote the stale row back: the engine itself lost the adds, and a load wrote the
+stale row. Bing Bong, Darkstone Periapt and Lucky Fysh also react to deck adds but keep no count.
+
+**The fix (engine).** `RunManager::take_action` copies every run counter that an action changed while a fight stayed
+open into the fight's row (`mirror_run_relic_counters_into_fight`), whatever listener changed it. Test:
+`run_counter_changed_in_a_fight_reaches_the_fight_row`.
+
+**Results (v0.114.0, L865GRZWSP5A, as §8.31).** Floors 14 to 21 (fights #632 to #852) now load equal: every trial and
+jump, where they all differed. The first divergence moves to #754, the deck at floor 19's exit: that fight's jump
+(#715 to #736) skips console `remove_card SURVIVOR deck` (#724), and the loader writes the fight's piles, not the
+run's deck. Not fixed here: the engine would export the deck and the loader reconcile it, as for relics (§8.31).

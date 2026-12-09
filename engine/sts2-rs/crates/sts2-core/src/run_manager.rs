@@ -3107,12 +3107,40 @@ impl RunManager {
     /// wired, and [`ActionResult::Advanced`] on success. Bead
     /// `sts2-rs-7kl4f`.
     pub fn take_action(&mut self, action: RunAction) -> ActionResult {
+        let counters_in_fight = self.combat.is_some().then(|| self.run_state.relic_counters.clone());
         let result = self.take_action_inner(action);
         self.resume_lords_parasol_if_settled();
         while self.take_forced_deck_picks() {
             self.resume_lords_parasol_if_settled();
         }
+        if let Some(before) = counters_in_fight {
+            self.mirror_run_relic_counters_into_fight(&before);
+        }
         result
+    }
+
+    /// A relic's count is one saved property in C#, which every hook writes, in a fight or out of one. The engine
+    /// keeps two copies: `run_state.relic_counters` between fights, and each fight relic row's `counter`, seeded from
+    /// it at the fight's start and written back over it at the end (`run_bridge::exit_combat`). A run-side listener
+    /// that runs while a fight is open writes only the run's copy: a card added to the deck mid-fight raises Book of
+    /// Five Rings' `CardsAdded` there (C# `AfterCardChangedPiles`), the fight row keeps the old count, and the fight's
+    /// end wrote that back, losing the adds (L865GRZWSP5A floor 13, three console `card SURVIVOR deck`: 1 kept, 4 in
+    /// the game). So every run counter an action changed while a fight stayed open is copied into the fight's row.
+    fn mirror_run_relic_counters_into_fight(&mut self, before: &std::collections::BTreeMap<crate::RelicId, i32>) {
+        let Some(combat) = self.combat.as_mut() else {
+            return;
+        };
+        for (id, &value) in &self.run_state.relic_counters {
+            if before.get(id) == Some(&value) {
+                continue;
+            }
+            let Some(kind) = id.to_relic_kind() else {
+                continue;
+            };
+            for relic in combat.relics.iter_mut().filter(|r| r.kind == kind) {
+                relic.counter = value;
+            }
+        }
     }
 
     /// Resolve the queued interactive deck picks the game takes without a
@@ -16157,6 +16185,31 @@ mod tests {
             2,
             "listener received post-advance act_index"
         );
+    }
+
+    /// A run counter changed while a fight is open (Book of Five Rings' `CardsAdded` after a mid-fight deck add) is
+    /// copied into the fight's relic row, so the fight's end doesn't write the old count back over it; a counter the
+    /// action left alone keeps its fight value (the fight may have moved it).
+    #[test]
+    fn run_counter_changed_in_a_fight_reaches_the_fight_row() {
+        let mut rm = RunManager::new(11, CharacterId::Ironclad);
+        let mut combat = crate::CombatState::default();
+        let book = crate::RelicKind::BookOfFiveRings;
+        let pen = crate::RelicKind::PenNib;
+        combat.relics.push(crate::Relic::new(std::num::NonZeroU32::new(1).unwrap(), book));
+        let mut nib = crate::Relic::new(std::num::NonZeroU32::new(2).unwrap(), pen);
+        nib.counter = 7;
+        combat.relics.push(nib);
+        rm.combat = Some(combat);
+        rm.run_state.relic_counters.insert(RelicId::BookOfFiveRings, 1);
+        rm.run_state.relic_counters.insert(RelicId::PenNib, 3);
+        let before = rm.run_state.relic_counters.clone();
+        *rm.run_state.relic_counters.get_mut(&RelicId::BookOfFiveRings).unwrap() += 3;
+        rm.mirror_run_relic_counters_into_fight(&before);
+        let c = rm.combat.as_ref().unwrap();
+        let counter = |k| c.relics.iter().find(|r| r.kind == k).map(|r| r.counter);
+        assert_eq!(counter(book), Some(4));
+        assert_eq!(counter(pen), Some(7));
     }
 
     // ── carry_to_next_act — bead sts2-rs-oo78v ──────────────────────

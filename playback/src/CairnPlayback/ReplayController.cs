@@ -827,6 +827,7 @@ internal sealed class ReplayController
                     int again = _checksums?.RewindTo(Script.Steps[rewind.Index].Record.Index) ?? 0;
                     Log.Line($"Step back: {line}; back to step {Script.Steps[rewind.Index].Number} ({again} recorded checksums expected again).");
                     Cursor = rewind.Index;
+                    ForgetPreExecutedFrom(Script.Steps[rewind.Index].Record.Index);
                     if (!CheckMode) { Mode = PlaybackMode.Paused; }
                     Changed?.Invoke();
                     rewind.After?.Invoke();
@@ -930,6 +931,7 @@ internal sealed class ReplayController
                     int again = _checksums?.RewindTo(jumpTo) ?? 0;
                     Log.Line($"Combat load: back to step {to} from {Cursor} ({again} recorded checksums expected again)");
                     Cursor = to;
+                    ForgetPreExecutedFrom(jumpTo);
                 }
                 else Log.Line($"Combat load: no step for record #{jumpTo}; replay goes on from the load");
             }
@@ -1707,6 +1709,13 @@ internal sealed class ReplayController
         }
         return null;
     }
+
+    /// <summary>
+    /// After a step back or a load back to <paramref name="record"/>: the inputs started early from there on are to be
+    /// started again (an early start is always of a later record than the step that started it). Kept, a claim found its
+    /// rest option already started and the rewards it offers never came (Tiny Mailbox's HEAL, §8.28).
+    /// </summary>
+    private void ForgetPreExecutedFrom(int record) => _preExecuted.RemoveWhere(i => i >= record);
 
     /// <summary>
     /// A reward claimed in a rest site or a shop comes from the rest option or purchase that follows it on the tape:

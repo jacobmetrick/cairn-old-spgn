@@ -22,6 +22,8 @@ public sealed class ReplaySource
     public required int Ascension { get; init; }
     /// <summary>The game's <c>GameMode</c> enum value, when the format records it as a number.</summary>
     public int? GameModeValue { get; init; }
+    /// <summary>The recorded custom-run flag (Cairn run params key 7), when the format records it.</summary>
+    public bool? IsCustom { get; init; }
     /// <summary>The game mode name, when the format records it as text (Spire Codex: <c>standard</c>).</summary>
     public string? GameModeName { get; init; }
     /// <summary>Modifier model IDs such as <c>MODIFIER.SEALED_DECK</c>.</summary>
@@ -64,6 +66,7 @@ public sealed class ReplaySource
             Characters = h.RunParams.Characters,
             Ascension = h.RunParams.Ascension,
             GameModeValue = h.RunParams.GameMode,
+            IsCustom = h.RunParams.IsCustom,
             Modifiers = h.RunParams.Modifiers,
             ModifierProps = h.RunParams.ModifierProps,
             Acts = h.RunParams.Acts,

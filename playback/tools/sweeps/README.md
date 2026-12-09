@@ -8,6 +8,7 @@ Repeatable versions of the measurements in `docs/UNDO-VIA-SIMULATOR.md` §8, whi
 | `Invoke-Sweep.ps1` | The runner: puts a set's inputs in an sts2-envs environment, launches the headless, muted check through `sts2env.ps1 check` with the sweep's switches, then summarizes |
 | `summarize.py` | The summarizer: one row per room (or case), totals, and the comparison with a baseline (exit code 1 if a row got worse) |
 | `back-cases.tsv` | The Back hand plan (the `backtest` env of Playback 0.9.79) as `--cairn-check-back` cases |
+| `back-v0111.tsv`, `back-more.tsv` | More Back cases (§8.28), each run on the input set of its name: v0.111.0 and v0.114.0 |
 | `baselines\SET.tsv` | One row per room (per room and pass for step back, per case for Back): the result to compare against |
 
 ## Running
@@ -22,6 +23,8 @@ test:
 .\sts2env.ps1 sweep sweep-loader -Kind back            # 13 cases, one whole tape each
 .\sts2env.ps1 sweep sweep-loader -Kind loader -Set loader-more
 .\sts2env.ps1 sweep sweep-v0111 -Kind loader -Set loader-v0111   # a v0.111.0 env with Playback built for v0111
+.\sts2env.ps1 sweep sweep-loader -Kind back -Set back-more       # Crystal Sphere's left-open overlay (v0.114.0)
+.\sts2env.ps1 sweep sweep-v0111 -Kind back -Set back-v0111       # Tiny Mailbox's offered screen, the Fake Merchant
 ```
 
 `-Trials` (Invoke-Sweep.ps1 itself: `.\tools\sweeps\Invoke-Sweep.ps1 -Env NAME -Kind loader -Set SET -Trials`) also
@@ -59,7 +62,10 @@ switches or sets, change both. Setup, results and the Linux-only differences are
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.
 - **back** (`back-cases.tsv`, 13 cases, on `loader-rooms\full`): each case replays a whole tape, steps back at a record, and plays
-  on to the tape's end. Pass: clean, with every Back landed.
+  on to the tape's end. Pass: clean, with every Back landed. `-Set SET` runs the cases of `SET.tsv` on `SET\full`:
+  - `back-v0111` (v0.111.0): a Back inside the rewards screen Tiny Mailbox's HEAL offers (05_10_2026_1P), and the
+    Fake Merchant's three purchases (18E0P229R2SD).
+  - `back-more` (v0.114.0): Crystal Sphere's mini-game overlay, closed before the event's copy (29NTCMDF6R1Q).
 
 ## Numbers (2026-12-07, Playback 0.9.90, engine 8ea26722)
 
@@ -69,7 +75,7 @@ switches or sets, change both. Setup, results and the Linux-only differences are
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
 | loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27) | `o111-mid`: 8/13 |
-| back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
+| back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases). back-v0111 2/2, back-more 1/1 (0.9.105, §8.29) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon
 Cut and Seeker Strike jump equal and differ later. The Hopper flee (LB8XDS1UKDKM f20) and Charge at ST60VAQ1W5RV f45
@@ -90,4 +96,5 @@ In sts2-envs, `regression\tapes\sweeps\SET\` (git-ignored copies, never the orig
 their tapes, and `undo-load-ref.tsv` (tape, record, the game's state checksum before that combat decision in a normal
 replay, from the combat dumps of §8.8), which the loader and step back compare against. They were copied from the
 environments of §8: `guard-fwd` (loader-rooms), `stepback` (stepback-rooms), `sw-mid` (loader-more), `o111-mid`
-(loader-v0111).
+(loader-v0111). The Back sets `back-v0111` and `back-more` hold only `full\`, copied from `regression\tapes\v0111` and
+the monorepo's `playback\tapes`.

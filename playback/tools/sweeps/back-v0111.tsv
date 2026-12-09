@@ -1,0 +1,5 @@
+# Back cases on v0.111.0 tapes (docs/UNDO-VIA-SIMULATOR.md 8.28), as back-cases.tsv: a v0.111.0 environment with Playback
+# built for v0111, tapes in regression\tapes\sweeps\back-v0111\full. .\sts2env.ps1 sweep NAME -Kind back -Set back-v0111
+id	tape	back	flags	covers
+offered-within	05_10_2026_1P	1322:2	-	1. inside the rewards screen Tiny Mailbox's HEAL offers (two potions, a discard between): its rewards copies
+fake-merchant	18E0P229R2SD	1661:3	-	2. from the map vote over the Fake Merchant's three purchases: the shop copies on an event's rug

@@ -64,6 +64,13 @@ internal static class RunSetup
         var (mode, isCustom) = source.GameModeName is { } name
             ? MapGameModeName(name, notes)
             : MapGameMode(source.GameVersion, source.GameModeValue ?? 1, notes);
+        // v0.113+ keeps the custom-run flag apart from the game mode: a standard-mode run with modifiers chosen on the
+        // custom-run screen records GameMode 1 and key 7 true. Without it the replay started a non-custom run.
+        if (source.IsCustom == true && !isCustom)
+        {
+            isCustom = true;
+            notes.Add("Custom run (run params key 7).");
+        }
 
         var history = FindRunHistory(source.Seed);
         var modifiers = new List<ModifierModel>();

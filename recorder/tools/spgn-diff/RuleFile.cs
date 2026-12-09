@@ -47,7 +47,11 @@ public sealed class RuleFile
     /// <param name="LeftOlder">The left tape's recorder is an older version of the right tape's.</param>
     /// <param name="RightInProgress">The right tape is in progress (result 3): its replay stopped before the run's end.</param>
     /// <param name="AfterResume">The left record comes after a session record (a resume) on the left tape.</param>
-    public sealed record Context(bool LeftOlder, bool RightInProgress, bool AfterResume = false);
+    /// <param name="ByTeammate">
+    /// The left record is a choice, action, claim or message of a player other than the one whose machine recorded the
+    /// left tape (a co-op teammate).
+    /// </param>
+    public sealed record Context(bool LeftOlder, bool RightInProgress, bool AfterResume = false, bool ByTeammate = false);
 
     public sealed class Rule
     {
@@ -84,7 +88,7 @@ public sealed class RuleFile
         /// </summary>
         [JsonPropertyName("ignore_pattern")] public string? IgnorePattern { get; set; }
 
-        /// <summary>Conditions that must all hold: <c>right_in_progress</c>, <c>after_resume</c>.</summary>
+        /// <summary>Conditions that must all hold: <c>right_in_progress</c>, <c>after_resume</c>, <c>by_teammate</c>.</summary>
         [JsonPropertyName("when")] public List<string> When { get; set; } = new();
 
         [JsonPropertyName("reason")] public string Reason { get; set; } = "";
@@ -129,11 +133,12 @@ public sealed class RuleFile
         {
             "right_in_progress" => ctx.RightInProgress,
             "after_resume" => ctx.AfterResume,
+            "by_teammate" => ctx.ByTeammate,
             _ => false,
         });
     }
 
-    private static readonly string[] Conditions = { "right_in_progress", "after_resume" };
+    private static readonly string[] Conditions = { "right_in_progress", "after_resume", "by_teammate" };
 
     public static RuleFile Load(string path)
     {

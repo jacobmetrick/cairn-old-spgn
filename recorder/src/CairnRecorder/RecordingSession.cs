@@ -85,6 +85,11 @@ internal sealed partial class RecordingSession
     // A card removal or card upgrade reward waiting for its deck pick.
     private readonly Dictionary<ulong, Reward> _pendingDeckRewards = new();
     private readonly Dictionary<ulong, PendingShopBuy> _pendingShops = new();
+    // A teammate's choice that arrived before the reward it completes (see RecordRemoteRewardSelected), by player and
+    // choice ID. Not cleared at room boundaries: the choice can arrive before this machine enters the room.
+    private readonly Dictionary<(ulong Owner, uint ChoiceId), NetPlayerChoiceResult> _earlyChoices = new();
+    // The choice ID a teammate's pending card, removal or upgrade reward waits for (its next pick).
+    private readonly Dictionary<ulong, uint> _pendingChoiceIds = new();
     private readonly HashSet<Reward> _skippedRewards = new(ReferenceEqualityComparer.Instance);
     // Owner of each game action seen starting, for action_resumed records.
     private readonly Dictionary<uint, ulong> _actionOwners = new();
@@ -729,15 +734,16 @@ internal sealed partial class RecordingSession
         }
     }
 
-    private void WriteBoundary(BoundaryType type, bool includeRng, string? data = null, uint? modStateDigest = null) => Guarded($"boundary {type}", () =>
+    private void WriteBoundary(BoundaryType type, bool includeRng, string? data = null, uint? modStateDigest = null,
+        RngSnapshot? rng = null) => Guarded($"boundary {type}", () =>
     {
         var player = type == BoundaryType.TurnStart ? null : GameFacts.AnchorPlayer(_state);
         bool roomEnter = type == BoundaryType.RoomEnter;
         bool runEnd = type == BoundaryType.RunEnd;
         Emit(TapeRecords.Boundary(
             NextAnchor(), type,
-            includeRng ? GameFacts.RunRng(_state) : null,
-            includeRng ? GameFacts.PlayerRng(_state) : null,
+            includeRng ? rng?.Run ?? GameFacts.RunRng(_state) : null,
+            includeRng ? rng?.Players ?? GameFacts.PlayerRng(_state) : null,
             _state.TotalFloor, _state.CurrentActIndex, GameFacts.RoomName(_state), data,
             player == null ? null : GameFacts.StateAnchor(player, includeRelics: runEnd),
             roomEnter ? GameFacts.CurrentEventId(_state) : null,
@@ -816,6 +822,7 @@ internal sealed partial class RecordingSession
         _deckIndices.Clear();
         _pendingCardRewards.Clear();
         _pendingDeckRewards.Clear();
+        _pendingChoiceIds.Clear();
         _pendingShops.Clear();
         _skippedRewards.Clear();
         _actionOwners.Clear();
@@ -1011,10 +1018,36 @@ internal sealed partial class RecordingSession
 
     private void OnActEntered() => WriteBoundary(BoundaryType.ActEnter, includeRng: true);
 
-    private void OnCombatSetUp(CombatState combat) =>
+    private void OnCombatSetUp(CombatState combat)
+    {
+        _wonRng = null;
         WriteBoundary(BoundaryType.CombatStart, includeRng: true, combat?.Encounter?.Id.ToString());
+    }
 
-    private void OnCombatEnded(CombatRoom _) => WriteBoundary(BoundaryType.CombatEnd, includeRng: true);
+    /// <summary>The RNG counters of a won combat, taken before <c>CombatWon</c> is raised (<see cref="OnCombatWinning"/>).</summary>
+    private RngSnapshot? _wonRng;
+
+    private sealed record RngSnapshot(Dictionary<int, long> Run, Dictionary<ulong, IReadOnlyDictionary<int, long>> Players);
+
+    /// <summary>
+    /// A combat is won and <c>CombatWon</c> is about to be raised (<c>CombatManager.EndCombatInternal</c> calls
+    /// <c>SaveManager.UpdateProgressAfterCombatWon</c> just before it). The combat end boundary is written later, at
+    /// <c>CombatEnded</c>, but its RNG counters are taken here. The combat screen's <c>CombatWon</c> handler rolls the
+    /// rewards (<c>NCombatUi.ShowRewards</c>) after a wait that is skipped under the Instant speed setting (so in every
+    /// fast replay) and for a boss under Fast with no death animation: then the rewards were rolled before
+    /// <c>CombatEnded</c>, and counters taken there depended on the speed setting (3-14 higher on the Rewards stream).
+    /// Taken here, a combat end has the counters before the rewards at every speed. A lost combat raises no
+    /// <c>CombatWon</c>: its counters are taken at <c>CombatEnded</c>, as before.
+    /// </summary>
+    internal void OnCombatWinning() => Guarded("combat won", () =>
+        _wonRng = new RngSnapshot(GameFacts.RunRng(_state), GameFacts.PlayerRng(_state)));
+
+    private void OnCombatEnded(CombatRoom _)
+    {
+        var rng = _wonRng;
+        _wonRng = null;
+        WriteBoundary(BoundaryType.CombatEnd, includeRng: true, rng: rng);
+    }
 
     // Fires for both sides' turns.
     private void OnTurnStarted(CombatState _) => WriteBoundary(BoundaryType.TurnStart, includeRng: false);
@@ -1123,8 +1156,40 @@ internal sealed partial class RecordingSession
         CoverModScreens(player.NetId);
         Emit(TapeRecords.Choice(NextAnchor(), choiceId, player.NetId, Serialize(result), (int)result.type,
             GameFacts.CurrentEventPage(_state)), LocalInput(player.NetId));
-        ObserveChoice(player.NetId, result);
+        if (player.NetId != GameFacts.LocalOwner(_state)) ObserveTeammateChoice(player.NetId, choiceId, result);
+        else ObserveChoice(player.NetId, result);
     });
+
+    private bool HasPendingReward(ulong owner) => _pendingCardRewards.ContainsKey(owner) || _pendingDeckRewards.ContainsKey(owner);
+
+    /// <summary>
+    /// A teammate's choice, matched to their pending reward by choice ID rather than by order (see
+    /// <see cref="RecordRemoteRewardSelected"/>): the pending reward's own pick completes it; a choice with a later ID
+    /// means the reward is no longer waiting (its screen was left), and the choice is kept for the reward that will take
+    /// it. A pick that leaves the reward open (an alternative such as skip) moves it on to the next ID: if the same screen
+    /// asks again, the reward reserves that one.
+    /// </summary>
+    private void ObserveTeammateChoice(ulong owner, uint choiceId, NetPlayerChoiceResult result)
+    {
+        if (_pendingChoiceIds.TryGetValue(owner, out uint expected) && HasPendingReward(owner))
+        {
+            if (choiceId == expected)
+            {
+                ObserveChoice(owner, result);
+                if (HasPendingReward(owner)) _pendingChoiceIds[owner] = expected + 1;
+                else _pendingChoiceIds.Remove(owner);
+                return;
+            }
+            if (choiceId > expected)
+            {
+                _pendingCardRewards.Remove(owner);
+                _pendingDeckRewards.Remove(owner);
+                _pendingChoiceIds.Remove(owner);
+            }
+        }
+        if (!HasPendingReward(owner)) _earlyChoices[(owner, choiceId)] = result;
+        ObserveChoice(owner, result);
+    }
 
     /// <summary>
     /// Uses a choice to complete the same player's pending card reward or card removal, and remembers deck picks.
@@ -1237,10 +1302,29 @@ internal sealed partial class RecordingSession
     /// A reward a teammate selected, applied locally from their <c>RewardSelectedMessage</c>. The local player's
     /// selections are recorded from <c>SelectLocalReward</c> and ignored here.
     /// </summary>
+    /// <remarks>
+    /// The teammate's pick for a card, removal or upgrade reward is a player choice. It can reach this machine before
+    /// the selection itself: <c>RunLocationTargetedMessageBuffer</c> holds a <c>RewardSelectedMessage</c> until this
+    /// player reaches the teammate's location, while <c>PlayerChoiceMessage</c>s are handled at once (and a replay
+    /// feeds them in its own order). The game keeps such a choice by ID (<c>PlayerChoiceSynchronizer</c>) and the reward
+    /// takes it when it reserves that player's next choice ID (each pass of a card reward's screen reserves a new one).
+    /// So the reward waits for the player's next choice ID as it is now, before the reward reserves it, and is completed
+    /// at once from a choice already held under that ID (<see cref="ObserveTeammateChoice"/>).
+    /// </remarks>
     public void RecordRemoteRewardSelected(Reward reward)
     {
         if (OwnerOf(reward) is not { } owner || owner == GameFacts.LocalOwner(_state)) return;
         RecordRewardSelected(reward);
+        Guarded("teammate reward choice", () =>
+        {
+            if (!HasPendingReward(owner)) return;
+            int slot = _state.GetPlayerSlotIndex(owner);
+            var ids = _choices?.ChoiceIds;
+            uint next = ids != null && slot >= 0 && slot < ids.Count ? ids[slot] : 0u;
+            _pendingChoiceIds[owner] = next;
+            foreach (var key in _earlyChoices.Keys.Where(k => k.Owner == owner && k.ChoiceId < next).ToList()) _earlyChoices.Remove(key);
+            if (_earlyChoices.Remove((owner, next), out var early)) ObserveTeammateChoice(owner, next, early);
+        });
     }
 
     public void RecordRewardSelected(Reward reward) => Guarded("reward claim", () =>
@@ -1497,6 +1581,13 @@ internal sealed partial class RecordingSession
     public void RecordConsoleCommand(string command, IReadOnlyList<string> args, ulong? issuer, uint? gameActionId,
         bool? networked, bool? debugOnly) => Guarded("console command", () =>
         Emit(TapeRecords.ConsoleCommand(NextAnchor(), command, args, issuer, gameActionId, networked, debugOnly)));
+
+    /// <summary>
+    /// The game's answer to the console command recorded last (E14 part B), when <c>DevConsole.ProcessCommand</c> returned
+    /// or threw: <paramref name="success"/> is null when it threw.
+    /// </summary>
+    public void RecordConsoleResult(bool? success, string? message, ulong? encounterSeed, string? threw) =>
+        Guarded("console result", () => Emit(TapeRecords.ConsoleResult(NextAnchor(), success, message, encounterSeed, threw)));
 
     /// <summary>
     /// A card the game plays by itself from a blocking choice (auto-play). It is written as the play-card action the

@@ -1748,3 +1748,40 @@ resume). The reset now runs before the decision's copy.
 
 Not checked by hand in the game window: the offered screen after a Back, and Crystal Sphere's and the Fake Merchant's
 rebuilt screens. Only the checksums and the replay going on clean show them.
+
+### 8.29 §8.28's cases in the sweeps, and an early start a Back forgot (2026-12-09, Playback 0.9.105)
+
+§8.28 left three things checked only inside the rooms measurement, never as a Back followed by plain play: a Back
+between two rewards of a screen an option offered, the Fake Merchant, and Crystal Sphere. They are now Back sweep cases.
+A Back set other than `back-cases` has its own case file, `tools/sweeps/SET.tsv`, run on the input set of that name
+(`Invoke-Sweep.ps1 -Kind back -Set SET`), with its baseline in `baselines/SET.tsv`:
+
+- `back-v0111` (v0.111.0): `offered-within`, 05_10_2026_1P `1322:2`, a Back to the potion discard between Tiny
+  Mailbox's two potions (the offered screen's rewards copy), then to the first claim (the rest site's copy taken
+  before HEAL); `fake-merchant`, 18E0P229R2SD `1661:3`, from the map vote over the three fake relics' purchases.
+- `back-more` (v0.114.0): `crystal-sphere`, 29NTCMDF6R1Q `1395:2`, the mini-game overlay closed before the event's
+  copy.
+
+`tools\Test.ps1 full` and the solomon CI (`cairnci.py sweep`) in sts2-envs run both sets. Their inputs are in
+`regression\tapes\sweeps\back-v0111` and `back-more` (only `full\`).
+
+**The fix.** `offered-within` failed at first: after the Back to #1320, the claim found no rewards screen and waited
+for it (`no Potion reward POTION.DEXTERITY_POTION on screen`). The claim starts HEAL early (§8.28), and the replay
+keeps the inputs it started early (`_preExecuted`) so that it doesn't perform them again when their own step comes.
+That list was never cleared on a Back, so on the second pass the claim found HEAL already "started" and didn't start
+it. A step back or a combat load back to a record now forgets the early starts from that record on
+(`ReplayController.ForgetPreExecutedFrom`): an early start is always of a later record than the step that made it,
+and everything after the target is undone. A Smith's card choice wasn't affected, as its path starts the option
+without checking the list. The rooms measurement didn't see it either: its chain of Backs went on to the previous
+room and loaded it, which starts a new replay.
+
+**Checked** (headless, this change on main 549edef8 (0.9.103), engine DLL 0bc71e1a: these cases don't use the engine
+changes since):
+- `back-v0111` 2/2 clean: `offered-within` 831/831 (back 2/2 to #1321, #1320), `fake-merchant` 847/847 (#1660,
+  #1657, #1654).
+- `back-more` 1/1 clean: 667/667 (#1383, #1378).
+- `back-cases`: 13/13 clean, equal to its baseline.
+- Windowed, with `--cairn-measure-undo --cairn-measure-stepback-shot` (a screenshot after each Back): at #1321 Tiny
+  Mailbox's offered screen with the Skill Potion left, HP 67 after the heal; at #1320 the rest site before HEAL (HP 46,
+  Rest and Train, the fire lit); the Fake Merchant's rug with only the mango left at #1660 and all three fake
+  relics at #1654, the gold to match; Crystal Sphere's page with its options at #1383, the mini-game overlay gone.

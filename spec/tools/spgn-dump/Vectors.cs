@@ -34,6 +34,7 @@ public static class Vectors
         Write(dir, "cairn-custom-branch", CairnCustomBranch());
         Write(dir, "cairn-timing", CairnTiming());
         Write(dir, "cairn-console", CairnConsole());
+        Write(dir, "cairn-console-result", CairnConsoleResult());
         Write(dir, "cairn-mod-netmessage", CairnModNetMessage());
         Write(dir, "cairn-attention", CairnAttention());
         Write(dir, "cairn-linux-build", CairnLinuxBuild());
@@ -356,6 +357,58 @@ public static class Vectors
         return Container(header, recs);
     }
 
+
+    /// <summary>
+    /// Console command results (E14 part B), single player: after each kind-15 record a kind-17 record with the game's answer.
+    /// A command that threw, one the game refused, a seedless <c>fight</c> whose seed (above 2^63) is recorded, with
+    /// the room exit between the command and its result, and a command run in the fight.
+    /// </summary>
+    static byte[] CairnConsoleResult()
+    {
+        long[] p = { P1 };
+        CMap Command(long anchor, string cmd, string[] args)
+        {
+            var m = Rec(15, anchor);
+            m.Add(2, cmd);
+            if (args.Length > 0) m.Add(3, args);
+            m.Add(4, P1);
+            m.Add(6, true);
+            m.Add(7, true);
+            return m;
+        }
+        CMap Result(long anchor, bool? success, string? message, ulong? seed = null, string? threw = null)
+        {
+            var m = Rec(17, anchor);
+            if (success is { } s) m.Add(2, s);
+            if (message != null) m.Add(3, message);
+            if (seed is { } n) m.Add(4, n);
+            if (threw != null) m.Add(5, threw);
+            return m;
+        }
+        const ulong seed = 12345678901234567890UL;
+        var preamble = Preamble("cairn-recorder", "0.5.9", 1, false);
+        preamble.Add(32, new CMap { { 1, false }, { 2, false } });
+        var recs = new List<CMap>
+        {
+            preamble,
+            new() { { 0, 11 }, { 1, 1 }, { 2, NetIdText } },
+            Boundary(2, 0, true, 0, "", p, State(80, 99)),
+            Boundary(3, 1, true, 1, "EventRoom", p, State(80, 99)),
+            Command(4, "card", new[] { "SURVIVOR" }),
+            Result(5, null, null, threw: "System.NullReferenceException"),
+            Command(6, "card", new[] { "THE_HUNT+" }),
+            Result(7, false, "Card 'THE_HUNT+' not found"),
+            Command(8, "fight", new[] { "SLIMES_WEAK" }),
+            Boundary(9, 2, false, 1, "EventRoom", p, State(80, 99)),
+            Result(10, true, $"Jumped to encounter: 'SLIMES_WEAK' (rng seed {seed})", seed),
+            Boundary(11, 1, true, 2, "CombatRoom", p, State(80, 99), data: "ENCOUNTER.SLIMES_WEAK"),
+            Command(12, "energy", new[] { "3" }),
+            Result(13, true, "Added '3' energy."),
+        };
+        var header = Header("cairn-recorder", "0.5.9", 1, 2, 2, 1, custom: false);
+        header.Add(132, new CMap { { 1, false }, { 2, true }, { 3, 4 }, { 4, 4 } });
+        return Container(header, recs);
+    }
     /// <summary>
     /// A mod's own network messages (E1 keys 7 and 8), two players, recorded on player 1's machine: one the game
     /// handled before the run started (key 8), a game message (no key 7), one from a loaded mod and one whose type no

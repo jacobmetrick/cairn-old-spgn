@@ -143,6 +143,7 @@ public sealed class SpgnTape
             records.Add(TapeRecord.Create(i, offset, new CborMap(map), header.Producer));
         }
 
+        ConsoleResultRecord.Link(records);
         return new SpgnTape(header, records, crcValid, major, minor);
     }
 
@@ -384,7 +385,15 @@ public sealed class RunParams
         ModifierProps = ours ? TapeModifierProps.ReadList(raw.List(8), Modifiers.Count) : Modifiers.Select(_ => (TapeModifierProps?)null).ToList();
         StartTime = ours && raw.Long(9) is long t && t > 0 ? t : null;
         Acts = ours && raw.List(10) != null ? raw.Strings(10) : null;
+        IsCustom = ours ? raw.Bool(7) : null;
     }
+
+    /// <summary>
+    /// Cairn extension (run params key 7): the game's custom-run flag (<c>RunState.IsCustomGame</c>; v0.111:
+    /// <c>GameMode.Custom</c>). A standard-mode run with modifiers from the custom-run screen is custom. Null when the
+    /// tape does not say.
+    /// </summary>
+    public bool? IsCustom { get; }
 
     /// <summary>Character model IDs such as <c>CHARACTER.DEFECT</c>.</summary>
     public IReadOnlyList<string> Characters { get; }

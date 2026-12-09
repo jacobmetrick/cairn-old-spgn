@@ -298,7 +298,7 @@ public static class Recorder
     /// <summary>True when a key-6 name is this recorder's, current or former.</summary>
     public static bool IsOwnName(string? name) => name is not null && (name == Name || FormerNames.Contains(name, StringComparer.Ordinal));
 
-    public const string Version = "0.5.8";
+    public const string Version = "0.5.9";
 
     /// <summary>
     /// Game builds this recorder is built and checked against (one build per entry, see build.ps1 -GameTarget).
@@ -520,6 +520,27 @@ public static class TapeRecords
         map.AddIf(5, gameActionId);
         map.AddIf(6, networked);
         map.AddIf(7, debugOnly);
+        return map;
+    }
+
+    /// <summary>The longest message kept in a kind-17 record (E14 part B, key 3), in characters.</summary>
+    public const int ConsoleMessageLimit = 200;
+
+    /// <summary>
+    /// Kind 17, an extension (E14 part B): the game's answer to the console command before it. Key 2 is
+    /// <c>CmdResult.success</c> (absent when the command threw), key 3 its message (trimmed, cut to
+    /// <see cref="ConsoleMessageLimit"/> characters, absent when empty), key 4 the seed the command gave an encounter's
+    /// RNG, key 5 the full type name of the exception it threw.
+    /// </summary>
+    public static CMap ConsoleResult(long anchor, bool? success, string? message, ulong? encounterSeed, string? threw)
+    {
+        var map = Start(RecordKind.ConsoleResult, anchor);
+        map.AddIf(2, success);
+        message = message?.Trim();
+        if (message is { Length: > ConsoleMessageLimit }) message = message[..ConsoleMessageLimit];
+        if (!string.IsNullOrEmpty(message)) map.Add(3, message);
+        map.AddIf(4, encounterSeed);
+        map.AddIf(5, threw);
         return map;
     }
 

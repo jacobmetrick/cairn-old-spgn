@@ -25,6 +25,8 @@ public static class PlaybackStatus
     internal static void RaiseHandedOff(string tapePath, int lastRecordIndex, string reason)
     {
         Log($"handed the run over after record #{lastRecordIndex} of {Path.GetFileName(tapePath)}: {reason}");
+        // The run is the player's from here: their fights count in their profile again (ReplayProgress).
+        ReplayProgress.Guard.Release("the player has the run");
         foreach (var handler in HandedOff?.GetInvocationList() ?? Array.Empty<Delegate>())
         {
             try { ((Action<string, int, string>)handler)(tapePath, lastRecordIndex, reason); }

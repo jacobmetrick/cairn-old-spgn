@@ -213,6 +213,8 @@ internal sealed class ReplayController
         try
         {
             CoopView.Reset();
+            // Before the run starts: the run's own setup already marks cards and relics seen.
+            ReplayProgress.Guard.Begin();
             controller.Hook();
             if (start != null)
             {

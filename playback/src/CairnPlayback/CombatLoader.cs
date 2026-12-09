@@ -69,14 +69,14 @@ internal static class CombatLoader
     private static string Key(string category, string entry) => category + ":" + Norm(entry);
 
     /// <summary>Canonical models by category and normalized entry; powers and potions also without their suffix.</summary>
-    private static AbstractModel? Canonical(string category, string engineName)
+    internal static AbstractModel? Canonical(string category, string engineName)
     {
         if (_byKey == null)
         {
             _byKey = new Dictionary<string, AbstractModel>();
             foreach (var m in ModelDb.All)
             {
-                string cat = m switch { CardModel => "CARD", PowerModel => "POWER", PotionModel => "POTION", MonsterModel => "MONSTER", AfflictionModel => "AFFLICTION", EnchantmentModel => "ENCHANTMENT", OrbModel => "ORB", _ => "" };
+                string cat = m switch { CardModel => "CARD", PowerModel => "POWER", PotionModel => "POTION", RelicModel => "RELIC", MonsterModel => "MONSTER", AfflictionModel => "AFFLICTION", EnchantmentModel => "ENCHANTMENT", OrbModel => "ORB", _ => "" };
                 if (cat.Length == 0) continue;
                 string entry = m.Id.Entry;
                 _byKey.TryAdd(Key(cat, entry), m);
@@ -539,6 +539,7 @@ internal static class CombatLoader
         }
         LoadOrbs(p["orbs"] as JsonArray, pcs, gaps);
         CombatLoadOrbNodes.Sync(player, gaps);
+        if (LoadInfo is JsonObject runRelics) CombatLoadRunRelics.Load(runRelics, player, gaps);
         LoadRelics(p["relics"] as JsonArray, player, gaps);
     }
 

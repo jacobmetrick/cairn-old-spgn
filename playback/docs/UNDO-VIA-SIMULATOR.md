@@ -1825,3 +1825,39 @@ copy's write-back, now ends with §8.28's `RewardScreen.RefreshTopBar` (gold, HP
 
 The simulator replayed this tape only to floor 25 at the time (console `fight` unmodelled), so the Backs from floor 26
 on used copies and the game's saves. Main's cairn-sim f6400e10 models console `fight` with the recorded seed.
+
+### 8.31 Combat loads after self-settled selects and console relics: the engine's choice IDs, mid-fight relics (2026-12-09, Playback 0.9.107)
+
+**Case.** L865GRZWSP5A (§8.30's tape), the combat loader rather than Back: env `hunt-l865`, reference checksums from a
+normal replay (`--cairn-measure-undo-combat`), then `--cairn-measure-undo-load` with `jump=last`. Before this change
+the floor-7 jump to #345 differed, every floor-9 trial differed, and (before §8.30's top-bar refresh) the replay died
+at the start of floor 11.
+
+**The engine's choice IDs (confirmed, run and code).** `CardSelectCmd.FromHand`, `FromCombatPile` and
+`FromHandForDiscard` reserve a player choice ID (after the combat-end guard) before they count the cards. The engine's
+content shortcuts for none or one eligible card took none, so a load (`load.next_choice_id`) named every later choice
+short by one per such play. §8.30 settles the tape's count after a start from a save; this is the engine's own count,
+used by every combat load. Fixed for Headbutt (0 or 1 discard card), Dredge (discard fits in hand), Neow's Fury (empty
+discard), Seance (0 or 1 draw card), Dual Wield (0 or 1 eligible hand card), Purity, Guards, Ashwater and Gambler's
+Brew (empty hand). These happen in normal play. Seen on floor 9: Headbutt with an empty discard on turn 1 (the game's
+next ID 16, the engine's 15), then Dual Wield twice, Ashwater, Gambler's Brew and Seance (the game's 25 at #536, the
+engine's 20). Tests: `headbutt_on_empty_discard_reserves_a_choice_id`, `play_purity_on_empty_hand_reserves_a_choice_id`.
+
+**Relics gained or lost mid-fight** (console `relic KUNAI`, `relic SHURIKEN` at #343-#344). The loader only wrote
+counters onto the relics the player held, and the engine's fight rows hold only relics with a combat side. The engine
+now exports `run_relics` (the run's relic list) and `relic_bags` (the player's and the shared grab bag by rarity).
+`CombatLoadRunRelics` adds a missing relic at the engine's position, out of both grab bags, with the run's floor, as
+`RelicCmd.Obtain` leaves it but without its obtain effect; it removes an extra one and puts it back into each grab bag
+where the engine has it. Not written: the map point history's relic entries. The relic bar follows from §8.30's
+`RefreshTopBar`.
+
+**Results (v0.114.0, L865GRZWSP5A).** Fights through floor 11: every trial equal (94 of 94, was 69), every jump equal,
+the replay reaches step 457 of 546. Remaining: Book of Five Rings' `CardsAdded` is kept on the run
+(`RunState.relic_counters`) and the fight's relic row is a copy from the fight's start, so a card added to the deck
+mid-fight (console `card SURVIVOR deck` on floor 13) raises the run's count but not the copy the loader writes (floor
+14: 1 written, 5 in the game). Telling run-kept from fight-kept counters needs a rule per relic; the later fights'
+differences follow from it and were not looked into.
+
+**Sweeps** (on 0.9.102 with this change and a potion-bar sync that §8.30's refresh replaces): loader-rooms 86/89, 87
+jumps equal; stepback-rooms in-fight and rewards 19/19; loader-v0111 with trials 11/13, 206/206: each equal to its
+baseline.

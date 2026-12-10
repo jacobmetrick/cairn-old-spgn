@@ -94,5 +94,9 @@ the tape body decoded by spgn-spec's `spgn-dump` **[run]**:
 | E0TV | 3 s between records, then 3 s game pause, at #30 | 70 throughout (game's own clock 7 → 10) | 70,104 |
 | 743C, coop_host_e17 (Recorder 0.1.0, untimed) | every record | 0 | no key 23 |
 
-Not tested: a played Take over in a window; the timer label itself (headless has no top bar drawn; the label reads the
-same getter **[decompile]**).
+Played Take over in a window (sts2-envs PLAYED-RUNS scenario 26, 2026-12-09, Playback 0.9.112, game v0.114.0):
+L865GRZWSP5A fast-forwarded to floor 5, Take over, Resume replay, Take over again, then a card played. The log said
+"Run timer set to the tape's play time up to the hand-off: 0:05:17" (the replay's own clock was 0:00:28), and the top
+bar's label read about 5:18 right after the move and counted on **[run]**. So the label shows the hand-off time and the
+game's own clock carries on from it. The label during the replay could not be read: the replay panel (top right, 458 px
+wide) covers it in a 960x600 window.

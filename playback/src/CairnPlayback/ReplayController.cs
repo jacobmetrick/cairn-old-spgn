@@ -501,6 +501,7 @@ internal sealed class ReplayController
     // Spirebird writes boundaries from these same events, so state captured here lines up with the recording.
     private void Hook()
     {
+        TurnStartConsole.Reset();
         RunManager.Instance.RunStarted += OnRunStarted;
         RunManager.Instance.RoomEntered += OnRoomEntered;
         RunManager.Instance.RoomExited += OnRoomExited;
@@ -515,6 +516,7 @@ internal sealed class ReplayController
 
     private void Unhook()
     {
+        TurnStartConsole.Reset();
         RunManager.Instance.RunStarted -= OnRunStarted;
         RunManager.Instance.RoomEntered -= OnRoomEntered;
         RunManager.Instance.RoomExited -= OnRoomExited;
@@ -644,6 +646,7 @@ internal sealed class ReplayController
         _combatWon = CaptureNow("combat won");
         _wonRoom = room;
         _wonAt = Time.GetTicksMsec();
+        TurnStartConsole.OnCombatWon();
     }
     private void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom room)
     {
@@ -893,7 +896,11 @@ internal sealed class ReplayController
                 _timings.BeginStep();
                 CombatReplaySwitch.Apply();
                 _resumeReload?.BeforeRecord(step.Record.Index, Log.Line);
-                try { ok = await ExecuteAsync(step); }
+                try
+                {
+                    await TurnStartConsole.BeforeStepAsync(this, Script.Steps, Cursor);
+                    ok = await ExecuteAsync(step);
+                }
                 finally { _driving--; _drivenUntil = Time.GetTicksMsec() + TakeoverGraceMs; _timings.EndStep(step); }
             }
             catch (Exception ex)

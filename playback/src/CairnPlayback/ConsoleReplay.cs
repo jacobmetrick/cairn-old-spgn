@@ -47,6 +47,8 @@ internal static class ConsoleReplay
         // The player typed the command after the earlier records had happened, so wait until the game has finished
         // them: an idle executor on two frames in a row (it is idle for a moment between queued actions). Without
         // this, `draw 1` right after a card play drew before the play's state checksum (SAVFMT3ADC5Z, record #26).
+        // Typed while the fight's first player turn was starting: run inside the turn start, as recorded.
+        await TurnStartConsole.WaitForHoldAsync(c, step);
         c.SetWaiting($"Waiting until the game is idle to run console `{record.Line}`");
         for (int idleFrames = 0; idleFrames < 2;)
         {

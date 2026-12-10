@@ -1240,7 +1240,7 @@ mod tests {
         }
     }
 
-    /// The played v0.114.0 runs (sts2-envs played-hoarder*, Regent, a full
+    /// Runs played in the real game (v0.114.0, Regent, a full
     /// profile) the regression cases come from.
     fn v0114(underdocks: UnderdocksState) -> RunSetup {
         RunSetup {

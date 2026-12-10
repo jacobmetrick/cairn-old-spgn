@@ -1,5 +1,7 @@
 # Playback 0.9.96 built for v0111, engine 8e745feb, game v0.111.0 (sweep-v0111t, 2026-12-07), with -Trials: 11/13 clean; trials 206/206 equal (0.9.91: 130/206; docs 8.27). Q2KT f43 and ZY3Z f17 jump equal and differ later; five rooms never jump.
+# 2026-12-10, Playback 0.9.113 built for v0111, engine-tree-d8af45b33410 (hook-sweep-v0111), with -Trials: added 04_10_2026_1P_floor7 (Byrdonis, Phantom Blades Shivs: the card-entered-combat hook and Phantom Blades' Retain), jump equal, clean, trials 30/30 equal; the other 13 rows as above (same results, load times aside). 12/14 clean; trials 236/236 equal.
 room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
+04_10_2026_1P_floor7	04_10_2026_1	459	463	510	1	jump, clean to room end	clean	190/1385		0	9.24	30	30	
 14_10_2026_1P_floor11	14_10_2026_1	360	364	398	1	jump, clean to room end	clean	137/950		0	4.19	18	18	
 26_10_2026_1P_floor38	26_10_2026_1	1574				no jump, clean	clean	613/838		0				
 5BQ4H4HN08VR_floor28	5BQ4H4HN08VR	1777	1781	1813	1	jump, clean to room end	clean	647/1207		0	4.46	22	22	

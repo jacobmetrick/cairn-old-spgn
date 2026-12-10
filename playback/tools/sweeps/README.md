@@ -30,7 +30,8 @@ test:
 `-Trials` (Invoke-Sweep.ps1 itself: `.\tools\sweeps\Invoke-Sweep.ps1 -Env NAME -Kind loader -Set SET -Trials`) also
 loads the engine state at each of a fight's decisions from its first and compares each with the reference checksum:
 the `trials` and `trials_equal` columns, against `baselines\SET-trials.tsv`. A room with fewer equal trials than its
-baseline row counts as worse. `loader-v0111-trials` is the one baseline with them (The Hunt's and Armaments' rooms).
+baseline row counts as worse. `loader-v0111-trials` is the one baseline with them (The Hunt's, Armaments' and Phantom
+Blades' rooms).
 
 `-Playback DIR` runs the sweep scripts of another checkout (a worktree). Results go to
 `envs\NAME\results\sweep\SET-TIME\` (`rows.tsv`, `summary.txt`, the check's own files). After a change that is meant
@@ -57,7 +58,8 @@ switches or sets, change both. Setup, results and the Linux-only differences are
   - `loader-v0111`: §8.20's v0.111.0 rooms: The Hunt kill (NMNC7U0MFERB f24), Hopper flee (LB8XDS1UKDKM f20), Kunai /
     Letter Opener / Charge (ST60VAQ1W5RV f8, f11, f45), Shuriken (14_10_2026_1P f11), Metronome (26_10_2026_1P f38),
     Demon Tongue (96Q473680MAC f42), Whispering Earring (YFP3NGN47W5D f34), selects the game settles: Charge
-    (5BQ4H4HN08VR f28), Armaments (P8XD0G5B7FMD f31), Photon Cut (Q2KTXBGM3L8N f43), Seeker Strike (ZY3Z4DM04F41 f17).
+    (5BQ4H4HN08VR f28), Armaments (P8XD0G5B7FMD f31), Photon Cut (Q2KTXBGM3L8N f43), Seeker Strike (ZY3Z4DM04F41 f17);
+    and Phantom Blades' Shivs (04_10_2026_1P f7, Byrdonis, records #459-#557; §8.26), added 2026-12-10: 14 rooms.
 - **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.
@@ -75,7 +77,7 @@ switches or sets, change both. Setup, results and the Linux-only differences are
 | loader-rooms | 85/89 (0.9.96: 86/89) clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 31 guard writes | 0.9.72's 77/89 (`guard-fwd`, 84 equal); the combat-loader session's latest by hand, 82/87 (0.9.76). On 0.9.85 the sweep gave 82/89: the 3 Exoskeleton rooms hung because the measurement read the move table only from the work folder (fixed in 0.9.89) |
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
-| loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27) | `o111-mid`: 8/13 |
+| loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27; 0.9.113 with 04_10_2026_1P f7: 12/14, 236/236) | `o111-mid`: 8/13 |
 | back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases). back-v0111 2/2, back-more 1/1 (0.9.105, §8.29) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon
@@ -85,6 +87,14 @@ Demon Tongue, Kunai, Letter Opener and Whispering Earring's rooms never jump, so
 rows only guard the room's replay (Kunai and Letter Opener: no fight decision in that room, §8.20; Demon Tongue: a
 difference at an event before the fight; Metronome and Whispering Earring: not looked into). Those cases need a
 start file at a room with a fight, or a v0.114.0 tape (played run 8).
+
+Phantom Blades' room (04_10_2026_1P f7) jumps equal from #463 to #510, plays clean to the room's end (through The
+Hunt's kill at #553), and all 30 trials are equal. On v0.111.0 Phantom Blades gives a Shiv Retain when it enters
+combat, and the loader gives the Shivs it makes that Retain twice over: `Hook.AfterCardEnteredCombat` for each card it
+creates (§8.26), and Phantom Blades' own `AfterApplied` (`CombatLoadPowerData.KeywordOnApply`, §8.27). A scratch build
+without either (2026-12-10, 0.9.113) got 9/30 trials equal, every one from #491 differing, the jump not equal and the
+replay diverging at #534 on a Shiv play. Without the hook call alone it was still 30/30, so this room catches a loss
+of the Retain, not the hook call by itself.
 
 Not covered: v0.113.1. Its only tapes with these cases (Headbutt, Conductor's Baton, Whispering Earring) were
 re-recorded in another environment's profile and diverge at their first fight's end in a fresh profile (§8.20), so a

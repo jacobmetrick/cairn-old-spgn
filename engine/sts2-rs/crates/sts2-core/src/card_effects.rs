@@ -2671,7 +2671,7 @@ pub fn request_discard_from_hand(state: &mut CombatState, count: usize) {
             return;
         }
     }
-    if count == 0 || state.player.hand.is_empty() || state.pending_choice.is_some() {
+    if count == 0 || state.pending_choice.is_some() {
         return;
     }
     // C# `CardSelectCmd.FromHand`/`FromSimpleGrid` early-return `Array.Empty`
@@ -2684,6 +2684,16 @@ pub fn request_discard_from_hand(state: &mut CombatState, count: usize) {
         return;
     }
     if state.player.hand.len() <= count {
+        // `CardSelectCmd.FromHand` (behind `FromHandForDiscard`, v0.111.0 and
+        // v0.114.0) reserves a player choice ID before it counts the hand, so
+        // the shortcut for an empty or small hand takes one too (the prompt
+        // path takes it in `request_card_choice`). A combat load names the
+        // next choice from this count (L865GRZWSP5A #929: Survivor over an
+        // empty hand, the game's next ID 32, the engine's 31).
+        state.reserve_choice_id();
+        if state.player.hand.is_empty() {
+            return;
+        }
         // `FromHandForDiscard` auto-resolve: discard the whole hand, no prompt.
         // Route through the shared C# `Discard` path so each fires
         // `AfterCardDiscarded` and any discarded `Sly` card auto-plays.

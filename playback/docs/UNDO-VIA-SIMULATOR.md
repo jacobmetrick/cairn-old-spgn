@@ -1992,3 +1992,28 @@ divergence is now #954 (fight #911, §8.34's other spot), 546/546 steps.
 
 **Sweeps** (this change): loader-rooms 86/89, 87 jumps equal; stepback-rooms in-fight and rewards 19/19: each equal to
 its baseline.
+
+### 8.36 A discard select over a small hand takes a choice ID too (2026-12-10, Playback 0.9.115)
+
+**Case.** §8.34's fight #911 on L865GRZWSP5A (floor 29, console `fight THIEVING_HOPPER_WEAK`): the trials from #932
+on and the jump differed. The loaded state at #932 differed from the game's in one field: `nextChoiceIds` 31 after the
+load, 32 in the game. At #929 the player plays Survivor with an empty hand (the Hopper had taken most of the deck).
+
+**Cause (confirmed, code, v0.114.0).** `Survivor.OnPlay` calls `CardSelectCmd.FromHandForDiscard`, which calls
+`FromHand`; after the combat-end and dead-player guards, and with no selector on the stack, `FromHand` reserves a
+player choice ID before it counts the hand, and with no card (or no more than `MinSelect`) it returns them without a
+screen. The engine's `request_discard_from_hand` (Survivor, Acrobatics, Dagger Throw, Prepared) took the ID only when
+it opened a select, so its shortcuts for an empty hand and for a hand of no more than the count to discard took none.
+It is §8.31's case for one more helper.
+
+**The fix (engine).** Both shortcuts reserve a choice ID (`reserve_choice_id`, after the combat-end guard). Test:
+`survivor_over_a_small_hand_reserves_a_choice_id` (empty and one-card hand).
+
+**Results (v0.114.0, L865GRZWSP5A, env `hunt-911`).** Fight #911: 6 of 6 trials and the jump equal. The whole tape:
+130 of 130 trials and 16 of 16 jumps equal, 546/546 steps, one divergence (§8.34's #824); with §8.35's fix as
+well (0.9.115), the replay with loads is clean to the end: no divergence, 130 of 130 trials and 16 of 16 jumps equal.
+
+**Sweeps** (this change): loader-rooms 86/89 clean, 87 jumps equal; stepback-rooms in-fight and rewards 19/19;
+loader-v0111 with trials 206/206: each equal to its baseline. LHDBKP9JATAT floor 4 (loader) and ER0ZY92QYFGU floor 14
+(stepback in-fight) stalled once in the full passes, which ran side by side with T0 (the second before its first
+Back); each was clean and equal to its baseline when run again alone.

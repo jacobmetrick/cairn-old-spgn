@@ -1866,6 +1866,41 @@ fn survivor_auto_discards_single_card_hand_no_prompt() {
     assert_eq!(state.player.discard.as_slice(), [only], "discarded inline");
 }
 
+/// Survivor over an empty or one-card hand opens no select, but C#
+/// `CardSelectCmd.FromHand` (behind `FromHandForDiscard`) still reserves a
+/// player choice ID before it counts the hand (v0.111.0 and v0.114.0). A
+/// combat load names the next choice from this count (L865GRZWSP5A #929).
+#[test]
+fn survivor_over_a_small_hand_reserves_a_choice_id() {
+    install_pool();
+    for hand_cards in 0_u32..=1 {
+        let (mut state, _euid) = fresh_state(CardId::Survivor, 0, 8);
+        state.player.current_hp = 50;
+        for slot in 2..2 + hand_cards {
+            let uid = sts2_core::CardUid(NonZeroU32::new(slot).expect("nz"));
+            state.cards.push(Card {
+                uid,
+                card_id: CardId::StrikeSilent,
+                cost: sts2_core::CardEnergyCost::new(1),
+                card_type: CardType::Attack,
+                target_type: TargetType::Enemy,
+                base_damage: 6,
+                ..Card::pod_defaults()
+            });
+            state.player.hand.push(uid);
+        }
+        let before = state.combat_log.choice_ids_reserved;
+        let f = lookup(CardId::Survivor).expect("registered");
+        assert_eq!(f(&mut state, None), EffectResult::Resolved);
+        assert!(state.pending_choice.is_none(), "{hand_cards} hand card(s): no prompt");
+        assert_eq!(
+            state.combat_log.choice_ids_reserved,
+            before + 1,
+            "{hand_cards} hand card(s): one choice ID reserved"
+        );
+    }
+}
+
 /// C# `BladeOfInk.cs:32-38`: generate `Cards` (2, +1 upgraded → 3) Shivs
 /// into hand via `Shiv.CreateInHand`. The original port (bead
 /// `sts2-rs-oac`) misported this as an inert `PowerKind::BladeOfInk` self

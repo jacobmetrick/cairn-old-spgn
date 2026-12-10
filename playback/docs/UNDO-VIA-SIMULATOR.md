@@ -1989,3 +1989,6 @@ before #823, 218 before #824).
 
 **Results (v0.114.0, L865GRZWSP5A, measurement flags as in §8.34).** #824 is equal after the jump; the replay's first
 divergence is now #954 (fight #911, §8.34's other spot), 546/546 steps.
+
+**Sweeps** (this change): loader-rooms 86/89, 87 jumps equal; stepback-rooms in-fight and rewards 19/19: each equal to
+its baseline.

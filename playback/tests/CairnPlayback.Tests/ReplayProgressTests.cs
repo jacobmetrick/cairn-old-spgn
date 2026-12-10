@@ -104,4 +104,19 @@ public class ReplayProgressTests
         Assert.NotNull(AccessTools.PropertySetter(typeof(SaveManager), nameof(SaveManager.Progress)));
         Assert.NotNull(AccessTools.Method(typeof(ProgressState), nameof(ProgressState.ToSerializable)));
     }
+
+    /// <summary>
+    /// ReplayCombatFile: the game writes replays/latest.mcr through <c>RunManager.WriteReplay(bool)</c>, and the
+    /// skipped write still stops the fight's recording, on this game target.
+    /// </summary>
+    [Fact]
+    public void TheCombatFileMethodsExist()
+    {
+        var write = AccessTools.Method(typeof(RunManager), nameof(RunManager.WriteReplay), new[] { typeof(bool) });
+        Assert.NotNull(write);
+        Assert.Equal("stopRecording", write.GetParameters()[0].Name);
+        Assert.NotNull(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Multiplayer.Replay.CombatReplayWriter),
+            nameof(MegaCrit.Sts2.Core.Multiplayer.Replay.CombatReplayWriter.StopRecording), Type.EmptyTypes));
+        Assert.NotNull(AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.CombatReplayWriter)));
+    }
 }

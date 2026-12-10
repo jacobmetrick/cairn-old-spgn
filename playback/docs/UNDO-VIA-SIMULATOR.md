@@ -1960,8 +1960,32 @@ card in the Thieving Hopper fight (#852). Each change shows as a gap (`run-deck-
 first at #754 and stopping at step 457). Every fight's trials and jump are equal except two:
 - #824, the Grand Finale played right after fight #805's jump to #823 (a load that matches): the state after it differs
   in `lastExecutedActionId` only (216 after the load, 217 in a plain replay; `--cairn-measure-dump-checksum=824`
-  in both). The play ends the fight, and one action fewer ran than in the recording. Not looked into further.
+  in both). The play ends the fight, and one action fewer ran than in the recording. Fixed in §8.35.
 - Fight #911: 2 of 6 trials and its jump differ. Not looked into.
 
 **Sweeps** (this change): loader-rooms 86/89, 87 jumps equal; stepback-rooms in-fight and rewards 19/19;
 loader-v0111 with trials 11/13, 206/206: each equal to its baseline, and no deck change in any of their loads.
+
+### 8.35 A resume takes a new action ID: the counters before a jump's target (2026-12-10, Playback 0.9.114)
+
+**Case.** L865GRZWSP5A as in §8.34: fight #805's jump to #823 matches the game's checksum, but the Grand Finale played
+at #823 leaves `lastExecutedActionId` 216 where a plain replay has 217 (#824, the only differing field). Neither the
+cancelled plays at #825-#827 (IDs 218-220, E18) nor the console `card GRAND_FINALE` ×4 at #819-#822 are the cause: the
+play at #823 has ID 217 on the tape, and the counters before #823 (`RunCounters.Before`, by whose difference
+`CombatLoader.AdvanceIds` moves the game's counter) said 216.
+
+**Cause.** The Prepared play at #815 (ID 215) paused for a choice, and its resume (#817, `action_resumed`) names the
+action's old ID, 215. The game resumes it under a new ID: `ActionQueueSet.ResumeActionWithoutSynchronizing` calls
+`GetAndIncrementActionId` and hands the action the result (v0.114.0 decompile), so the resume took 216. On a tape with
+the game's IDs `RunCounters` took the larger of one past the highest ID named (215 + 1) and the count of records; the
+count does include the resume but was lower on this console-heavy tape, so the max won and the load set the counter one
+short (213 + 3, not 213 + 4). The state checksum holds the last executed ID, not the next, so the load matched and the
+play after it did not. Every later record with an ID corrects the max, so only a target between a resume and the next
+record with an ID is hit.
+
+**The fix.** An `action_resumed` with an ID also counts its new ID: the highest ID so far plus one, since the new ID is
+handed out after every ID recorded before it. Test `RunCountersTests.AResumeTakesANewActionId` (213 before #805, 217
+before #823, 218 before #824).
+
+**Results (v0.114.0, L865GRZWSP5A, measurement flags as in §8.34).** #824 is equal after the jump; the replay's first
+divergence is now #954 (fight #911, §8.34's other spot), 546/546 steps.

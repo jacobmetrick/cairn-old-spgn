@@ -68,6 +68,21 @@ public class RunCountersTests
     }
 
     /// <summary>
+    /// An <c>action_resumed</c> names the resumed action's old ID, but the resume takes a new one
+    /// (<c>ActionQueueSet.ResumeActionWithoutSynchronizing</c>, v0.114.0). L865GRZWSP5A's Prepared play at #815 has ID
+    /// 215 and its resume at #817 took 216, so the Grand Finale play at #823 has 217: counting one past the highest
+    /// named ID gave 216, and a combat load from #805 to #823 left the play's <c>lastExecutedActionId</c> one low.
+    /// </summary>
+    [TapeFact("L865GRZWSP5A")]
+    public void AResumeTakesANewActionId()
+    {
+        var tape = SpgnTape.Load(TestTapes.Path("L865GRZWSP5A"));
+        Assert.Equal(213u, RunCounters.Before(tape, 805).NextActionId);
+        Assert.Equal(217u, RunCounters.Before(tape, 823).NextActionId);
+        Assert.Equal(218u, RunCounters.Before(tape, 824).NextActionId);
+    }
+
+    /// <summary>
     /// A rest-site heal offers a reward set even when no relic adds a reward (<c>HealRestSiteOption</c>,
     /// <c>RewardsSet.Offer</c>): 29DK4U7SKR7L healed on floor 32, and before floor 33's map move (record 1337) the
     /// game's next reward set ID was 24, not 23.

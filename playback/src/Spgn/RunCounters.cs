@@ -15,7 +15,9 @@ namespace Spgn;
 /// </para>
 /// <para>
 /// A tape with the game's IDs (spgn-recorder: <see cref="ActionRecord.GameActionId"/>, <see cref="AuxRecord.HookId"/>)
-/// gives them directly. Otherwise they are counted from the records, as the game assigns them:
+/// gives them directly: the next ID is one past the highest named, where an <c>action_resumed</c> names the resumed
+/// action's old ID and stands for one more, its new ID (L865GRZWSP5A: the resume at #817 names 215 and took 216, so
+/// the next ID before #823 is 217, not 216). Otherwise they are counted from the records, as the game assigns them:
 /// </para>
 /// <list type="bullet">
 /// <item>Action IDs: one per enqueued action (<c>ActionQueueSet.GetAndIncrementActionId</c>), so one per action record
@@ -108,7 +110,13 @@ public sealed record RunCounters(uint NextActionId, uint NextHookId, IReadOnlyDi
                     else if (aux.AuxType is AuxRecord.TreasureRelic && chests.Add(aux.Owner)) Add(rewards, aux.Owner);
                     // A rest-site heal offers its relics' rewards as a set, an empty one too.
                     else if (aux is { AuxType: AuxRecord.RestOption, DataText: "HEAL" }) Add(rewards, aux.Owner);
-                    if (aux.GameActionId is { } gid) maxActionId = Math.Max(maxActionId ?? gid, gid);
+                    if (aux.GameActionId is { } gid)
+                    {
+                        maxActionId = Math.Max(maxActionId ?? gid, gid);
+                        // A resume names the action's old ID, but takes a new one, past every ID handed out before it
+                        // (ResumeActionWithoutSynchronizing: GetAndIncrementActionId).
+                        if (aux.AuxType is AuxRecord.ActionResumed) maxActionId++;
+                    }
                     break;
                 case RewardClaimRecord claim:
                     ulong owner = claim.Owner ?? 0;

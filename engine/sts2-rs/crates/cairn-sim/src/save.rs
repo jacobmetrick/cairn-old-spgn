@@ -267,7 +267,7 @@ pub fn card_props(card: &sts2_core::cards::Card) -> Option<Value> {
 
 /// Relics whose `[SavedProperty]` values the engine doesn't model (v0.114.0 `Models.Relics`): their props
 /// stay a gap when owned.
-const RELIC_PROPS_UNMODELLED: [(&str, &str); 7] = [
+const RELIC_PROPS_UNMODELLED: [(&str, &str); 6] = [
     ("ARCHAIC_TOOTH", "StarterCard, AncientCard"),
     ("BYRDINE", "Hair"),
     ("DUSTY_TOME", "AncientCard"),
@@ -275,7 +275,6 @@ const RELIC_PROPS_UNMODELLED: [(&str, &str); 7] = [
         "FUR_COAT",
         "FurCoatCoordCols, FurCoatCoordRows, FurCoatCoordsSet",
     ),
-    ("GOLDEN_COMPASS", "GoldenPathAct"),
     ("PAELS_TOOTH", "SerializableCards"),
     ("TOUCH_OF_OROBAS", "StarterRelic, UpgradedRelic"),
 ];
@@ -342,7 +341,9 @@ pub fn relic_props_full(
             }
         }
         match name {
-            "SWORD_OF_STONE" => ints_.push(("ElitesDefeated", c.unwrap_or(0))),
+            // The game counts the elites defeated up (`SwordOfStone.ElitesDefeated`); the engine's counter counts
+            // the elites still to go down from 5 (`sts2-content` `relics/event_reward.rs`), 5 when not yet set.
+            "SWORD_OF_STONE" => ints_.push(("ElitesDefeated", (5 - c.unwrap_or(5)).clamp(0, 5))),
             "TEA_OF_DISCOURTESY" => {
                 if let Some(v) = c {
                     ints_.push(("CombatsLeft", v));
@@ -373,6 +374,11 @@ pub fn relic_props_full(
                     ints_.push(("FurCoatActIndex", i64::from(a)));
                 }
             }
+            // GoldenCompass.GoldenPathAct: the run's act index (from 0) when it was obtained, -1 before
+            // (v0.114.0 `Models.Relics/GoldenCompass.cs`); the engine keeps that act from 1 in its counter, 0 unset
+            // (`sts2-content` `relics/shop_event.rs`). Without it a load reads -1: no golden path, and the act's `?`
+            // rooms roll other room types (L865GRZWSP5A from floor 19, §8.38).
+            "GOLDEN_COMPASS" => ints_.push(("GoldenPathAct", c.unwrap_or(0) - 1)),
             "LIZARD_TAIL" => bools.push(("WasUsed", c.unwrap_or(0) != 0)),
             "MAW_BANK" => bools.push(("HasItemBeenBought", c.unwrap_or(0) != 0)),
             "LAVA_ROCK" => bools.push(("HasTriggered", c.unwrap_or(0) != 0)),
@@ -1672,7 +1678,11 @@ mod tests {
             props["RELIC.LIZARD_TAIL"],
             json!({"bools": [{"name": "WasUsed", "value": true}]})
         );
-        assert_eq!(props["RELIC.SWORD_OF_STONE"]["ints"][0]["value"], 3);
+        // Three elites still to go in the engine: two defeated in the game's save.
+        assert_eq!(
+            props["RELIC.SWORD_OF_STONE"],
+            json!({"ints": [{"name": "ElitesDefeated", "value": 2}]})
+        );
         assert_eq!(props["RELIC.WINGED_BOOTS"]["ints"][0]["value"], 2);
         assert_eq!(
             props["RELIC.PAELS_WING"],
@@ -1816,6 +1826,50 @@ mod tests {
             json!({"strings": [{"name": "Skin", "value": "spikes"}]})
         );
         assert!(gaps.is_empty(), "{gaps:?}");
+    }
+
+    /// L865GRZWSP5A floor 14 (§8.37): Sword of Stone, just obtained (the engine's counter 5, or not yet set) and
+    /// after one elite (4), saves the game's count of elites defeated, 0 and 1, not the engine's countdown.
+    #[test]
+    fn sword_of_stone_saves_the_elites_defeated() {
+        use sts2_core::relics::RelicId;
+        let mut rs = sts2_core::runstate::RunState::new();
+        rs.relics = vec![RelicId::SwordOfStone];
+        for (counters, want) in [
+            (json!({}), 0),
+            (json!({"SWORD_OF_STONE": 5}), 0),
+            (json!({"SWORD_OF_STONE": 4}), 1),
+            (json!({"SWORD_OF_STONE": 0}), 5),
+        ] {
+            let (props, _) = relic_props_full(&rs, counters.as_object().unwrap());
+            assert_eq!(
+                props["RELIC.SWORD_OF_STONE"],
+                json!({"ints": [{"name": "ElitesDefeated", "value": want}]}),
+                "{counters}"
+            );
+        }
+    }
+
+    /// L865GRZWSP5A floor 19 (§8.38): Golden Compass, obtained in act 2 (the engine's counter, acts from 1), saves
+    /// the game's `GoldenPathAct` 1 (acts from 0), and is no longer a gap; unset, it saves the game's default -1.
+    #[test]
+    fn golden_compass_saves_its_golden_path_act() {
+        use sts2_core::relics::RelicId;
+        let mut rs = sts2_core::runstate::RunState::new();
+        rs.relics = vec![RelicId::GoldenCompass];
+        for (counters, want) in [
+            (json!({"GOLDEN_COMPASS": 2}), 1),
+            (json!({"GOLDEN_COMPASS": 1}), 0),
+            (json!({}), -1),
+        ] {
+            let (props, gaps) = relic_props_full(&rs, counters.as_object().unwrap());
+            assert_eq!(
+                props["RELIC.GOLDEN_COMPASS"],
+                json!({"ints": [{"name": "GoldenPathAct", "value": want}]}),
+                "{counters}"
+            );
+            assert!(gaps.is_empty(), "{gaps:?}");
+        }
     }
 
     #[test]

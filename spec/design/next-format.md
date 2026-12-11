@@ -1,8 +1,18 @@
 # A Cairn tape format without SPGN's constraints: design (2026-12-10)
 
-Status: **design only, nothing built.** It answers `HANDOFF-next-format.md`. Building it changes `spec/`, `recorder/`
-and `playback/` together, so the user decides first. Game version for every claim: v0.114.0. Working names: the format
-is "Cairn tape", the file extension `.cairn`; both are open.
+Status: **design only, nothing built.** It answers `HANDOFF-next-format.md`. Game version for every claim: v0.114.0.
+
+## 0. Decisions (the user, 2026-12-10)
+
+- **The new format stands alone.** A new recorder and a new playback are built on `.cairn` only, wholesale, not by
+  migrating the current mods piece by piece. Nothing in the new world writes `.spgn`.
+- **SPGN interop is not a priority.** A `.spgn` exporter is a stretch goal for later; importing Spirebird `.spgn` tapes
+  into the new playback is a later goal too. Cairn-written `.spgn` tapes (with Cairn's E extensions) are not supported
+  any further: only the user made them.
+- **Numbering is a convention, not a constraint.** Where the new format records what a `.spgn` tape records today, it
+  reuses SPGN's numbers for it; it is free to restructure everything else.
+- **Name:** the format is Cairn; the magic is `CAIRN`, the file extension `.cairn`.
+- **A new repository** may suit work this radical (section 11).
 
 ## 1. What changed from the hand-off
 
@@ -38,10 +48,11 @@ copies, the byte-for-byte match with four Spirebird tapes). Corrections:
 
 Goals: exact, fast seek to any room on any tape without a replay having been there; one file that is valid at every
 moment (no finalizer); a crash loses at most the current record; counters recorded, not inferred; smaller files than
-today, dumps included; one reader; `.spgn` still available to others through an exporter.
+today, dumps included; one reader, shared by the new recorder, the new playback and the tools.
 
-Non-goals: replacing SPGN for other producers; mid-combat seek points (the game has no combat save; GAME-SEEK.md (b));
-decoding a chunk alone.
+Non-goals: SPGN interop (the exporter and the Spirebird import are later goals, sections 9 and 10); reading
+Cairn-written `.spgn` tapes; replacing SPGN for other producers; mid-combat seek points (the game has no combat save;
+GAME-SEEK.md (b)); decoding a chunk alone.
 
 Constraints: C# only, using what the game's runtime already ships (`System.IO.Compression.Brotli.dll` and
 `System.IO.Compression.Native.dll` are in the v0.114.0 Windows build; the game itself uses `GZipStream` from the same
@@ -53,10 +64,11 @@ All container integers little-endian. CRC is CRC-32C as in core 2.1.
 
 ```
 file    = lead, { chunk }, [ trailer ]
-lead    = "CRNT", u8 major, u8 minor, u16 flags                      (8 bytes)
+lead    = "CAIRN", u8 major, u8 minor, u8 flags                      (8 bytes)
 chunk   = u32 length L, u8 kind, u8 cflags, u16 reserved,
           u32 first record number, L bytes payload, u32 CRC-32C       (CRC over kind..payload)
-trailer = u64 offset of the index chunk, "CRNE", u32 CRC-32C of the 12 bytes before it
+trailer = u64 offset of the index chunk, "CAIRN", 3 zero bytes,
+          u32 CRC-32C of the 16 bytes before it                       (20 bytes)
 ```
 
 | Chunk kind | Payload | Notes |
@@ -115,15 +127,16 @@ extensions, all known at recording start:
 ## 5. Records
 
 Each record is a CBOR map with integer keys, key 0 = kind, as today (core 5, CBOR profile of core 3 unchanged:
-definite lengths, no floats, no tags, insertion order free). **Kind and key numbers are SPGN's, extensions
-included**, so most records are byte-identical to their `.spgn` form and the exporter is a filter. Readers skip unknown
-kinds and keys (core 9).
+definite lengths, no floats, no tags, insertion order free). **By convention, a record or key that holds what a
+`.spgn` tape holds today keeps SPGN's number** (extensions included), which also keeps a later exporter simple. It is
+not a constraint: records can be merged, split or dropped where that is cleaner (for example the preamble and the
+NetIdTable fold into the header, section 4). Readers skip unknown kinds and keys (core 9).
 
 ### 5.1 One registry
 
-`spec/registry.md` (new) lists every kind and key once, with its type, the capability flag that promises it, and
-where it came from (core section or E entry). New numbers are taken in the registry, not in an extension. The E
-entries stay as history in `cairn.md` and keep describing `.spgn`.
+A `registry.md` in the new format's spec lists every kind and key once, with its type, the capability flag that
+promises it, and where the convention came from (core section or E entry). New numbers are taken there; there are no
+extensions. SPGN's `core.md` and `cairn.md` stay as they are, describing `.spgn`.
 
 ### 5.2 New record kinds
 
@@ -134,7 +147,7 @@ entries stay as history in `cairn.md` and keep describing `.spgn`.
 | 22 | RewardSetBegun | 1 owner net ID; 2 reward set ID (`RewardsSetSynchronizer.BeginRewardsSet`), empty sets included (rest-site heal). |
 
 New keys on existing kinds: **40** raw input (6), **41** a checkpoint reference on a Boundary record (the record
-number of the room's checkpoint, so `spgn`-level tools can find it).
+number of the room's checkpoint, so a tool that walks rooms finds it without the index).
 
 ### 5.3 Counters
 
@@ -282,48 +295,88 @@ is the full multiplayer save (`current_run_mp`), which holds all players, and it
 and reward set IDs. One merged log per run is left open: it needs a merge tool over seat files, and the host's file
 alone already holds every action (they pass through the host's queue), so the gain is small.
 
-## 9. The `.spgn` exporter
+## 9. Later: a `.spgn` exporter (stretch goal)
 
-`tape-convert export <file.cairn> <out.spgn>`, also a library call for Playback and the Recorder:
+Not part of the first build. If Spirebird Stats or Spire Codex users want a run, a `cairn-tool export` would decode the
+records, drop what SPGN has no place for (checkpoints, settled choices, reward set records, raw inputs), turn dump bytes
+back into base64, rebuild the preamble, NetIdTable and header from the header map, and write the SPGN container with
+its count and CRC. The numbering convention (section 5) keeps that a filter rather than a translation. Output would be
+core SPGN plus whatever E entries still match; byte-identity with Spirebird is not a goal.
 
-1. Decode all segments (and tail chunks), parse records.
-2. Drop kinds 20–22 and keys 40–41. Turn checksum key 5 bytes back into base64 text; key 6 stays absent (valid).
-3. Build the preamble (kind 0) and NetIdTable (kind 11) from the header map (same keys), and Session records' copies of
-   resumed facts, as the Recorder writes them today.
-4. Write the SPGN container: header map (core 4, extensions as today), body array with its count, CRC-32C. A file
-   without a trailer exports with result 3 (E6).
+## 10. Old tapes
 
-Since numbers are shared, the output equals what today's Recorder writes for the same run, and the existing
-byte-for-byte tests against Spirebird tapes carry over as exporter tests. Spirebird Stats and Spire Codex get `.spgn`
-files as today; the Recorder could write `.cairn` only and export on demand or at run end.
+- **Cairn-written `.spgn` tapes:** not read by the new mods, not migrated. The current Cairn Recorder and Playback
+  stay as they are for them, frozen (their docs say so), until the user retires them.
+- **Spirebird `.spgn` tapes (later goal):** an importer turns one into a `.cairn` file with no checkpoints, no raw
+  inputs and only the capability flags its records support. The new playback would then fast-forward through it once
+  and write the checkpoints it reached into the file (the same saves `GameSeekCache` keeps today), so a second seek is
+  fast. That needs the new playback to drive the game from meaning-level records alone, which it must do anyway for any
+  tape whose raw layer is from another game version.
+- Tapes are the user's data: an import writes a new file and never changes the source.
 
-## 10. Migration of existing tapes
+## 11. Building it
 
-- **Readers keep both.** The one reader library (below) opens `.spgn` and `.cairn`; Playback treats a `.spgn` as a
-  `.cairn` with no checkpoints and no raw inputs (flags off), so cold seeks fast-forward as today.
-- **Import** (`tape-convert import`): records copied as they are, header and preamble merged into the header map,
-  base64 dumps turned into bytes (lossless; key 6 dropped, it is derivable). Flags set from what the tape holds
-  (E4 present → action IDs, and so on).
-- **Backfill checkpoints** after a clean replay: Playback's kept saves (`GameSeekCache`) are exactly these checkpoints,
-  with their counters. A replay that ran clean can write them into the imported file (a new segment per insertion
-  would break record order, so backfill rewrites the body once). Old tapes become seekable after one replay; new ones
-  from the start.
-- The original `.spgn` is never changed; tapes remain the user's data.
+### 11.1 What is new and what is ported
 
-## 11. One reader
+The current mods are about 33,000 lines of C# (`recorder/src`, `playback/src`). Much of that exists because of SPGN:
+two reader copies, `RunCounters`' inference, `ChoiceIdSettle`, `CancelledActionIds`, `RunHistoryLookup`, journals,
+finalizers and in-progress snapshots, the engine-backed seek (`SimSeek`, `EngineStates`, `CombatLoader*`, native
+`cairn_sim`), the run-history inference of tapes that start mid-run. None of it is needed with checkpoints and
+recorded counters. What carries over, rewritten against the new reader:
 
-`shared/Tape/` (new top folder), compiled as source into both mods and `tape-convert`, replacing `recorder/src/Spgn`
-and `playback/src/Spgn`, which are kept in sync by hand today. Source inclusion, not a shared DLL, so neither mod
-depends on the other being installed.
+- **Recorder:** the Harmony capture points (`Patches.cs`, `SidePatches.cs`, `ConsolePatches.cs`), game facts
+  (`GameFacts.cs`), mod inventory, declared config and mod state (`ModBuilds`, `ModStateCapture`, `ModSaveWalker`,
+  `ModChoices`, `ModNetMessages`), decision timing and attention (`FocusWatch`, `SideData`). New: the writer (3.1),
+  checkpoints and counters (5.3, 5.4), the raw input layer's twelve capture points (6).
+- **Playback:** the game-side load path (`SavedRun`, `RunSetup`, `LoadGuard`, `ResumeReload`), checksum and state
+  checks (`ChecksumCheck`, `StateCheck`, `CombatDump`), screen driving for tapes without a usable raw layer
+  (`UiDriver`, `ScreenAnswer`, `RewardScreen`, `RoomScreens`, `ReplayChoices`), the overlay and tape browser, co-op
+  replay, mod replay (`ModStateReplay`, `ModChoiceReplay`, `DeclaredConfigReplay`), console replay, step back.
+  New: seek by checkpoint as the only seek (GAME-SEEK.md (c) with the saves in the tape), feeding raw inputs
+  (net actions enqueued without synchronizing, choices through `ReceiveReplayChoice`, messages through the local
+  methods of section 6).
+- **Tools:** one `cairn-tool` (info, dump, verify, later import and export) on the shared reader, replacing
+  `tape-convert` and `spgn-info`/`spgn-dump`.
+- **Spec:** a new spec for `.cairn` (container, registry, CBOR profile, vectors with a CDDL schema), written from this
+  doc and SPGN's core text where it still applies (CBOR profile, records, boundaries, checksums).
+
+Neither mod needs native code or the engine: seek is by the game's own saves. That removes the Workshop blocker that
+GAME-SEEK.md started from.
+
+### 11.2 Where: a new repository or this one
+
+A new repository fits the decisions:
+
+- The new mods share no code at runtime with the old ones, and the old ones stay frozen for old tapes.
+- The engine subtree (`engine/`, Rust) is not needed by either new mod. It stays where it is for analytics and the
+  Spire Mentor fork.
+- The old spec, vectors and SPGN tooling would be noise beside the new ones.
+- New mod IDs and Workshop items are needed anyway (a different format is a different product for anyone holding
+  tapes).
+
+Costs: the test environments (`sts2-envs`, its builds, tapes sync and the solomon CI) and this repo's working rules
+(`CLAUDE.md`, `tools/check-touched.ps1`, `.githooks`) point here and would need an equivalent; ported code loses its
+`git blame` (the commit message of each port can name the source commit).
+
+Suggested layout: `format/` (spec, registry, vectors, schema), `src/Cairn.Tape/` (the shared reader and writer,
+compiled as source into each mod), `recorder/`, `playback/`, `tools/cairn-tool/`, `docs/`. Mod IDs and names are the
+user's call (for example "Cairn Recorder 2"; the file format is Cairn either way).
+
+### 11.3 Order inside the wholesale build
+
+One build, in dependency order, each step with its own tests:
+
+1. Format spec, registry and `Cairn.Tape` (writer, reader, index, crash recovery) with vectors and fuzzed torn files.
+2. Recorder: header, meaning-level records, checkpoints and counters, writer on a background thread.
+3. Playback: open, index, seek by checkpoint, replay by meaning-level records with checks; this already beats the
+   current Playback's cold seek.
+4. Raw input layer in both (capture, then feeding), checked against the meaning layer on the same tapes.
+5. Co-op, mods, console, step back, overlay polish; then `cairn-tool`. Exporter and Spirebird import afterwards.
 
 ## 12. Open questions for the user
 
-1. Build it? A prototype touches `spec/` (registry, format text, vectors), `recorder/` (writer, capture patches) and
-   `playback/` (reader, checkpoint seek, raw-input feeding): one branch, all three T0s.
-2. Order of work, suggested: (a) checkpoints and counters as an SPGN extension first (kinds 20–22 inside today's
-   container, uncompressed or gzip-wrapped): it gives cold seek with no format change; (b) the container and
-   compression; (c) the raw input layer, which is the largest piece (twelve capture patches, a message table, and a
-   replay path beside screen driving).
-3. Names: format, magic and extension.
-4. Whether the Recorder should keep writing `.spgn` beside `.cairn` until Spirebird Stats and Spire Codex read the new
-   format, or export only on demand.
+1. A new repository (11.2), and its name and visibility.
+2. The new mods' IDs and names, and whether the old Cairn Recorder stays on the Workshop alongside (it is not
+   published yet, so it could simply be replaced).
+3. Whether the new playback should keep step back inside a fight (today it needs the engine or an in-game re-feed of
+   the room; GAME-SEEK.md "What remains") in its first version or later.

@@ -1,0 +1,47 @@
+# Measurements (2026-12-10)
+
+## 7X40QM2N7HKV: 48 room-entry saves
+raw compact 1977.6 KB, raw indented 4507.1 KB, mean compact 41.2 KB
+each gzipped alone 390.8 KB; each brotli q11 alone 325.4 KB
+q11 w24: one stream 16.3 KB (0.87s) | flush per save 18.4 KB (0.46s) | + keyframe every 8 51.3 KB | every 16 32.0 KB
+q9 w24: one stream 18.1 KB (0.04s) | flush per save 19.6 KB (0.02s) | + keyframe every 8 56.6 KB | every 16 34.7 KB
+q5 w24: one stream 18.9 KB (0.01s) | flush per save 20.3 KB (0.01s) | + keyframe every 8 58.1 KB | every 16 35.8 KB
+q11 flush per save, window 22 (4 MB): 18.4 KB; window 20 (1 MB): 18.4 KB
+JSON patch: 47 diffs, 1098 ops, raw 463.7 KB (mean 9.9 KB), each gzipped 97.9 KB; full + diffs brotli q11 one stream 16.7 KB, flush per save 19.1 KB
+JSON patch, full every 8 + diffs, flush per save, window reset at each full: 53.4 KB
+line diff (indented): raw 77.6 KB, each gzipped 30.0 KB; full + diffs brotli q11 flush per save 20.9 KB
+lean tape 161.2 KB, 2029 records, header 279 B; one stream q11 32.4 KB, gzip 43.5 KB
+lean records only q11: one stream 32.3 KB, flush per record 66.1 KB
+lean + saves q11: one stream 47.8 KB (+48% over lean one stream; 3.2s) | chunk per room 50.9 KB (49 chunks) | room + save chunks 51.8 KB | every 64 records 50.2 KB | flush per record 83.4 KB (2078 chunks)
+lean + saves q5 chunk per room: 57.7 KB (0.02s)
+lean + (full every 8, JSON patch between) q11 chunk per room: 52.1 KB
+cost per save (this machine): JSON serialize 2.2 ms; brotli alone q5 3.6 ms, q11 120.4 ms
+
+## N5WQALPVD6BR: 48 room-entry saves
+raw compact 1926.8 KB, raw indented 4348.8 KB, mean compact 40.1 KB
+each gzipped alone 382.5 KB; each brotli q11 alone 318.4 KB
+q11 w24: one stream 18.5 KB (0.88s) | flush per save 20.2 KB (0.74s) | + keyframe every 8 52.4 KB | every 16 33.5 KB
+q9 w24: one stream 20.9 KB (0.06s) | flush per save 22.3 KB (0.05s) | + keyframe every 8 58.6 KB | every 16 37.1 KB
+q5 w24: one stream 21.5 KB (0.02s) | flush per save 23.0 KB (0.02s) | + keyframe every 8 59.9 KB | every 16 38.0 KB
+q11 flush per save, window 22 (4 MB): 20.2 KB; window 20 (1 MB): 20.2 KB
+JSON patch: 47 diffs, 1398 ops, raw 457.1 KB (mean 9.7 KB), each gzipped 97.0 KB; full + diffs brotli q11 one stream 18.8 KB, flush per save 21.1 KB
+JSON patch, full every 8 + diffs, flush per save, window reset at each full: 54.8 KB
+line diff (indented): raw 85.4 KB, each gzipped 33.1 KB; full + diffs brotli q11 flush per save 23.0 KB
+lean tape 145.7 KB, 1707 records, header 279 B; one stream q11 28.8 KB, gzip 38.2 KB
+lean records only q11: one stream 28.8 KB, flush per record 56.8 KB
+lean + saves q11: one stream 46.0 KB (+60% over lean one stream; 1.5s) | chunk per room 49.6 KB (49 chunks) | room + save chunks 50.4 KB | every 64 records 48.7 KB | flush per record 76.1 KB (1756 chunks)
+lean + saves q5 chunk per room: 57.2 KB (0.03s)
+lean + (full every 8, JSON patch between) q11 chunk per room: 51.2 KB
+cost per save (this machine): JSON serialize 0.1 ms; brotli alone q5 1.5 ms, q11 71.5 ms
+
+## dump tape N5WQALPVD6BR: 5594.2 KB, 1707 records
+q11 w24: one stream 200.0 KB (3.8s) | flush per 16 KB raw 224.1 KB (285) | flush per 64 KB raw 210.9 KB (83) | flush per 256 KB raw 204.2 KB (22) | flush per 1024 KB raw 201.5 KB (6) | per record 252.3 KB
+q5 w24: one stream 228.9 KB (0.0s) | flush per 16 KB raw 244.7 KB (285) | flush per 64 KB raw 235.6 KB (83) | flush per 256 KB raw 230.8 KB (22) | flush per 1024 KB raw 229.3 KB (6) | per record 266.5 KB
+
+## dump tape 7X40QM2N7HKV: 7191.9 KB, 2004 records
+q11 w24: one stream 187.8 KB (2.6s) | flush per 16 KB raw 215.2 KB (360) | flush per 64 KB raw 201.1 KB (106) | flush per 256 KB raw 193.1 KB (28) | flush per 1024 KB raw 189.7 KB (7) | per record 245.6 KB
+q5 w24: one stream 216.5 KB (0.0s) | flush per 16 KB raw 234.7 KB (360) | flush per 64 KB raw 224.6 KB (106) | flush per 256 KB raw 218.9 KB (28) | flush per 1024 KB raw 216.9 KB (7) | per record 259.3 KB
+
+## dump tape big-spirebir (largest Spirebird tape): 36196.0 KB, 2637 records
+q5 w24: one stream 299.8 KB (0.1s) | flush per 16 KB raw 332.9 KB (712) | flush per 64 KB raw 320.6 KB (402) | flush per 256 KB raw 307.0 KB (124) | flush per 1024 KB raw 301.5 KB (35) | per record 360.3 KB
+q9 w24: one stream 282.6 KB (0.2s) | flush per 16 KB raw 314.2 KB (712) | flush per 64 KB raw 302.1 KB (402) | flush per 256 KB raw 289.3 KB (124) | flush per 1024 KB raw 284.3 KB (35) | per record 340.1 KB

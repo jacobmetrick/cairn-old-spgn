@@ -1,5 +1,7 @@
 # Hand-off: a recording format designed without SPGN's constraints (2026-12-10)
 
+The design that answers it, with measurements: [`next-format.md`](next-format.md) (2026-12-10).
+
 A thought experiment for a new session: if Cairn Recorder didn't have to conform to `.spgn`, what would its format be?
 Nothing here is decided. The next session's job is to turn it into a design (and, if the user wants, a prototype),
 checking each claim below against the code and tapes rather than taking it on trust.

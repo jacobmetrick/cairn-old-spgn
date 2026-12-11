@@ -377,7 +377,7 @@ pub fn relic_props_full(
             // GoldenCompass.GoldenPathAct: the run's act index (from 0) when it was obtained, -1 before
             // (v0.114.0 `Models.Relics/GoldenCompass.cs`); the engine keeps that act from 1 in its counter, 0 unset
             // (`sts2-content` `relics/shop_event.rs`). Without it a load reads -1: no golden path, and the act's `?`
-            // rooms roll other room types (L865GRZWSP5A from floor 19, §8.38).
+            // rooms roll other room types (L865GRZWSP5A from floor 19, §8.39).
             "GOLDEN_COMPASS" => ints_.push(("GoldenPathAct", c.unwrap_or(0) - 1)),
             "LIZARD_TAIL" => bools.push(("WasUsed", c.unwrap_or(0) != 0)),
             "MAW_BANK" => bools.push(("HasItemBeenBought", c.unwrap_or(0) != 0)),
@@ -1850,7 +1850,7 @@ mod tests {
         }
     }
 
-    /// L865GRZWSP5A floor 19 (§8.38): Golden Compass, obtained in act 2 (the engine's counter, acts from 1), saves
+    /// L865GRZWSP5A floor 19 (§8.39): Golden Compass, obtained in act 2 (the engine's counter, acts from 1), saves
     /// the game's `GoldenPathAct` 1 (acts from 0), and is no longer a gap; unset, it saves the game's default -1.
     #[test]
     fn golden_compass_saves_its_golden_path_act() {

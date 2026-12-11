@@ -7,6 +7,7 @@ Repeatable versions of the measurements in `docs/UNDO-VIA-SIMULATOR.md` §8, whi
 |---|---|
 | `Invoke-Sweep.ps1` | The runner: puts a set's inputs in an sts2-envs environment, launches the headless, muted check through `sts2env.ps1 check` with the sweep's switches, then summarizes |
 | `summarize.py` | The summarizer: one row per room (or case), totals, and the comparison with a baseline (exit code 1 if a row got worse) |
+| `savediff.py` | Not a sweep: diffs the engine's room saves (`cairn-sim seek --all`) with the game's own (`gsave-*-roomentry-*.json` from a replay with `--cairn-measure-undo --cairn-measure-dump-saves`), field by field, leaving out what the game rebuilds or never reads (§8.39) |
 | `back-cases.tsv` | The Back hand plan (the `backtest` env of Playback 0.9.79) as `--cairn-check-back` cases |
 | `back-v0111.tsv`, `back-more.tsv` | More Back cases (§8.28), each run on the input set of its name: v0.111.0 and v0.114.0 |
 | `baselines\SET.tsv` | One row per room (per room and pass for step back, per case for Back): the result to compare against |
@@ -69,10 +70,9 @@ switches or sets, change both. Setup, results and the Linux-only differences are
     (5BQ4H4HN08VR f28), Armaments (P8XD0G5B7FMD f31), Photon Cut (Q2KTXBGM3L8N f43), Seeker Strike (ZY3Z4DM04F41 f17);
     and Phantom Blades' Shivs (04_10_2026_1P f7, Byrdonis, records #459-#557; §8.26), added 2026-12-10: 14 rooms.
   - `loader-l865` (v0.114.0, added 2026-12-10, §8.37): the played, console-heavy L865GRZWSP5A, whose loads §8.31-8.36
-    fixed. Start files: its 7 fights whose start matches the game (floors 2, 4, 5, 6, 7, 9, 11). With `-WholeTape`
-    (`loader-l865-tape`): all 16 of its fights with more than one decision, floors 14-52 included, whose engine room
-    saves don't match the game (an open engine issue, §8.37: from floor 13, Sword of Stone's `ElitesDefeated` first).
-    Floor 4's start-file row is not clean: its mid jump (#120) is equal, then The Hunt's kill at #152 differs.
+    fixed. Start files: 14 fights, floors 2, 4, 5, 6, 7, 9, 11 and, since the engine's room saves match the game's
+    for every floor (§8.39), 14, 19, 21, 23, 33, 46, 52. With `-WholeTape` (`loader-l865-tape`): all 16 of its
+    fights with more than one decision. Floor 4's start-file row is not clean: its mid jump (#120) is equal, then The Hunt's kill at #152 differs.
 - **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.
@@ -91,7 +91,7 @@ switches or sets, change both. Setup, results and the Linux-only differences are
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
 | loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27; 0.9.113 with 04_10_2026_1P f7: 12/14, 236/236) | `o111-mid`: 8/13 |
-| loader-l865 | 0.9.115 (engine 30f58e58): start files 6/7 clean, 7 jumps all equal, trials 94/94; whole tape 16/16 fights clean, 16 jumps all equal, trials 130/130 (§8.37) | `hunt-l865` by hand (§8.36): 130/130, 16/16 |
+| loader-l865 | 0.9.118 (§8.39): start files 13/14 clean, 14 jumps all equal, trials 120/120 (0.9.115, engine 30f58e58: 6/7, 94/94); whole tape 16/16 fights clean, 16 jumps all equal, trials 130/130 (§8.37) | `hunt-l865` by hand (§8.36): 130/130, 16/16 |
 | back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases). back-v0111 2/2, back-more 1/1 (0.9.105, §8.29) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon

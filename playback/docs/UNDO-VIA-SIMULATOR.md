@@ -2039,7 +2039,7 @@ L865GRZWSP5A in the regression: `Test.ps1 full` and the solomon CI's `cairnci.py
   several more decisions before the kill. Not looked into further: possibly §8.23's case (The Hunt's card rewards
   after a load before a Fatal kill).
 
-**Open (engine): the room saves from floor 13 on don't match the game.** Of the 49 start files, floors 2-12 replay
+**Open (engine): the room saves from floor 13 on don't match the game.** (Fixed in §8.39.) Of the 49 start files, floors 2-12 replay
 their room clean; from floor 13 on, 32 differ, and only floors 15, 27, 43, 45, 48 and 49 start clean (none of them a
 fight with decisions). The fights from floor 14 on are covered by the whole-tape sweep only.
 - **First differing field (confirmed, run):** Sword of Stone's `ElitesDefeated`. At floor 14's first decision (#632),
@@ -2147,3 +2147,43 @@ With it the case is clean again.
 **Not tried in the game window.** A watched Back now fast-forwards at x25 in non-interactive mode under the screen
 cover; the cover hides it, and the seek ends (the player's settings back) at the arrival, as before. It was measured
 headless only.
+
+### 8.39 L865GRZWSP5A's room saves match the game's from floor 13 on (2026-12-10, Playback 0.9.118)
+
+§8.37 left 32 of L865GRZWSP5A's 49 engine room saves (`cairn-sim seek --all`) starting differently from the game.
+Now every one matches the game's own room save, and all 49 start files replay their room clean but floor 4 (The Hunt's
+kill after a mid jump, §8.37, looked into apart).
+
+**How it was measured.** A plain replay with `--cairn-measure-undo --cairn-measure-dump-saves` (env `rs-l865ref`)
+writes the game's own room-entry save at every room (`checks\gsave-TAPE-roomentry-START.json`, StepBack.cs); the
+engine's start files hold the save for the same record. `tools\sweeps\savediff.py ENGINE_DIR GAME_DIR` diffs them field
+by field. It leaves out what the game rebuilds on load or never reads, which differs on floors 2-12 too and those
+replay clean: the map (`saved_map`, rebuilt from the seed), `map_point_history`, `visited_map_coords`, the profile's
+`unlock_state`, `map_drawings`, `extra_fields`, timestamps, float rounding of the odds (0.2 vs 0.20000002), and the
+shared relic grab bag's `ancient` and `event` lists, which the engine doesn't write: the game only ever removes from
+the shared bag (`RelicCmd.cs`, `RelicFactory.cs`) and its treasure room pulls Common, Uncommon or Rare
+(`RelicGrabBag.cs`), so they are never read.
+
+**Fixes (engine, `cairn-sim/src/save.rs`, unit tests `sword_of_stone_saves_the_elites_defeated`,
+`golden_compass_saves_its_golden_path_act`).**
+- **Sword of Stone's `ElitesDefeated` (confirmed, run):** the save now writes the game's count up, `5 - counter`, from
+  the engine's countdown (5 while unset). Floor 14's save says 1, as the game's. The load side is the game's own
+  (`SwordOfStone.ElitesDefeated`, read as saved); the engine never reads a `SerializableRun` back. Floors 13-18 match.
+- **Golden Compass's `GoldenPathAct` (confirmed, code and run):** `GoldenCompass.cs` saves the act index (from 0) it
+  was obtained in, -1 before. The engine keeps the act from 1 in its relic counter, 0 unset (`sts2-content`
+  `relics/shop_event.rs`); the save writes `counter - 1` and the relic is no longer a gap. Without it the game loaded
+  -1: no golden path in act 2, so its `?` rooms rolled other room types (`ModifyUnknownMapPointRoomTypes`).
+- **The RNG counters (§8.37's "more", confirmed, run):** none differ at room entry. The `UnknownMapPoint`, `Shuffle`
+  and `Shops` counters §8.37 saw differ after a load from floor 20 on came from the missing `GoldenPathAct`: the game
+  rolled the act's `?` rooms as unknown map points, not events. With it written, floors 19-52 replay clean.
+- **Left, explained (not a fix):** `events_seen` is in another order (the engine's `visited_event_ids` is a
+  `BTreeSet`, the game's a `HashSet` in visit order). The game reads it into a set and only asks `Contains`
+  (`RunState.cs`, `RoomSet.cs`), and the state checksum doesn't hold it, so savediff.py compares it as a set
+  (`--keep-order` shows it).
+
+**Results (Playback 0.9.118, engine with the fixes, env `rs-l865sweep`).** All 49 start files as a loader sweep
+(`-Trials`, inputs in the scratchpad): 48/49 rooms clean to their end; 14 jumps, all checksum-equal; trials 120/120.
+Floors 19, 23, 33 and 35 now reach their fights. The 7 fights with decisions newly reachable by a start file (floors
+14, 19, 21, 23, 33, 46, 52) are added to the `loader-l865` set (14 start files; baselines `loader-l865.tsv` and
+`loader-l865-trials.tsv`), and the set's inputs synced to solomon. The whole-tape baselines are unchanged (they don't
+use start files).

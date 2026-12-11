@@ -16,7 +16,7 @@ namespace CairnPlayback;
 /// draw. The game turns Instant into Fast at every launch, so it is not offered in its settings;</item>
 /// <item>game time runs <see cref="TimeScale"/> times faster (<see cref="CheckTimeScale"/> in an unattended check) (tweens, timers and animations the waits do not cover),
 /// and the frame rate is uncapped (the replay waits frame by frame);</item>
-/// <item>the switches of <see cref="FastCheckOptions"/>: in an unattended check also the game's
+/// <item>the switches of <see cref="FastCheckOptions"/>: in an unattended check and in a Back's fast-forward (<see cref="BackLoad"/>) also game time x25, the game's
 /// <c>NonInteractiveMode</c>, no combat replay files and no combat asset preload; always no hit stop.</item>
 /// </list>
 /// Not used: <c>TestMode</c>, which picks rewards and card selections by itself and builds no room nodes, and

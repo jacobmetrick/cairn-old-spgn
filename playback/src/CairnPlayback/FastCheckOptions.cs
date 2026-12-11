@@ -11,7 +11,7 @@ namespace CairnPlayback;
 /// Optional speed switches of a fast-forward (docs/FAST-HEADLESS.md has the measurements). An unattended check
 /// (<see cref="BulkCheck"/>) reads them from <c>cairn-playback/fast-check.json</c> in the game's user folder, so each
 /// can be turned off without a new build; a missing file or key means the default. A fast-forward watched in the window
-/// always uses <see cref="Watched"/>.
+/// uses <see cref="Watched"/>, except a Back's, which runs under the screen cover with the defaults (<see cref="BackLoad"/>).
 /// </summary>
 internal sealed record FastCheckOptions
 {

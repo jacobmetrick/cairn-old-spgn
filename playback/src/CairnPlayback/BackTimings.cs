@@ -5,7 +5,7 @@ using HarmonyLib;
 namespace CairnPlayback;
 
 /// <summary>
-/// Where a Back's room load spends its time (docs/UNDO-VIA-SIMULATOR.md §8.34): the plan (picking and making the save),
+/// Where a Back's room load spends its time (docs/UNDO-VIA-SIMULATOR.md §8.37): the plan (picking and making the save),
 /// the teardown (<c>RunManager.CleanUp</c>), the replay's preparation (the tape read again, the mod check), the save's
 /// load (<c>NGame.LoadRun</c>, with its asset preloads timed apart), the setup after it, and the fast-forward to the
 /// target (with the engine state written at a fight's first action). One log line at the arrival.
@@ -82,19 +82,30 @@ internal static class BackTimings
 }
 
 /// <summary>
-/// The switches of a Back's room load (§8.34). Measurement only for now: <c>--cairn-back-seek=watched|check</c> gives a
-/// Back's fast-forward the switches of a watched fast-forward or of a check, whatever the replay is;
-/// <c>--cairn-back-skip-preloads</c> skips the game's asset preloads while the save loads.
+/// The switches of a Back's room load (docs/UNDO-VIA-SIMULATOR.md §8.37), measured on the Back sweeps:
+/// <list type="bullet">
+/// <item>A Back's fast-forward runs with a check's switches (<see cref="FastCheckOptions"/>'s defaults: game time x25,
+/// non-interactive, no combat preload, no combat replay file, no hit stop) even in a replay watched in the window: the
+/// screen is covered until the Back arrives. With the fight replayed from the room's start, −12%.</item>
+/// <item>The game's asset preloads (run, act, room; each ends in a full garbage collection) are skipped while the save
+/// loads: the run is the same and its assets are mostly cached; any other loads when it is first used. −17%; both
+/// together −25%.</item>
+/// </list>
+/// Measurement switches turn each off: <c>--cairn-back-seek=watched</c> (or <c>=check</c>, the file's switches),
+/// <c>--cairn-back-keep-preloads</c>, and, for the sweeps, the same words in the environment variable
+/// <c>CAIRN_BACK_LOAD</c> (space-separated), with <c>--cairn-back-no-engine-states</c>.
 /// </summary>
 internal static class BackLoad
 {
-    // The switches also come from the environment variable CAIRN_BACK_LOAD (space-separated), for the sweeps.
     private static readonly string[] EnvArgs =
         (System.Environment.GetEnvironmentVariable("CAIRN_BACK_LOAD") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool HasArg(string arg) => UndoMeasure.HasArg(arg) || EnvArgs.Contains(arg);
 
     private static string? ArgValue(string prefix) =>
         UndoMeasure.ArgValue(prefix) ?? EnvArgs.FirstOrDefault(a => a.StartsWith(prefix))?[prefix.Length..];
 
+    /// <summary>The switches of a fast-forward: a Back's (<paramref name="back"/>), a check's, or one watched.</summary>
     public static FastCheckOptions SeekOptions(bool back, bool check)
     {
         if (back)
@@ -102,23 +113,31 @@ internal static class BackLoad
             {
                 case "watched": return FastCheckOptions.Watched;
                 case "check": return FastCheckOptions.ForCheck();
+                default: return check ? FastCheckOptions.ForCheck() : new FastCheckOptions();
             }
         return check ? FastCheckOptions.ForCheck() : FastCheckOptions.Watched;
     }
 
-    public static bool SkipPreloads { get; } = UndoMeasure.HasArg("--cairn-back-skip-preloads") || EnvArgs.Contains("--cairn-back-skip-preloads");
+    /// <summary>Measurement: no engine states even in the undo measurements, so a Back into a fight replays it from the
+    /// room's start in the game, as a person's Back does (engine states are off by default).</summary>
+    public static bool NoEngineStates { get; } = HasArg("--cairn-back-no-engine-states");
+
+    public static bool SkipPreloads { get; } = !HasArg("--cairn-back-keep-preloads");
 }
 
-/// <summary>Skips the game's asset preloads while a Back loads its room, when asked (<see cref="BackLoad"/>).</summary>
+/// <summary>Skips the game's asset preloads while a Back loads its room (<see cref="BackLoad"/>). The act's asset set is
+/// still recorded (<c>AssetSets.Act</c>), so the next room's own preload after the Back keeps the right act's assets.</summary>
 [HarmonyPatch]
 internal static class BackLoadNoPreloads
 {
     private static IEnumerable<MethodBase> TargetMethods() => BackTimingsPreloads.Targets();
 
     [HarmonyPrefix]
-    public static bool Prefix(ref Task __result)
+    public static bool Prefix(MethodBase __originalMethod, object[] __args, ref Task __result)
     {
         if (!BackTimings.InLoad || !BackLoad.SkipPreloads) return true;
+        if (__originalMethod.Name == "LoadActAssets" && __args.Length > 0 && __args[0] is MegaCrit.Sts2.Core.Models.ActModel act)
+            MegaCrit.Sts2.Core.Assets.AssetSets.Act = new HashSet<string>(act.AssetPaths);
         __result = Task.CompletedTask;
         return false;
     }

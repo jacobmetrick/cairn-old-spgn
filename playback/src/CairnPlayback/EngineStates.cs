@@ -20,7 +20,7 @@ internal sealed class EngineStates
     public const int MinDecisions = 15;
     public const int MaxRooms = 6;
 
-    public static bool On => UndoMeasure.Enabled || UndoMeasure.HasArg("--cairn-engine-states");
+    public static bool On => (UndoMeasure.Enabled || UndoMeasure.HasArg("--cairn-engine-states")) && !BackLoad.NoEngineStates;
 
     /// <summary>The states for the replay that is running, or null.</summary>
     public static EngineStates? Current { get; private set; }

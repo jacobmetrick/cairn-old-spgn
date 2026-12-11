@@ -148,6 +148,10 @@ headless check.
 Inferred: most of that is the game's own work per action: action execution, the post-action `NetFullCombatState`
 checksum, and node building. Making that cheaper would need a profiler, not a switch.
 
+Profiled in PROFILE-CHECK.md (2026-12-10): node and Godot work is 63% of a check's step time, game logic 17%
+(half of it the screens querying the model), logging 9%, GC 7%, the post-action checksum 2%, Playback 1% and Cairn
+Recorder 0%. Third-party mods in an env (Spirebird, SpireCodex, BaseLib) added a third to the wall time.
+
 ## Stalls (for the Floor 2 hang work)
 
 One of 26 check launches in this work stalled. That launch had only "no combat replay files" on. The env's watchdog killed it after 191 s with a quiet log (0.8 s CPU in 10 s), and the relaunch replayed everything

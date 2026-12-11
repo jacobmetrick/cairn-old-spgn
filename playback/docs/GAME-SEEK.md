@@ -54,8 +54,9 @@ Checked in the v0.114.0 `sts2.dll` (ilspycmd, 2026-12-10):
   in this build.)
 - **Verdict:** feasible in principle, and it is the only game-code route to a fast *cold* seek, but it is a second
   driver beside Playback's (every screen twice), it must turn on `TestMode`-style switches without `TestMode`'s logic
-  changes (Harmony on each guard), and its speed gain is unmeasured: FAST-HEADLESS.md found the remaining cost is
-  synchronous game work per action, which a node-free run still does (minus node building). Not prototyped here.
+  changes (Harmony on each guard), and its speed gain is modest: PROFILE-CHECK.md measured node and Godot work at 63% of a headless check and
+  estimates a node-free run at 4–8 s per 48-floor run (about 5x faster, still 5–10x slower than the engine). Not
+  prototyped here; PROFILE-CHECK.md recommends against it for now.
 
 ### (b) Clone or serialize the in-memory state and step it off-screen
 

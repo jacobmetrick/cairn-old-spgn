@@ -136,6 +136,18 @@ internal sealed class ReplayController
         // Seek by simulation: let the engine make a save at the target floor. Any refusal or failure falls back to
         // fast-forwarding from the start, so everything that can fail happens here, before the run is set up.
         string? simNote = null;
+        // Seek by the game's own saves (prototype, GameSeekCache, docs/GAME-SEEK.md): a room-entry save an earlier clean
+        // replay of this tape kept. Tried before the engine; a seek past the kept save fast-forwards the rest.
+        if (tape != null && start == null && GameSeekCache.Enabled && (check ? GameSeekCache.CheckFloor : seekFloor) is int gameFloor && gameFloor > 1)
+        {
+            var (keptFloor, kept, why) = GameSeekCache.Find(tapePath, gameFloor);
+            if (kept != null)
+            {
+                start = kept;
+                simNote = $"Seek by the game's saves: kept save at floor {keptFloor} (record #{kept.Record}) for floor {gameFloor}.";
+            }
+            else simNote = $"Seek by the game's saves not used: {why}.";
+        }
         if (tape != null && start == null && (check ? simSeekFloor : seekFloor) is int simFloor && simFloor > 1)
         {
             var (simStart, why) = await SimSeek.TryAsync(tape, tapePath, simFloor);
@@ -220,7 +232,16 @@ internal sealed class ReplayController
             {
                 controller.Log.Line($"Starting from a save at record #{start.Record}" + (start.Source is { } by ? $" (made by {by})" : "")
                     + "; the records before it are not replayed.");
-                await RunSetup.StartFromSave(plan, start, RunCounters.Before(script.Tape!, start.Record));
+                var counters = RunCounters.Before(script.Tape!, start.Record);
+                // A save GameSeekCache kept carries the live action and hook IDs of its save point: exact, where the
+                // tape's derivation can miss an ID the game used by itself.
+                if (GameSeekCache.CountersOf(start) is var (liveAction, liveHook))
+                {
+                    if (liveAction != counters.NextActionId || liveHook != counters.NextHookId)
+                        controller.Log.Line($"Note: the kept save's action/hook IDs {liveAction}/{liveHook} replace the tape's derived {counters.NextActionId}/{counters.NextHookId}.");
+                    counters = counters with { NextActionId = liveAction, NextHookId = liveHook };
+                }
+                await RunSetup.StartFromSave(plan, start, counters);
             }
             else await RunSetup.Start(plan);
             ReplayRun = new WeakReference<RunState>(RunManager.Instance.DebugOnlyGetState()!);
@@ -536,6 +557,9 @@ internal sealed class ReplayController
 
     private MegaCrit.Sts2.Core.GameActions.ActionExecutor? _executor;
     private ChecksumCheck? _checksums;
+
+    /// <summary>State checksums that differed from the tape's so far (<see cref="GameSeekCache"/> keeps no save after one).</summary>
+    public int ChecksumsDiffering => _checksums?.Differing ?? 0;
     /// <summary>Rewind prototype (UndoMeasure, combat load): the record the replay jumps to after this step.</summary>
     private int? _jumpToRecord;
 

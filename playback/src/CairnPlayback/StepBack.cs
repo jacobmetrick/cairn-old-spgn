@@ -210,7 +210,7 @@ internal static class StepBack
             KeepCombatEndSave(preFinishedRoom);
             return;
         }
-        try { _lastSave = RunManager.Instance.ToSave(null); }
+        try { _lastSave = RunManager.Instance.ToSave(null); GameSeekCache.OnSavePoint(); }
         catch (Exception ex) { _lastSave = null; ModEntry.LogError($"Step back: could not take the run's save: {ex.Message}"); }
     }
 
@@ -262,6 +262,7 @@ internal static class StepBack
             string json = WithCombatLeftovers(MegaCrit.Sts2.Core.Saves.JsonSerializationUtility.ToJson(save));
             GameSaves[start] = new StartPoint(start, json, "the game, earlier in this session");
             DumpSave(rc, "roomentry", start, json);
+            GameSeekCache.Keep(rc, floor, GameSaves[start]);
         }
         catch (Exception ex) { ModEntry.LogError($"Step back: could not keep the room save: {ex.Message}"); }
     }

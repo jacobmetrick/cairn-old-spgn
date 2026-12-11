@@ -232,9 +232,9 @@ internal static class CombatLoader
     private static readonly Dictionary<int, Creature> MonstersByUid = new();
     private static readonly FieldInfo? EnemiesField = typeof(CombatState).GetField("_enemies", Any);
 
-    private static readonly FieldInfo? NextActionIdField =
+    internal static readonly FieldInfo? NextActionIdField =
         typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSet).GetField("_nextId", Any);
-    private static readonly FieldInfo? NextHookIdField =
+    internal static readonly FieldInfo? NextHookIdField =
         typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSynchronizer).GetField("_nextHookId", Any);
 
     /// <summary>

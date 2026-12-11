@@ -1,7 +1,7 @@
 # Claude Code notes
 
 **Frozen old world (2026-12-10).** This repository is now `jacobmetrick/cairn-old-spgn`; the Cairn mods are being rebuilt
-on the `.cairn` format in the new `jacobmetrick/cairn` (local checkout `C:\Users\jacob\Development\cairn-next`). Change
+on the `.cairn` format in the new `jacobmetrick/cairn` (local checkout `C:\Users\jacob\Development\cairn`; this one is at `C:\Users\jacob\Development\cairn-old-spgn`). Change
 this repository only to keep the old mods runnable for replaying `.spgn` tapes and re-recording old scenarios.
 
 The Cairn monorepo: `recorder/` (Cairn Recorder mod), `playback/` (Cairn Playback mod), `spec/` (the SPGN format

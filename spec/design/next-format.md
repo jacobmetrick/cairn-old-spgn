@@ -12,7 +12,7 @@ Status: **design only, nothing built.** It answers `HANDOFF-next-format.md`. Gam
 - **Numbering is a convention, not a constraint.** Where the new format records what a `.spgn` tape records today, it
   reuses SPGN's numbers for it; it is free to restructure everything else.
 - **Name:** the format is Cairn; the magic is `CAIRN`, the file extension `.cairn`.
-- **A new repository** may suit work this radical (section 11).
+- **A new repository** (decided 2026-12-10): the new work goes to a new `jacobmetrick/cairn`; this repository becomes `cairn-old-spgn` (section 11.2).
 
 ## 1. What changed from the hand-off
 
@@ -286,7 +286,7 @@ Spirebird tape.
   chunks for durability (3.1).
 - Window resets are what cost (2.5–2.8× at every 8 saves); decoding is so cheap that keyframes buy nothing.
 - Diffs buy nothing inside the window; full saves stay.
-- q5 vs q11: +13–15% on the whole tape for 30–50× less CPU. q5 live, optional q11 repack.
+- q5 vs q11: +13–15% on the whole tape for 30–50× less CPU. q5 live, q11 repack on close.
 - With every checkpoint, the new tape is a third of today's lean tape; with dumps too, about 200 KB against 6–7 MB.
 
 Not measured: the time of `ToSave` itself at a map move in a live game (the game already calls it there when saving is

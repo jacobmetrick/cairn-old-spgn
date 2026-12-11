@@ -15,9 +15,14 @@ Back (the replay panel's step back) takes the fastest way to the previous decisi
    written back and the game replays the actions up to the target, fast (§8.24). This takes 1.3–3.6 s.
 5. **A room load.** Everything else. The replay stops, loads a save of the target's room in place, and fast-forwards
    to the target. The save is the game's own save from this session (the room's entry, or a fight's end) or one the
-   engine makes. In a fight, the engine's state for the target is written at the fight's first action (§8.11). This
-   takes about 0.8 s (a small room) to 6.6 s (a fight replayed from its start), with a median of about 2.5 s
-   headless, and the screen is covered meanwhile.
+   engine makes. In a fight, the engine's state for the target is written at the fight's first action (§8.11), when
+   engine states are on; by default they are off, and the fight is replayed from its start in the game. The screen is
+   covered meanwhile. Since 0.9.116 the load skips the game's asset preloads and the fast-forward runs with a check's
+   switches (§8.37). Medians headless on v0.114.0 (each load logs its phases: `room load timings`):
+   - a room load that lands without a fight to replay (back-cases): 0.45 s (0.70 s before 0.9.116);
+   - a Back from a fight's reward screen into the fight, replayed from the room's start (stepback-rooms with engine
+     states off): 1.08 s, at most 3.4 s (1.57 s, at most 4.1 s before). Of a median load, about 0.28 s is the save's
+     load (`NGame.LoadRun`), 0.6 s the fast-forward, and 0.2 s picking the save and reading the tape again.
 
 This page lists the cases that reach step 5, and why. It was compiled from the code on 2026-12-09 (Playback 0.9.111)
 and from the Back logs of the sweeps. Each row says whether it is **seen** in a log or **from the code** only.

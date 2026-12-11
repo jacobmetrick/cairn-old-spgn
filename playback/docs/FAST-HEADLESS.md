@@ -10,7 +10,8 @@ each checked against the v0.114.0 code and measured on its own. Each switch can 
 ```
 
 A fast-forward watched in the window keeps x4 and changes only one thing: hit stop is off. The other switches were
-measured headless only.
+measured headless only. The exception (0.9.116) is a Back's fast-forward, which runs under the screen cover with the
+defaults above (UNDO-VIA-SIMULATOR.md §8.37).
 
 **Confirmed** means checked in the v0.114.0 decompile or measured. **Inferred** means reasoned but not tested.
 
@@ -105,7 +106,9 @@ new build, which runs the same code paths as 0.9.32.
   check fell from 23.4 s to 17.4 s. The managed heap ended at the same size (about 110 MB), and peak memory did not
   grow (see above). That answers the memory concern noted in PLAN.md for 0.9.6, at least headless. Gain: −8%.
 - **No combat replay files** (`noCombatReplays`). The run's `CombatReplayWriter` is turned off at the first step and
-  back on when the fast-forward ends. It only records and writes the game's own combat replay file. Gain: −3%, within
+  back on when the fast-forward ends, or, if it ends inside a fight, after that fight (0.9.116: turned on inside a
+  fight it had not recorded from the start, the writer threw at the next action's checksum; UNDO-VIA-SIMULATOR.md
+  §8.37). It only records and writes the game's own combat replay file. Gain: −3%, within
   the noise. Kept because it does no harm and writes nothing to disk.
 - **No hit stop** (`noHitStop`, also in a watched fast-forward). Confirmed in the code: `NHitStop.DoHitStop` (Mecha
   Knight, Ceremonial Beast, Vantom) slows game time to x0.1, eases it back, and finally sets `Engine.TimeScale` to 1.

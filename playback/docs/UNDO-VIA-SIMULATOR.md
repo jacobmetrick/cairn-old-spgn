@@ -2052,3 +2052,96 @@ fight with decisions). The fights from floor 14 on are covered by the whole-tape
   (`UnknownMapPoint` counter 4, recorded 5; `Shuffle`; the player's `Shops`), and from floor 19 the saves carry the
   gap `relic props not modelled: GOLDEN_COMPASS (GoldenPathAct)`. Floors 19, 23, 33 and 35 never reach their
   `CombatStart`.
+
+### 8.37 A faster Back room load: two of UndoAndRedo's techniques, measured (2026-12-10, Playback 0.9.116)
+
+**Question.** UndoAndRedo (luojiesi/SLS2Mods, no license: read, no code taken) rebuilds a fight from the room's start in
+about 0.26 s plus 0.12 s per earlier turn (its numbers, game v0.107.1). A Back that loads the room (step 5 of
+`BACK-ROOM-LOADS.md`) took 0.8–6.6 s. Two of its techniques could explain the gap: (1) it feeds the recorded events
+straight into the game's action queue under the game's replay and non-interactive modes, without driving the UI or a
+check per step; (3) it keeps the run alive and skips the asset preloads.
+
+**Where a room load's time goes.** Each room-load Back now logs one line at its arrival (`BackTimings`):
+`Step back: room load timings (ms): total …; before, save picked or made, stop, teardown, prepare, save set up,
+LoadRun, after the load, fast-forward; inside the load: LoadRunAssets, LoadActAssets, LoadRoomAssets, NRun.Create,
+RunManager.GenerateMap, RunManager.LoadIntoLatestMapCoord; GC gen-2 …, pause …; fast-forward with <switches>`. The
+engine state written at a fight's first action is in the arrival line before it, as before. Medians, v0.114.0,
+headless, quiet machine, before this change (a watched Back's switches):
+
+| Phase | stepback-rooms rewards pass, engine states off (81 loads) | back-cases (15 loads) |
+|---|---:|---:|
+| Save picked or made (`StartFor`, the engine's save cached per floor) | 74 | 92 |
+| Teardown (`RunManager.CleanUp`) | 4 | 10 |
+| Prepare (the tape read and decoded again, the mod check) | 43 | 100 |
+| `NGame.LoadRun` | 551 | 407 |
+| – run, act and room preloads (each ends in `GC.Collect`) | 60 + 65 + 146 | 52 + 61 + 114 |
+| – `NRun.Create` (the run's scene) | 3 | 3 |
+| – map generation | 77 | 19 |
+| – the room's entry (holds the room preload) | 217 | 127 |
+| Fast-forward to the target | 643 | 115 |
+| GC pause over the Back | 203 | 140 |
+| **Total** | **1475** | **712** |
+
+The stepback-rooms set was run with a measurement switch that turns engine states off
+(`CAIRN_BACK_LOAD=--cairn-back-no-engine-states`), so each Back from a fight's reward screen into the fight replays it
+from the room's start in the game: the Back a person meets, since engine states are off by default. The preloads and
+the garbage collections they end in are about half of `LoadRun`; the scene and the teardown are almost free.
+
+**Point 1, cheap form: a check's switches for a Back's fast-forward.** FAST-HEADLESS.md (0.9.33) adopted
+UndoAndRedo's replay switches for checks: game time x25, the game's non-interactive mode, no combat preload, no combat
+replay file, no hit stop. A watched replay kept x4 and turned only hit stop off, and so did a watched Back's
+fast-forward, which runs under the screen cover. A headless Back used the check's switches already, so the sweeps
+before this change measured the check's fast-forward, not a person's. Measured with `--cairn-back-seek=watched` (as a
+watched Back) against `=check`, the same Backs:
+
+| Configuration (CAIRN_BACK_LOAD) | stepback, fight replayed (64 paired Backs) | back-cases (10 paired) |
+|---|---:|---:|
+| W: a watched Back's switches (before) | 116.6 s, median 1568 ms | 7.3 s, median 702 ms |
+| C: the check's switches | 103.8 s (−11%), median 1383 | 8.2 s, median 630 |
+| WP: watched switches, preloads skipped | 96.2 s (−17%), median 1173 | |
+| CP: check switches, preloads skipped (now the default) | **87.8 s (−25%), median 1082** | **5.1 s (−31%), median 451** |
+
+The check's switches help where the fast-forward is long (a fight replayed: fast-forward median 643 → 533 ms) and do
+nothing measurable where it is short (back-cases, most of whose room loads land without a fight to replay; the
+difference there is noise). An earlier round on a busy machine, with engine states on (74 paired Backs over both sets)
+gave W 88.9 s, C 88.5 s, CP 66.4 s: the same picture.
+
+**Point 1, full form: not tried.** Feeding the recorded actions with `ActionQueueSet.EnqueueWithoutSynchronizing`,
+resumes and `PlayerChoiceSynchronizer.ReceiveReplayChoice` needs the net service to report `NetGameType.Replay`, under
+which the game drops every input the replay makes through the game's own paths (rewards, shop, events, the map,
+`ScreenAnswer`) and every card or relic selection waits for a remote choice (FAST-HEADLESS.md, "Rejected"). It would
+mean a second way of feeding the game for fights only, and the checks would no longer test the paths a person's replay
+runs. The numbers say what it could win at most: the fast-forward is 533–612 ms of a fight-replaying Back now (median),
+and non-interactive mode already awaits each action instead of polling it once a frame. A large part of what remains
+is the game's own work per action (FAST-HEADLESS.md, "Where the time goes now"), which feeding the queue directly
+would not remove.
+
+**Point 3: the preloads skipped.** While a Back's save loads (from its teardown to the start of its fast-forward),
+`PreloadManager.LoadRunAssets`, `LoadActAssets` and the private `LoadRoomAssets` (every room kind's preload) return at
+once (`BackLoadNoPreloads`). The run is the same run, so its characters' and act's assets are mostly cached; anything
+else loads when it is first used. `AssetSets.Act` is still set from the act, so the next room's own preload after the
+Back keeps the right act. `LoadRun` falls from 551 to 275 ms (stepback) and 407 to 155 ms (back-cases), the room's
+entry from 217 to 90 ms, and the GC pause from 203 to 120 ms. The fast-forward gets a little slower where it builds
+monsters not yet loaded (533 → 612 ms with the check's switches), less than the preloads cost.
+
+**Point 3: the run kept alive: not done.** The teardown (4–10 ms) and the run's scene (`NRun.Create`, 3 ms) cost
+almost nothing; keeping the run would also save the map's generation (19–77 ms) and the tape's second read and the mod
+check (43–100 ms): at most about 0.1–0.2 s of a Back, for loading a save into a live run, which the game has no path
+for. Reading the tape once per replay session instead of at each Back is the cheaper half of that and is left as a
+possible next step.
+
+**Exactness.** Every sweep in every configuration was clean and equal to its baseline: back-cases 13/13 (once the
+fix below was in), stepback-rooms in-fight and rewards 19/19 with engine states on and off (the same checksum counts
+in each configuration). Final runs of this build: see the end of this section.
+
+**A fix on the way: the combat replay writer turned back on inside a fight.** In this env (with `cairn_sim`) the
+back-cases `autoplay` case failed on every build, 0.9.113 unchanged included: the Back pauses autoplay, the pause ends
+the fast-forward, and ending it turned the run's `CombatReplayWriter` back on (`CombatReplaySwitch.Restore`). The writer
+had been off since before the fight started, so it never recorded the fight's initial state, and the next action's
+checksum threw `RecordInitialState must be called first`; the End Turn being issued was lost ("the game did not execute
+it"). The writer now stays off until no fight is in progress, and the next replay step after the fight turns it on.
+With it the case is clean again.
+
+**Not tried in the game window.** A watched Back now fast-forwards at x25 in non-interactive mode under the screen
+cover; the cover hides it, and the seek ends (the player's settings back) at the arrival, as before. It was measured
+headless only.

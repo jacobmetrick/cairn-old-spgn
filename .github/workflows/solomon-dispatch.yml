@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   dispatch:
-    if: github.repository == 'jacobmetrick/cairn'
+    if: github.repository == 'jacobmetrick/cairn-old-spgn'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

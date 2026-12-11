@@ -1,4 +1,9 @@
-# Cairn
+# Cairn (old world: SPGN)
+
+> **Frozen, superseded (2026-12-10).** This repository was `jacobmetrick/cairn` and is now `jacobmetrick/cairn-old-spgn`.
+> The Cairn mods are being rebuilt on a new tape format, `.cairn`, in the new
+> [jacobmetrick/cairn](https://github.com/jacobmetrick/cairn) (design: [`spec/design/next-format.md`](spec/design/next-format.md)).
+> The mods here stay as they are, to replay `.spgn` tapes and to re-record old scenarios into the new format.
 
 Recording and replaying Slay the Spire 2 runs: two game mods, the file format they share, and the engine that
 fast-forwards a replay.

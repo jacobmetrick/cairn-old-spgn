@@ -2017,3 +2017,38 @@ well (0.9.115), the replay with loads is clean to the end: no divergence, 130 of
 loader-v0111 with trials 206/206: each equal to its baseline. LHDBKP9JATAT floor 4 (loader) and ER0ZY92QYFGU floor 14
 (stepback in-fight) stalled once in the full passes, which ran side by side with T0 (the second before its first
 Back); each was clean and equal to its baseline when run again alone.
+
+### 8.37 A sweep set for L865GRZWSP5A, and its room saves from floor 13 on (2026-12-10, Playback 0.9.115)
+
+**The set.** `loader-l865` (`tools/sweeps`, v0.114.0) keeps §8.31-8.36's fixes for the played, console-heavy
+L865GRZWSP5A in the regression: `Test.ps1 full` and the solomon CI's `cairnci.py sweep` run it as four sweeps.
+- Start files (`loader-l865`, `loader-l865-trials`): the engine's room saves (`cairn-sim seek --all`, engine 30f58e58)
+  of the 7 fights whose start matches the game, floors 2, 4, 5, 6, 7, 9 and 11. A jump to the middle decision, with
+  the guard. §8.36's worry about floor 7 (it differed at the first turn start, #275, on 0.9.111) is gone: it starts
+  clean.
+- The whole tape (`loader-l865-tape`, `loader-l865-tape-trials`): Invoke-Sweep's new `-WholeTape` replays the tape
+  from record 0 with `--cairn-measure-undo-load-jump=last` and no guard, as `hunt-l865` did, and summarize.py makes a
+  row per fight. It covers the 16 fights with more than one decision, floors 14-52 included.
+
+**Results (Playback 0.9.115, env `l865-sweep`; the baselines).**
+- Whole tape: clean to the end (546/546); 16/16 jumps and 130/130 trials equal (§8.36's numbers).
+- Start files: 7/7 jumps and 94/94 trials equal; 6/7 rooms clean. **Floor 4 differs after a mid jump:** the jump
+  from #95 to #120 is equal, the replay plays on, and The Hunt's kill at #152 ends the fight with the state differing
+  (`the fight ended before the engine's state could be written`). Every trial in that fight is equal, and the
+  whole-tape run (a jump to #151, the last decision) is clean through #152, so it needs a load mid-fight and then
+  several more decisions before the kill. Not looked into further: possibly §8.23's case (The Hunt's card rewards
+  after a load before a Fatal kill).
+
+**Open (engine): the room saves from floor 13 on don't match the game.** Of the 49 start files, floors 2-12 replay
+their room clean; from floor 13 on, 32 differ, and only floors 15, 27, 43, 45, 48 and 49 start clean (none of them a
+fight with decisions). The fights from floor 14 on are covered by the whole-tape sweep only.
+- **First differing field (confirmed, run):** Sword of Stone's `ElitesDefeated`. At floor 14's first decision (#632),
+  the start file's state differs from a plain replay's only in that prop: 4 in the start file, 1 in the game. The
+  engine's relic counter counts down from 5 (`sts2-content` `relics/event_reward.rs`, the elites still to go), and the
+  save writes the counter as the game's count of elites defeated (`cairn-sim/src/save.rs`, `"SWORD_OF_STONE" =>
+  ElitesDefeated`). The relic arrives at floor 13 (console) and its save already has 5; floors 13 and 14 differ at the
+  first turn start.
+- **More (seen, not looked into):** from floor 20, rooms differ on entry in the run's RNG counters
+  (`UnknownMapPoint` counter 4, recorded 5; `Shuffle`; the player's `Shops`), and from floor 19 the saves carry the
+  gap `relic props not modelled: GOLDEN_COMPASS (GoldenPathAct)`. Floors 19, 23, 33 and 35 never reach their
+  `CombatStart`.

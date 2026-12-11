@@ -8,7 +8,9 @@ Kinds (docs/UNDO-VIA-SIMULATOR.md section 8):
   loader    One replay per fight room of 0VSKKWZQY9D2, ER0ZY92QYFGU and LHDBKP9JATAT (89 start files), each jumping
             by an engine load to its fight's middle decision, with the load guard, and playing on to the next room
             (--cairn-measure-undo-load-jump=mid -notrials -guard). Row per room: jumped, checksum-equal at the target,
-            clean to the room's end.
+            clean to the room's end. With -WholeTape, the set's tapes in full\ replay instead, each from its first
+            record to its end, jumping to the last decision of every fight (--cairn-measure-undo-load-jump=last, no
+            guard): a row per fight (TAPE@FIRST DECISION), for fights a start file can't reach (loader-l865).
   stepback  19 rooms, two passes: 15 Backs after 8 fight decisions, and 8 Backs from the room's last reward
             decision (--cairn-measure-stepback[-from-rewards]); then on to the next room. Row per room and pass.
   back      The cases of back-cases.tsv: --cairn-check-back on a whole tape, then to its end. Row per case. With
@@ -26,6 +28,7 @@ Results: ENV\results\sweep\SET-TIME\ (rows.tsv, summary.txt, and the check's own
 worse than the baseline's.
 
   .\Invoke-Sweep.ps1 -Env NAME -Kind loader|stepback|back [-Set NAME] [-Sts2Envs DIR] [-Only PATTERN] [-Baseline FILE]
+                    [-Trials] [-WholeTape]
 #>
 param(
     [Parameter(Mandatory)][string]$Env,
@@ -46,9 +49,13 @@ param(
     [int]$StallSeconds = 180,
     # loader: also load at each of the fight's decisions from its first (trials) and compare each with the reference
     # checksum: the trials and trials_equal columns. Its baseline is baselines\SET-trials.tsv.
-    [switch]$Trials
+    [switch]$Trials,
+    # loader: replay the set's tapes in full\ whole instead of its start files, jumping in every fight (a row per
+    # fight). Its baselines are baselines\SET-tape.tsv and SET-tape-trials.tsv.
+    [switch]$WholeTape
 )
-$suffix = if ($Trials) { '-trials' } else { '' }
+$suffix = $(if ($WholeTape) { '-tape' } else { '' }) + $(if ($Trials) { '-trials' } else { '' })
+if ($WholeTape -and $Kind -ne 'loader') { throw '-WholeTape is for -Kind loader.' }
 $ErrorActionPreference = 'Stop'
 
 if (-not $Sts2Envs) {
@@ -90,9 +97,11 @@ function Set-Tapes([string[]]$files, [string]$full) {
 # One headless, muted check of the tapes folder. Returns the check and measurement files it wrote (one pair per launch:
 # a stalled game is relaunched for what it hadn't finished).
 function Invoke-Check([string[]]$flags) {
-    $t0 = (Get-Date).AddSeconds(-1)
+    # Only files this check made (as cairnci.py's sweep_check): a time window also caught the files of a check that
+    # ended within it (two short whole-tape sweeps back to back).
+    $before = @(Get-ChildItem $games -File -ErrorAction SilentlyContinue | ForEach-Object Name)
     & $sts2env check $Env -NoSim -StallSeconds $StallSeconds -PlaybackArgs $flags | Out-Host
-    $new = @(Get-ChildItem $games -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $t0 })
+    $new = @(Get-ChildItem $games -File -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name })
     [pscustomobject]@{
         Checks   = @($new | Where-Object Name -like 'check-*.txt' | Sort-Object Name | ForEach-Object FullName)
         Measures = @($new | Where-Object Name -like 'undo-measure-*.tsv' | Sort-Object Name | ForEach-Object FullName)
@@ -115,10 +124,16 @@ $measure = @('--cairn-measure-undo', '--cairn-measure-undo-room')
 switch ($Kind) {
     'loader' {
         $set = $setDir
-        Set-Tapes @(Get-ChildItem $set -Filter '*.cairnstart.json' | Where-Object Name -like $Only | ForEach-Object FullName) (Join-Path $set 'full')
+        if ($WholeTape) {
+            Set-Tapes @(Get-ChildItem (Join-Path $set 'full') -Filter '*.spgn' | Where-Object Name -like $Only | ForEach-Object FullName) $null
+            $jump = @('--cairn-measure-undo-load-jump=last')
+        } else {
+            Set-Tapes @(Get-ChildItem $set -Filter '*.cairnstart.json' | Where-Object Name -like $Only | ForEach-Object FullName) (Join-Path $set 'full')
+            $jump = @('--cairn-measure-undo-load-jump=mid', '--cairn-measure-undo-load-guard')
+        }
         Copy-Ref
-        $r = Invoke-Check ($measure + @('--cairn-measure-undo-load', '--cairn-measure-undo-load-jump=mid',
-            '--cairn-measure-undo-load-guard') + $(if ($Trials) { @() } else { @('--cairn-measure-undo-load-notrials') }))
+        $r = Invoke-Check ($measure + @('--cairn-measure-undo-load') + $jump +
+            $(if ($Trials) { @() } else { @('--cairn-measure-undo-load-notrials') }))
         if (-not $r.Checks) { throw 'The check wrote no results.' }
         foreach ($f in $r.Checks) { $sum += @('--check', $f) }
         foreach ($f in $r.Measures) { $sum += @('--measure', $f) }

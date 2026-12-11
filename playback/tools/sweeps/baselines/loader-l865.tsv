@@ -1,0 +1,9 @@
+# Playback 0.9.115, engine 30f58e58, game v0.114.0 (l865-sweep, 2026-12-10): start files of the 7 fights whose start matches the game (floors 2-11; docs 8.37). 6/7 clean, 7 jumps all equal; floor 4 jumps equal to #120, then differs at The Hunt's kill (#152), the fight ending before the guard could write.
+room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
+L865GRZWSP5A_floor11	L865GRZWSP5A	565	580	584	1	jump, clean to room end	clean	287/546		0	53.99			
+L865GRZWSP5A_floor2	L865GRZWSP5A	11	15	47	1	jump, clean to room end	clean	28/546		0	6.00			
+L865GRZWSP5A_floor4	L865GRZWSP5A	91	95	120	1	jump equal, diverged later	2-divergences	50/546	152	2	6.84			record #152 (step 50) state checksum: after finished action execution PlayCardAction card: CARD.THE_HUNT  index: 13 targetid: 2 the game's state differs from...
+L865GRZWSP5A_floor5	L865GRZWSP5A	164	169	192	1	jump, clean to room end	clean	81/546		0	9.16			
+L865GRZWSP5A_floor6	L865GRZWSP5A	235	241	257	1	jump, clean to room end	clean	98/546		0	3.83			
+L865GRZWSP5A_floor7	L865GRZWSP5A	273	280	312	1	jump, clean to room end	clean	155/546		0	3.41			
+L865GRZWSP5A_floor9	L865GRZWSP5A	404	410	471	1	jump, clean to room end	clean	259/546		0	18.14			

@@ -1,0 +1,18 @@
+# Playback 0.9.115, engine 30f58e58, game v0.114.0 (l865-sweep, 2026-12-10), -WholeTape: all 16 fights with more than one decision (jump to the last), the replay clean to the end (546/546), 16 jumps all equal (docs 8.36, 8.37).
+room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
+L865GRZWSP5A@15	L865GRZWSP5A		15	71	1	jump, clean to room end	clean	546/546		0	46.73			
+L865GRZWSP5A@95	L865GRZWSP5A		95	151	1	jump, clean to room end	clean	546/546		0	17.47			
+L865GRZWSP5A@169	L865GRZWSP5A		169	222	1	jump, clean to room end	clean	546/546		0	5.43			
+L865GRZWSP5A@241	L865GRZWSP5A		241	257	1	jump, clean to room end	clean	546/546		0	9.07			
+L865GRZWSP5A@280	L865GRZWSP5A		280	345	1	jump, clean to room end	clean	546/546		0	9.22			
+L865GRZWSP5A@410	L865GRZWSP5A		410	536	1	jump, clean to room end	clean	546/546		0	21.31			
+L865GRZWSP5A@580	L865GRZWSP5A		580	584	1	jump, clean to room end	clean	546/546		0	4.35			
+L865GRZWSP5A@632	L865GRZWSP5A		632	645	1	jump, clean to room end	clean	546/546		0	2.36			
+L865GRZWSP5A@715	L865GRZWSP5A		715	736	1	jump, clean to room end	clean	546/546		0	6.39			
+L865GRZWSP5A@766	L865GRZWSP5A		766	780	1	jump, clean to room end	clean	546/546		0	2.42			
+L865GRZWSP5A@805	L865GRZWSP5A		805	823	1	jump, clean to room end	clean	546/546		0	2.68			
+L865GRZWSP5A@852	L865GRZWSP5A		852	881	1	jump, clean to room end	clean	546/546		0	6.64			
+L865GRZWSP5A@911	L865GRZWSP5A		911	953	1	jump, clean to room end	clean	546/546		0	4.19			
+L865GRZWSP5A@996	L865GRZWSP5A		996	1007	1	jump, clean to room end	clean	546/546		0	2.43			
+L865GRZWSP5A@1157	L865GRZWSP5A		1157	1167	1	jump, clean to room end	clean	546/546		0	2.92			
+L865GRZWSP5A@1228	L865GRZWSP5A		1228	1253	1	jump, clean to room end	clean	546/546		0	19.17			

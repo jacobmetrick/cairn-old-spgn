@@ -23,6 +23,7 @@ test:
 .\sts2env.ps1 sweep sweep-loader -Kind back            # 13 cases, one whole tape each
 .\sts2env.ps1 sweep sweep-loader -Kind loader -Set loader-more
 .\sts2env.ps1 sweep sweep-v0111 -Kind loader -Set loader-v0111   # a v0.111.0 env with Playback built for v0111
+.\sts2env.ps1 sweep sweep-loader -Kind loader -Set loader-l865 -WholeTape   # the whole tape, a jump in every fight
 .\sts2env.ps1 sweep sweep-loader -Kind back -Set back-more       # Crystal Sphere's left-open overlay (v0.114.0)
 .\sts2env.ps1 sweep sweep-v0111 -Kind back -Set back-v0111       # Tiny Mailbox's offered screen, the Fake Merchant
 ```
@@ -30,8 +31,15 @@ test:
 `-Trials` (Invoke-Sweep.ps1 itself: `.\tools\sweeps\Invoke-Sweep.ps1 -Env NAME -Kind loader -Set SET -Trials`) also
 loads the engine state at each of a fight's decisions from its first and compares each with the reference checksum:
 the `trials` and `trials_equal` columns, against `baselines\SET-trials.tsv`. A room with fewer equal trials than its
-baseline row counts as worse. `loader-v0111-trials` is the one baseline with them (The Hunt's, Armaments' and Phantom
-Blades' rooms).
+baseline row counts as worse. The baselines with them: `loader-v0111-trials` (The Hunt's, Armaments' and Phantom
+Blades' rooms), `loader-l865-trials` and `loader-l865-tape-trials`.
+
+`-WholeTape` (loader only) replays the set's tapes in `full\` from their first record instead of its start files, with
+`--cairn-measure-undo-load-jump=last` and no guard: in every fight a load to its last decision (and with `-Trials`, to
+each decision), then on. A row per fight, named `TAPE@FIRST` (its first decision's record). A fight is clean if the
+replay is clean or first differs in a later fight; the fight it differs in gets the replay's result, and the fights after
+it `after-divergence`. Its baselines are `baselines\SET-tape.tsv` and `SET-tape-trials.tsv`. It covers fights whose
+room save from the engine doesn't match the game, where a start file can't be used.
 
 `-Playback DIR` runs the sweep scripts of another checkout (a worktree). Results go to
 `envs\NAME\results\sweep\SET-TIME\` (`rows.tsv`, `summary.txt`, the check's own files). After a change that is meant
@@ -41,7 +49,7 @@ A single Back check needs no sweep: `.\sts2env.ps1 check NAME -Back 304:3 -Playb
 
 ### On Linux (the solomon CI)
 
-The solomon CI's full tier (nightly) runs the same six sets as `Test.ps1 full` on the native Linux game, with no
+The solomon CI's full tier (nightly) runs the same sets as `Test.ps1 full` on the native Linux game, with no
 PowerShell: sts2-envs `ci/solomon/cairnci.py sweep` is the Python counterpart of `Invoke-Sweep.ps1` (same switches,
 inputs, order and baselines) and runs this folder's `summarize.py` from the checkout it tests. To change a sweep's
 switches or sets, change both. Setup, results and the Linux-only differences are in sts2-envs `ci/solomon/README.md`
@@ -60,6 +68,11 @@ switches or sets, change both. Setup, results and the Linux-only differences are
     Demon Tongue (96Q473680MAC f42), Whispering Earring (YFP3NGN47W5D f34), selects the game settles: Charge
     (5BQ4H4HN08VR f28), Armaments (P8XD0G5B7FMD f31), Photon Cut (Q2KTXBGM3L8N f43), Seeker Strike (ZY3Z4DM04F41 f17);
     and Phantom Blades' Shivs (04_10_2026_1P f7, Byrdonis, records #459-#557; §8.26), added 2026-12-10: 14 rooms.
+  - `loader-l865` (v0.114.0, added 2026-12-10, §8.37): the played, console-heavy L865GRZWSP5A, whose loads §8.31-8.36
+    fixed. Start files: its 7 fights whose start matches the game (floors 2, 4, 5, 6, 7, 9, 11). With `-WholeTape`
+    (`loader-l865-tape`): all 16 of its fights with more than one decision, floors 14-52 included, whose engine room
+    saves don't match the game (an open engine issue, §8.37: from floor 13, Sword of Stone's `ElitesDefeated` first).
+    Floor 4's start-file row is not clean: its mid jump (#120) is equal, then The Hunt's kill at #152 differs.
 - **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.
@@ -78,6 +91,7 @@ switches or sets, change both. Setup, results and the Linux-only differences are
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
 | loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27; 0.9.113 with 04_10_2026_1P f7: 12/14, 236/236) | `o111-mid`: 8/13 |
+| loader-l865 | 0.9.115 (engine 30f58e58): start files 6/7 clean, 7 jumps all equal, trials 94/94; whole tape 16/16 fights clean, 16 jumps all equal, trials 130/130 (§8.37) | `hunt-l865` by hand (§8.36): 130/130, 16/16 |
 | back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases). back-v0111 2/2, back-more 1/1 (0.9.105, §8.29) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon
@@ -107,5 +121,7 @@ In sts2-envs, `regression\tapes\sweeps\SET\` (git-ignored copies, never the orig
 their tapes, and `undo-load-ref.tsv` (tape, record, the game's state checksum before that combat decision in a normal
 replay, from the combat dumps of §8.8), which the loader and step back compare against. They were copied from the
 environments of §8: `guard-fwd` (loader-rooms), `stepback` (stepback-rooms), `sw-mid` (loader-more), `o111-mid`
-(loader-v0111). The Back sets `back-v0111` and `back-more` hold only `full\`, copied from `regression\tapes\v0111` and
+(loader-v0111). `loader-l865` was made on 2026-12-10 with engine 30f58e58 (`cairn-sim seek --all` on the tape's JSONL
+from `tape-convert`; the start files that don't match the game left out) and a plain replay with
+`--cairn-measure-undo-combat` (Playback 0.9.115, env `l865-ref`; the same 148 checksums as `hunt-l865`'s). The Back sets `back-v0111` and `back-more` hold only `full\`, copied from `regression\tapes\v0111` and
 the monorepo's `playback\tapes`.

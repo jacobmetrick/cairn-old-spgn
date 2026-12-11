@@ -85,6 +85,10 @@ def loader_rows(checks, measures):
     rows = []
     for check in checks:
         for r in read_check(check):
+            if r['start'] is None:
+                # A whole tape (Invoke-Sweep -WholeTape): one row per fight it loaded in.
+                rows += fight_rows(r, m, writes)
+                continue
             j = jumps.get(label_of(r))
             div = divergence_record(r['detail']) if r['result'] != 'clean' else None
             if j is None:
@@ -105,6 +109,54 @@ def loader_rows(checks, measures):
                 'trials': trials.get(label_of(r), ''), 'trials_equal': trials_equal.get(label_of(r), '') if label_of(r) in trials else '',
                 'detail': short(r['detail']),
             })
+    return rows
+
+
+def fight_rows(r, m, writes):
+    """The rows of a whole-tape replay (no start file), one per fight with a jump or trials: the measurement lines with
+    the replay's label, grouped by the fight's first decision (column 2 of jump and trial lines). The room is
+    TAPE@FIRST. A fight is clean if the replay is clean or first differs at or after the next fight's first decision;
+    the fight it differs in gets the replay's result, and the fights after it 'after-divergence'."""
+    label = label_of(r)
+    jumps = {c[2]: c for c in m['jump'] if c[1] == label}
+    trials, trials_equal = collections.Counter(), collections.Counter()
+    for c in m['trial']:
+        if c[1] == label:
+            trials[c[2]] += 1
+            trials_equal[c[2]] += len(c) > 5 and c[5] == '1'
+    firsts = sorted(set(jumps) | set(trials), key=int)
+    div = divergence_record(r['detail']) if r['result'] != 'clean' else None
+    rows = []
+    for i, first in enumerate(firsts):
+        nxt = int(firsts[i + 1]) if i + 1 < len(firsts) else None
+        here = div is not None and int(first) <= div and (nxt is None or div < nxt)
+        if div is None or (nxt is not None and div >= nxt):
+            result = 'clean'
+        elif here:
+            result = r['result']
+        else:
+            result = 'after-divergence'
+        j = jumps.get(first)
+        if result == 'after-divergence':
+            outcome = 'after an earlier fight diverged'
+        elif j is None:
+            outcome = 'no jump, ' + ('clean' if result == 'clean' else 'not clean')
+        elif result == 'clean':
+            outcome = 'jump, clean to room end' if j[4] == '1' else 'jump with checksum difference, yet clean'
+        elif here and div <= int(j[3]):
+            outcome = 'diverged before the jump target'
+        elif j[4] != '1':
+            outcome = 'jump with checksum difference, diverged'
+        else:
+            outcome = 'jump equal, diverged later'
+        rows.append({
+            'room': f"{r['tape'][:12]}@{first}", 'tape': r['tape'][:12], 'start': '',
+            'fight_first': first, 'jump_to': j[3] if j else '', 'jump_equal': j[4] if j else '',
+            'outcome': outcome, 'result': result, 'steps': r['steps'], 'diverged_at': div if here else '',
+            'writes': writes.get(label, 0) if i == 0 else 0, 'load_ms': j[5] if j else '',
+            'trials': trials.get(first, ''), 'trials_equal': trials_equal.get(first, '') if first in trials else '',
+            'detail': short(r['detail']) if here else '',
+        })
     return rows
 
 

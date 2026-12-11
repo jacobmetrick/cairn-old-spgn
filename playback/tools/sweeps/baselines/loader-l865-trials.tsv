@@ -1,0 +1,9 @@
+# Playback 0.9.115, engine 30f58e58, game v0.114.0 (l865-sweep, 2026-12-10), with -Trials: the same 7 rooms; 6/7 clean, trials 94/94 equal (docs 8.37).
+room	tape	start	fight_first	jump_to	jump_equal	outcome	result	steps	diverged_at	writes	load_ms	trials	trials_equal	detail
+L865GRZWSP5A_floor11	L865GRZWSP5A	565	580	584	1	jump, clean to room end	clean	287/546		0	4.37	2	2	
+L865GRZWSP5A_floor2	L865GRZWSP5A	11	15	47	1	jump, clean to room end	clean	28/546		0	2.31	15	15	
+L865GRZWSP5A_floor4	L865GRZWSP5A	91	95	120	1	jump equal, diverged later	2-divergences	50/546	152	2	2.19	15	15	record #152 (step 50) state checksum: after finished action execution PlayCardAction card: CARD.THE_HUNT  index: 13 targetid: 2 the game's state differs from...
+L865GRZWSP5A_floor5	L865GRZWSP5A	164	169	192	1	jump, clean to room end	clean	81/546		0	2.64	15	15	
+L865GRZWSP5A_floor6	L865GRZWSP5A	235	241	257	1	jump, clean to room end	clean	98/546		0	1.53	2	2	
+L865GRZWSP5A_floor7	L865GRZWSP5A	273	280	312	1	jump, clean to room end	clean	155/546		0	0.91	18	18	
+L865GRZWSP5A_floor9	L865GRZWSP5A	404	410	471	1	jump, clean to room end	clean	259/546		0	1.73	27	27	

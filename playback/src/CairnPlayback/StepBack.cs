@@ -163,7 +163,9 @@ internal static class StepBack
                 })) return;
         }
         rc.Log.Line($"Step back: to the decision at record #{target}.");
+        BackTimings.Begin(t0);
         var start = await StartFor(rc, tape, target);
+        BackTimings.Mark("save picked or made");
         _pending = new Plan(rc.TapePath, rc.ViewSlot, rc.CheckMode, start, target, t0, remaining ?? 0);
         rc.Restarting = true;
         rc.Stop($"stepping back to record #{target}");
@@ -172,15 +174,19 @@ internal static class StepBack
         // The main menu (TapeBrowser's hook starts the plan there) is the fallback.
         var plan = _pending;
         _pending = null;
-        if (UndoMeasure.HasArg("--cairn-stepback-via-menu")) { _pending = plan; await GoViaMenuAsync(); return; }
+        if (UndoMeasure.HasArg("--cairn-stepback-via-menu")) { BackTimings.Cancel(); _pending = plan; await GoViaMenuAsync(); return; }
         try
         {
             ReplayOverlay.Hide();
+            BackTimings.Mark("stop");
+            BackTimings.LoadStarts();
             RunManager.Instance.CleanUp();
+            BackTimings.Mark("teardown");
             await StartAsync(plan!, inRun: true);
         }
         catch (Exception ex)
         {
+            BackTimings.Cancel();
             ModEntry.LogError("step back: the load in place failed, going through the main menu: " + ex);
             _pending = plan;
             await GoViaMenuAsync();
@@ -506,6 +512,7 @@ internal static class StepBack
         }
         catch (Exception ex)
         {
+            BackTimings.Cancel();
             ModEntry.LogError("step back failed: " + ex);
             // A save the game could not load: go again from the run's start (slow, but the game's own replay).
             if (p.Start != null)
@@ -586,6 +593,7 @@ internal static class StepBack
         TurnBanner();
         TaskHelper.RunSafely(ScreenCover.HideAsync());
         rc.Log.Line($"Step back: at record #{target} after {ms:F0} ms, {how}.");
+        if (BackTimings.End() is { } timings) rc.Log.Line(timings);
         CheckArrivals.Add(target);
         string tape = Path.GetFileName(rc.TapePath);
         // The measurement (once the game is idle: a fast-forward reaches the target as soon as the previous action is

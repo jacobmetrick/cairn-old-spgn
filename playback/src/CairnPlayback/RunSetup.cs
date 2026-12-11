@@ -382,6 +382,7 @@ internal static class RunSetup
     public static async Task<RunState> StartFromSave(RunPlan plan, StartPoint start, Spgn.RunCounters counters)
     {
         UndoMeasure.LoadStarted();
+        BackTimings.Mark("prepare");
         // As the game's Continue does (NMainMenu.OnContinueButtonPressedAsync): the main menu's music stops before a
         // saved run loads; without it, a seek from the tape browser kept the menu music playing in the run.
         MegaCrit.Sts2.Core.Nodes.Audio.NAudioManager.Instance?.StopMusic();
@@ -413,7 +414,9 @@ internal static class RunSetup
         FastForwardRunCounters(state, counters, plan.IsCoop);
         RestoreCombatLeftovers(state, start.SaveJson);
         NGame.Instance!.ReactionContainer.InitializeNetworking(service);
+        BackTimings.Mark("save set up");
         await NGame.Instance.LoadRun(state, save.PreFinishedRoom);
+        BackTimings.Mark("LoadRun");
         // A save with the fight finished (a step back to its rewards): entering that room set the player's combat state
         // up again, so the last fight's values go back after it.
         if (save.PreFinishedRoom != null) RestoreCombatLeftovers(state, start.SaveJson);

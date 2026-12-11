@@ -254,6 +254,7 @@ internal sealed class ReplayController
             controller.InstallSelector();
             ReplayOverlay.Show(controller);
             controller.CheckMode = check;
+            if (stepBackTo != null) { BackTimings.Mark("after the load"); BackTimings.LoadEnded(); }
             if (check || stepBackTo != null) controller.BeginSeek(int.MaxValue);
             else if (seekFloor is int floor && floor > 0) controller.BeginSeek(floor);
             _ = TaskHelper.RunSafely(controller.RunAsync());
@@ -443,7 +444,7 @@ internal sealed class ReplayController
 
     private void BeginSeek(int floor)
     {
-        _seek = FastSeek.Begin(floor, CheckMode ? FastCheckOptions.ForCheck() : FastCheckOptions.Watched);
+        _seek = FastSeek.Begin(floor, BackLoad.SeekOptions(StepBack.Target != null, CheckMode));
         Mode = PlaybackMode.Playing;
         string target = floor == int.MaxValue ? "the end of the tape" : $"floor {floor}";
         Log.Line($"Fast-forwarding to {target}: fast mode Instant, {_seek.Options.Describe()}, frame rate uncapped; every check stays on.");

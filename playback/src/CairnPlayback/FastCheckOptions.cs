@@ -157,9 +157,18 @@ internal static class CombatReplaySwitch
         _off = writer;
     }
 
+    /// <summary>
+    /// On again, once no fight is in progress. A writer turned off before a fight started never recorded the fight's
+    /// initial state, and turned on inside that fight it throws at the next action's checksum
+    /// (<c>RecordInitialState must be called first</c>): a fast-forward paused by a Back during autoplay lost the
+    /// End Turn it was issuing that way (back-cases <c>autoplay</c>, 2026-12-10). Inside a fight it stays off, and the
+    /// next replay step after the fight turns it on (<see cref="Apply"/>).
+    /// </summary>
     public static void Restore()
     {
-        if (_off != null) _off.IsEnabled = true;
+        if (_off == null) return;
+        if (MegaCrit.Sts2.Core.Combat.CombatManager.Instance?.IsInProgress == true && RunManager.Instance?.CombatReplayWriter == _off) return;
+        _off.IsEnabled = true;
         _off = null;
     }
 }

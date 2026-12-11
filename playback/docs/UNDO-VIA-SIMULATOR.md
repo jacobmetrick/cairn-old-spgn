@@ -2132,7 +2132,9 @@ possible next step.
 
 **Exactness.** Every sweep in every configuration was clean and equal to its baseline: back-cases 13/13 (once the
 fix below was in), stepback-rooms in-fight and rewards 19/19 with engine states on and off (the same checksum counts
-in each configuration). Final runs of this build: see the end of this section.
+in each configuration). The final build (0.9.116, engine tree d8cc60b0), with its defaults: back-cases 13/13,
+back-more 2/2, back-v0111 2/2 (v0.111.0), stepback-rooms in-fight and rewards 19/19, each equal to its baseline; T0 OK on
+v0.111, v0.113 and v0.114.
 
 **A fix on the way: the combat replay writer turned back on inside a fight.** In this env (with `cairn_sim`) the
 back-cases `autoplay` case failed on every build, 0.9.113 unchanged included: the Back pauses autoplay, the pause ends

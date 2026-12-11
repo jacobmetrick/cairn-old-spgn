@@ -95,4 +95,30 @@ public class CombatLoadRulesTests
         // No setter, not an int, no such property: each one a gap.
         Assert.Equal(new[] { "Total", "Name", "Missing" }, missing);
     }
+
+    [Fact]
+    public void AMonsterPairsByCombatIdBeforeItsPlace()
+    {
+        // L865GRZWSP5A floor 4 (§8.39): two Corpse Slugs, uids 2 and 3 (combat IDs 1 and 2); the first was killed and
+        // already taken out by an earlier load. The survivor, combat ID 2, is the engine's uid 3, not the dead uid 2.
+        var engine = new List<(string, int)> { ("CORPSESLUG", 2), ("CORPSESLUG", 3) };
+        Assert.Equal(new int?[] { 1 }, CombatLoadRules.PairMonsters(new List<(string, uint?)> { ("CORPSESLUG", 2) }, engine));
+        // Both still live (a first load past the kill): each its own, the dead one to be taken out.
+        Assert.Equal(new int?[] { 0, 1 },
+            CombatLoadRules.PairMonsters(new List<(string, uint?)> { ("CORPSESLUG", 1), ("CORPSESLUG", 2) }, engine));
+    }
+
+    [Fact]
+    public void AMonsterWithoutAMatchingCombatIdPairsInOrder()
+    {
+        var engine = new List<(string, int)> { ("A", 2), ("B", 3), ("A", 4) };
+        // No combat ID, or one that names no engine monster of its kind: the next unpaired one of its kind.
+        Assert.Equal(new int?[] { 0, 1, 2 },
+            CombatLoadRules.PairMonsters(new List<(string, uint?)> { ("A", null), ("B", 9), ("A", 7) }, engine));
+        // One paired by combat ID is skipped by the others; a kind the engine lacks (spawned after the target) is null.
+        Assert.Equal(new int?[] { 2, 0, null },
+            CombatLoadRules.PairMonsters(new List<(string, uint?)> { ("A", 3), ("A", null), ("C", 4) }, engine));
+        // The kind must match too.
+        Assert.Equal(new int?[] { 1 }, CombatLoadRules.PairMonsters(new List<(string, uint?)> { ("B", 1) }, engine));
+    }
 }

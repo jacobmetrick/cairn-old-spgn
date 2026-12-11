@@ -2036,8 +2036,8 @@ L865GRZWSP5A in the regression: `Test.ps1 full` and the solomon CI's `cairnci.py
   from #95 to #120 is equal, the replay plays on, and The Hunt's kill at #152 ends the fight with the state differing
   (`the fight ended before the engine's state could be written`). Every trial in that fight is equal, and the
   whole-tape run (a jump to #151, the last decision) is clean through #152, so it needs a load mid-fight and then
-  several more decisions before the kill. Not looked into further: possibly §8.23's case (The Hunt's card rewards
-  after a load before a Fatal kill).
+  several more decisions before the kill. Fixed in §8.40 (0.9.119): the guard's write paired the surviving Corpse Slug
+  with the dead one, so the tape's target named no creature; not §8.23's Hunt rewards.
 
 **Open (engine): the room saves from floor 13 on don't match the game.** (Fixed in §8.39.) Of the 49 start files, floors 2-12 replay
 their room clean; from floor 13 on, 32 differ, and only floors 15, 27, 43, 45, 48 and 49 start clean (none of them a
@@ -2187,3 +2187,43 @@ Floors 19, 23, 33 and 35 now reach their fights. The 7 fights with decisions new
 14, 19, 21, 23, 33, 46, 52) are added to the `loader-l865` set (14 start files; baselines `loader-l865.tsv` and
 `loader-l865-trials.tsv`), and the set's inputs synced to solomon. The whole-tape baselines are unchanged (they don't
 use start files).
+### 8.40 A second load paired a live monster with a dead one of its kind (2026-12-10, Playback 0.9.119)
+
+**The case (confirmed, run, env `f4-hunt`).** §8.37's floor 4 of L865GRZWSP5A (two Corpse Slugs) jumped equal from #95
+to #120, then differed at #145 (the enemy turn's end); the guard wrote the engine's state at #148 and again at #151,
+and after The Hunt at #152 the state still differed: the fight never reached its `CombatEnd` (#154). Neither of the
+leads in §8.37 was it (§8.23's Hunt rewards, Big Game Hunter): the game's log shows that both plays after a guard
+write, the Strike at #148 and The Hunt at #151, were cancelled with `Attempted to play card ... with TargetType of type
+'Any', but no target was passed`. The tape's target, combat ID 2, named no creature any more. A state dump at #152
+(`--cairn-measure-dump-checksum=152`) of this run beside a whole-tape run (a jump to #151, §8.37: clean) showed The
+Hunt still in hand, the energy unspent and the slug alive at 5 HP.
+
+**The cause (confirmed, code and run).** `CombatLoader.LoadMonsters` paired each of the game's live monsters with the
+engine's next monster of the same kind, in order. The first slug (uid 2, combat ID 1) died at #117 to The Hunt.
+- The jump from #95: both slugs were live in the game, and the engine had uid 2 `removed_after_death` and uid 3 alive.
+  Pairing in order was right: slug 1 was taken out, slug 2 kept.
+- The guard's write at #148: the game had only slug 2, which paired with the engine's first Corpse Slug, the dead uid
+  2. It was taken out, and the engine's uid 3, now with no game creature, was made new (`CombatState.CreateCreature`)
+  under the next combat ID. Every later play at target 2 was cancelled.
+
+A whole-tape jump to #151 and every trial (a load from the fight's first decision, both slugs live) don't hit it: it
+needs a load while a monster of the same kind that died earlier is already out of the game's fight.
+
+**The change.** `CombatLoadRules.PairMonsters` pairs by combat ID first: a game monster with combat ID c is the engine's
+monster of its kind with uid c + 1, as the engine itself matches a tape's target (cairn-sim `driver.rs`
+`enemy_index`: the uids follow the game's combat IDs one up, the player's creature first). The rest are paired as
+before, with the next unpaired monster of their kind in order. Test: `CombatLoadRulesTests`
+(`AMonsterPairsByCombatIdBeforeItsPlace`, `AMonsterWithoutAMatchingCombatIdPairsInOrder`).
+
+**Checked (confirmed, run; Playback 0.9.118 with this change, engine d8cc60b07284, envs `f4-hunt` and `f4-hunt-111`).**
+- `loader-l865`, the 7 start files of §8.37: 7/7 clean (floor 4 with one guard write left, at #148 for #145: the combat
+  history the loader doesn't write, `history-skip:DamageReceivedEntry`, `MonsterPerformedMoveEntry`); trials 94/94.
+  Whole tape: 16/16, 130/130, as before.
+- `loader-rooms`: 88/89 clean (86/89 in the baseline), 87 jumps all equal, 19 guard writes (31). Two rooms that differed
+  after a guard write are clean now: ER0ZY92QYFGU floor 40 (a Shiv's play at `targetid: 3`, #2836) and LHDBKP9JATAT
+  floor 12 (a choice the game didn't ask for, #695). Inferred, not looked into: the same pairing.
+- `loader-more` 6/6, `loader-v0111` with trials 12/14 and 236/236, `stepback-rooms` 19/19 in both passes: equal to
+  their baselines.
+- Rebased on §8.39 (Playback 0.9.119, engine engine-tree-8a685bb7e59b, env `f4-hunt`): `loader-l865`'s 14 start files
+  14/14 clean, 14 jumps all equal, one guard write (floor 4); trials 120/120. Baselines `loader-l865.tsv` and
+  `loader-l865-trials.tsv` rewritten from that run.

@@ -811,13 +811,15 @@ internal static class CombatLoader
         MonstersByUid.Clear();
         var enc = (state["encounter"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
         var game = cs.Enemies.ToList();
-        // Pair each game monster with the engine's next one of the same kind, in order.
-        int e = 0;
-        foreach (var cr in game)
+        // Pair each game monster with its engine monster: by combat ID, else the next one of the same kind, in order
+        // (CombatLoadRules.PairMonsters, §8.39).
+        var pairs = CombatLoadRules.PairMonsters(
+            game.Select(cr => (Norm(cr.Monster?.Id.Entry), cr.CombatId)).ToList(),
+            enc.Select(m => (Norm(S(m["kind"])), I(m["uid"], -1))).ToList());
+        for (int g = 0; g < game.Count; g++)
         {
-            string mid = Norm(cr.Monster?.Id.Entry);
-            while (e < enc.Count && Norm(S(enc[e]["kind"])) != mid) e++;
-            if (e >= enc.Count)
+            var cr = game[g];
+            if (pairs[g] is not int e)
             {
                 // Not in the engine's encounter at the target: it came in after the target (a rewind past a spawn).
                 cs.RemoveCreature(cr);
@@ -827,7 +829,7 @@ internal static class CombatLoader
             paired.Add(e);
             byEngine[e] = cr;
             MonstersByUid[I(enc[e]["uid"])] = cr;
-            var m = enc[e++];
+            var m = enc[e];
             if (B(m["removed_after_death"]))
             {
                 cs.RemoveCreature(cr);

@@ -83,4 +83,39 @@ internal static class CombatLoadRules
         }
         return missing;
     }
+
+    /// <summary>
+    /// Which engine monster each of the game's live monsters is (§8.39): the index into <paramref name="engine"/>, or
+    /// null for a game monster the engine doesn't have at the target. First by combat ID: the engine's creature uids
+    /// follow the game's combat IDs one up (the player's creature first; cairn-sim <c>driver.rs</c>
+    /// <c>enemy_index</c>), so a game monster with combat ID c is the engine's one of its kind with uid c + 1. The
+    /// rest are paired with the engine's next unpaired monster of their kind, in order. Without the first pass, a
+    /// load after another load that already took out a dead monster paired the survivor with the dead one: two Corpse
+    /// Slugs, the first killed (L865GRZWSP5A floor 4), and the survivor was taken out and made again under a new
+    /// combat ID, which the tape's card targets don't name.
+    /// </summary>
+    internal static int?[] PairMonsters(IReadOnlyList<(string Kind, uint? CombatId)> game, IReadOnlyList<(string Kind, int Uid)> engine)
+    {
+        var pairs = new int?[game.Count];
+        var taken = new bool[engine.Count];
+        for (int i = 0; i < game.Count; i++)
+        {
+            if (game[i].CombatId is not uint c) continue;
+            var match = Enumerable.Range(0, engine.Count)
+                .Where(j => !taken[j] && engine[j].Kind == game[i].Kind && engine[j].Uid == c + 1).Take(2).ToList();
+            if (match.Count != 1) continue;
+            pairs[i] = match[0];
+            taken[match[0]] = true;
+        }
+        int e = 0;
+        for (int i = 0; i < game.Count; i++)
+        {
+            if (pairs[i] != null) continue;
+            while (e < engine.Count && (taken[e] || engine[e].Kind != game[i].Kind)) e++;
+            if (e >= engine.Count) continue;
+            pairs[i] = e;
+            taken[e++] = true;
+        }
+        return pairs;
+    }
 }

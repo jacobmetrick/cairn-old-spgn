@@ -72,7 +72,8 @@ switches or sets, change both. Setup, results and the Linux-only differences are
   - `loader-l865` (v0.114.0, added 2026-12-10, §8.37): the played, console-heavy L865GRZWSP5A, whose loads §8.31-8.36
     fixed. Start files: 14 fights, floors 2, 4, 5, 6, 7, 9, 11 and, since the engine's room saves match the game's
     for every floor (§8.39), 14, 19, 21, 23, 33, 46, 52. With `-WholeTape` (`loader-l865-tape`): all 16 of its
-    fights with more than one decision. Floor 4's start-file row is not clean: its mid jump (#120) is equal, then The Hunt's kill at #152 differs.
+    fights with more than one decision. Floor 4's start-file row (two Corpse Slugs, the first killed before the jump) is
+    clean since 0.9.119 (§8.40): a guard write paired the survivor with the dead slug.
 - **stepback** (`stepback-rooms`, 19 rooms): pass `in-fight`, 15 Backs after 8 fight decisions; pass `rewards`, 8 Backs
   from the room's last reward decision. A row counts the Backs, their path (copy, engine, game), how many were
   checksum-equal to the reference, and whether the room played clean to its end.
@@ -87,11 +88,11 @@ switches or sets, change both. Setup, results and the Linux-only differences are
 
 | Set | Result | Against the last hand-run numbers |
 |---|---|---|
-| loader-rooms | 85/89 (0.9.96: 86/89) clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 31 guard writes | 0.9.72's 77/89 (`guard-fwd`, 84 equal); the combat-loader session's latest by hand, 82/87 (0.9.76). On 0.9.85 the sweep gave 82/89: the 3 Exoskeleton rooms hung because the measurement read the move table only from the work folder (fixed in 0.9.89) |
+| loader-rooms | 85/89 (0.9.96: 86/89; 0.9.119: 88/89, 19 guard writes, §8.40) clean to the room end; 87/89 jumped, all 87 checksum-equal at the target; 31 guard writes | 0.9.72's 77/89 (`guard-fwd`, 84 equal); the combat-loader session's latest by hand, 82/87 (0.9.76). On 0.9.85 the sweep gave 82/89: the 3 Exoskeleton rooms hung because the measurement read the move table only from the work folder (fixed in 0.9.89) |
 | stepback-rooms | in-fight 19/19 (255 Backs); rewards 19/19 | §8.18 (0.9.82): 19/19 and 17/19. On 0.9.85 the sweep gave the same as §8.18. Since 0.9.89, 22 Backs by the copy+game path arrive with a checksum that differs from the reference (0 before), and play on clean |
 | loader-more | 6/6 | §8.20 (without the guard): 3/6; 4/6 on 0.9.85 |
 | loader-v0111 | 8/13 (0.9.96, engine 8e745feb: 11/13, 206/206 trials equal, docs 8.27; 0.9.113 with 04_10_2026_1P f7: 12/14, 236/236) | `o111-mid`: 8/13 |
-| loader-l865 | 0.9.118 (§8.39): start files 13/14 clean, 14 jumps all equal, trials 120/120 (0.9.115, engine 30f58e58: 6/7, 94/94); whole tape 16/16 fights clean, 16 jumps all equal, trials 130/130 (§8.37) | `hunt-l865` by hand (§8.36): 130/130, 16/16 |
+| loader-l865 | 0.9.119 (§8.40): start files 14/14 clean, 14 jumps all equal, trials 120/120 (0.9.118, §8.39: 13/14, 120/120; 0.9.115, engine 30f58e58: 6/7, 94/94); whole tape 16/16 fights clean, 16 jumps all equal, trials 130/130 (§8.37) | `hunt-l865` by hand (§8.36): 130/130, 16/16 |
 | back-cases | 9/9 (0.9.97: 13/13 with the four §8.28 cases). back-v0111 2/2, back-more 1/1 (0.9.105, §8.29) | 8/9 on 0.9.85: `card-choice` wrote back the copy of #151 while the game waited inside that action (fixed in 0.9.89) |
 
 What the v0.111 rooms do and don't test: The Hunt kill, Shuriken, Charge and Armaments jump and play on clean; Photon

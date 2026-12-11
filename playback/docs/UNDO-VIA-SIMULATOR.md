@@ -2053,7 +2053,7 @@ fight with decisions). The fights from floor 14 on are covered by the whole-tape
   gap `relic props not modelled: GOLDEN_COMPASS (GoldenPathAct)`. Floors 19, 23, 33 and 35 never reach their
   `CombatStart`.
 
-### 8.37 A faster Back room load: two of UndoAndRedo's techniques, measured (2026-12-10, Playback 0.9.116)
+### 8.38 A faster Back room load: two of UndoAndRedo's techniques, measured (2026-12-10, Playback 0.9.117)
 
 **Question.** UndoAndRedo (luojiesi/SLS2Mods, no license: read, no code taken) rebuilds a fight from the room's start in
 about 0.26 s plus 0.12 s per earlier turn (its numbers, game v0.107.1). A Back that loads the room (step 5 of
@@ -2132,7 +2132,7 @@ possible next step.
 
 **Exactness.** Every sweep in every configuration was clean and equal to its baseline: back-cases 13/13 (once the
 fix below was in), stepback-rooms in-fight and rewards 19/19 with engine states on and off (the same checksum counts
-in each configuration). The final build (0.9.116, engine tree d8cc60b0), with its defaults: back-cases 13/13,
+in each configuration). The final build (this change on Playback 0.9.115, engine tree d8cc60b0), with its defaults: back-cases 13/13,
 back-more 2/2, back-v0111 2/2 (v0.111.0), stepback-rooms in-fight and rewards 19/19, each equal to its baseline; T0 OK on
 v0.111, v0.113 and v0.114.
 

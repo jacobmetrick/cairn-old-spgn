@@ -5,7 +5,7 @@ using HarmonyLib;
 namespace CairnPlayback;
 
 /// <summary>
-/// Where a Back's room load spends its time (docs/UNDO-VIA-SIMULATOR.md §8.37): the plan (picking and making the save),
+/// Where a Back's room load spends its time (docs/UNDO-VIA-SIMULATOR.md §8.38): the plan (picking and making the save),
 /// the teardown (<c>RunManager.CleanUp</c>), the replay's preparation (the tape read again, the mod check), the save's
 /// load (<c>NGame.LoadRun</c>, with its asset preloads timed apart), the setup after it, and the fast-forward to the
 /// target (with the engine state written at a fight's first action). One log line at the arrival.
@@ -82,7 +82,7 @@ internal static class BackTimings
 }
 
 /// <summary>
-/// The switches of a Back's room load (docs/UNDO-VIA-SIMULATOR.md §8.37), measured on the Back sweeps:
+/// The switches of a Back's room load (docs/UNDO-VIA-SIMULATOR.md §8.38), measured on the Back sweeps:
 /// <list type="bullet">
 /// <item>A Back's fast-forward runs with a check's switches (<see cref="FastCheckOptions"/>'s defaults: game time x25,
 /// non-interactive, no combat preload, no combat replay file, no hit stop) even in a replay watched in the window: the

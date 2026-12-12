@@ -53,25 +53,39 @@ internal sealed class ReplayHostService : INetGameService
 
     public void SendMessage<T>(T message) where T : INetMessage { }
 
+    // A mod's own message types reach their handlers through a game NetMessageBus, as on a real host
+    // (NetHostGameService), so a recorder watching NetMessageBus.SendMessageToAllHandlers sees them: the new world's
+    // Cairn Recorder records a mod's message there, and in a dual-run re-record it saw none (D206P7HKQDH4).
+    private readonly NetMessageBus _modBus = new(new PacketReader(), new PacketWriter());
+    private static readonly Assembly GameAssembly = typeof(INetMessage).Assembly;
+
     public void RegisterMessageHandler<T>(MessageHandlerDelegate<T> handler) where T : INetMessage
     {
         if (!_handlers.TryGetValue(typeof(T), out var list)) _handlers[typeof(T)] = list = new List<Delegate>();
         list.Add(handler);
+        if (typeof(T).Assembly != GameAssembly) _modBus.RegisterMessageHandler(handler);
     }
 
     public void UnregisterMessageHandler<T>(MessageHandlerDelegate<T> handler) where T : INetMessage
     {
         if (_handlers.TryGetValue(typeof(T), out var list)) list.Remove(handler);
+        if (typeof(T).Assembly != GameAssembly) _modBus.UnregisterMessageHandler(handler);
     }
 
     /// <summary>
     /// Hands a teammate's message to every handler registered for its type, as the game's message bus does when a
     /// message arrives. Location-targeted messages go through <c>RunLocationTargetedMessageBuffer</c>, which holds
-    /// them until the run reaches their location. Returns false when nothing handles the type.
+    /// them until the run reaches their location. A mod's own message type goes through a game <c>NetMessageBus</c>,
+    /// as on a real host. Returns false when nothing handles the type.
     /// </summary>
     public bool Deliver(INetMessage message, ulong senderId)
     {
         if (!_handlers.TryGetValue(message.GetType(), out var list) || list.Count == 0) return false;
+        if (message.GetType().Assembly != GameAssembly)
+        {
+            _modBus.SendMessageToAllHandlers(message, senderId);
+            return true;
+        }
         foreach (var handler in list.ToArray())
         {
             try { handler.DynamicInvoke(message, senderId); }
